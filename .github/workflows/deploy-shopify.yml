@@ -1,0 +1,45 @@
+
+name: Shopify CLI Cloud Check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shopify-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Check Node.js version
+        run: node --version
+
+      - name: Check Shopify CLI version
+        run: npx shopify version
+
+      - name: Check Worker syntax
+        run: npm run check
+
+      - name: Check Shopify authentication
+        env:
+          SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
+          SHOPIFY_CLI_NO_ANALYTICS: '1'
+        run: |
+          if [ -z "$SHOPIFY_SERVICE_ACCOUNT_TOKEN" ]; then
+            echo "ERROR: Shopify service account token is missing"
+            exit 1
+          fi
+          npx shopify organization list
