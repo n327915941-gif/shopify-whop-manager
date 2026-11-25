@@ -1,5 +1,4 @@
- 
-const VERSION = 'V12.1.0';
+const VERSION = 'V12.2.0';
 
 const reply = (data, status = 200) =>
   Response.json(data, {
@@ -635,6 +634,13 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
   <button id="batch">一键检测全部账户</button>
 
   <pre id="batchOut" hidden></pre>
+  <section>
+    <h2>系统综合健康检测中心</h2>
+    <select id="healthStore" aria-label="选择店铺"></select>
+    <button id="healthCheck">开始综合检测</button>
+    <div id="healthStatus" role="status"></div>
+    <pre id="healthOut" hidden></pre>
+  </section>
 
   <p>
     <small>
@@ -1047,6 +1053,12 @@ function logout() {
 
   generation++;
 
+  $('healthStore').replaceChildren();
+  $('healthStore').disabled = false;
+  $('healthCheck').disabled = true;
+  $('healthOut').hidden = true;
+  $('healthOut').textContent = '';
+  $('healthStatus').replaceChildren();
   $('batchOut').hidden = true;
   $('batchOut').textContent = '';
   $('batch').disabled = false;
@@ -1070,6 +1082,50 @@ function logout() {
 }
 
 $('logout').onclick = logout;
+$('healthCheck').onclick = async () => {
+  const g = generation;
+  const id = $('healthStore').value;
+  if (!id) return;
+  $('healthCheck').disabled = true;
+  $('healthStore').disabled = true;
+  $('healthOut').hidden = true;
+  $('healthStatus').textContent = '检测中…';
+  try {
+    const r = await api('/admin/health?id='+encodeURIComponent(id),token);
+    if (g !== generation) return;
+    $('healthStatus').replaceChildren();
+    for (const [label,value] of [
+      ['Worker',r.version],
+      ['Shopify API',r.shopify.connected?'正常':'失败'],
+      ['Whop API',r.whop.connected?'正常':'失败或停用'],
+      ['应用安装',r.installation.installation_verified?'已验证':'未验证'],
+      ['账户绑定',r.binding.enabled?'已启用':'未启用'],
+      ['Whop 商户归属',r.whop.ownership_status==='matched'?'已匹配':r.whop.ownership_status==='mismatch'?'不匹配':'待核验'],
+      ['App Proxy','需独立检测'],
+      ['Storefront','预期 '+r.storefront.expected_version+'，运行状态未验证'],
+      ['正式支付与订单同步','未启用']
+    ]) {
+      const p = document.createElement('p');
+      p.textContent = label+'：'+value;
+      $('healthStatus').append(p);
+    }
+    const a = document.createElement('a');
+    a.href = r.app_proxy.test_url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = '打开 App Proxy 独立检测';
+    $('healthStatus').append(a);
+    $('healthOut').textContent = JSON.stringify(r,null,2);
+    $('healthOut').hidden = false;
+  } catch(e) {
+    if (g === generation) $('healthStatus').textContent = e.message;
+  } finally {
+    if (g === generation) {
+      $('healthStore').disabled = false;
+      $('healthCheck').disabled = !$('healthStore').value;
+    }
+  }
+};
 
 $('batch').onclick = async () => {
   const g = generation;
@@ -1183,6 +1239,14 @@ $('login').onclick = async () => {
 
     saveToken(t);
 
+    $('healthStore').replaceChildren();
+    for (const s of d.stores.filter(x=>x.enabled)) {
+      const option = document.createElement('option');
+      option.value = s.id;
+      option.textContent = s.id + ' | ' + s.domain;
+      $('healthStore').append(option);
+    }
+    $('healthCheck').disabled = !$('healthStore').value;
     renderLinks(d);
     render(d.stores,'shopify');
     render(d.whops,'whop');
@@ -2087,6 +2151,28 @@ export default {
                 : id,
             enabled: w.enabled
           }))
+      });
+    }
+
+    if (u.pathname === '/admin/health') {
+      const id = u.searchParams.get('id');
+      if (!own(c.stores,id) || !c.stores[id].enabled) {
+        return reply({error:'Unknown or disabled store'},404);
+      }
+      const s = c.stores[id];
+      const w = c.whops[s.whop_profile];
+      const [shopify, whop, installation] = await Promise.all([
+        test('shopify',s),
+        w.enabled ? test('whop',w) : {connected:false,diagnostic:'PROFILE_DISABLED'},
+        installationTest(s)
+      ]);
+      return reply({version:VERSION,checked_at:new Date().toISOString(),
+        store:{id,domain:s.domain,whop_profile:s.whop_profile},
+        shopify,whop,installation,
+        binding:{configured:true,enabled:w.enabled},
+        app_proxy:{status:'manual_verification_required',test_url:'https://'+s.domain+'/a/checkouts/proxy/diagnostic'},
+        storefront:{expected_version:'12.1.0',runtime_status:'not_verified'},
+        production:{database_required:false,payment_enabled:false,automatic_order_sync:false,payment_authorization_verified:false,deduplication:false}
       });
     }
 
