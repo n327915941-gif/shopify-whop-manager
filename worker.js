@@ -1,4 +1,4 @@
-const VERSION = 'V14.0.0';
+const VERSION = 'V15.0.0';
 
 const reply = (data, status = 200) =>
   Response.json(data, {
@@ -333,7 +333,7 @@ async function installationTest(p) {
 // Shopify 订单只读查询
 // ==================================================
 
-async function orderRead(p, audit = false) {
+async function orderRead(p, audit = false, paymentId = null) {
   try {
     const r = await fetch(
       'https://' + p.domain + '/admin/oauth/access_token',
@@ -457,6 +457,7 @@ async function orderRead(p, audit = false) {
         order_link_verified: false,
         deduplication: false,
         scope: 'latest_10_orders_only',
+        exact_payment_candidates: paymentId ? nodes.filter(n=>n.link?.value===paymentId).map(n=>({id:n.id,name:n.name,amount:n.totalPriceSet?.shopMoney?.amount,currency:n.totalPriceSet?.shopMoney?.currencyCode})) : null,
         metafield: 'whop_sync.payment_id',
         scanned: nodes.length,
 
@@ -645,6 +646,11 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
     <textarea id="cartInput" rows="5" aria-label="商品规格与数量" placeholder="123456789,1"></textarea>
     <button id="cartCheck">核验商品与数量</button>
     <pre id="cartOut" hidden></pre>
+    <h2>Whop 支付记录只读诊断</h2>
+    <p>使用上方选定店铺的绑定账户。仅查询已有支付，不创建支付或订单。</p>
+    <input id="paymentInput" placeholder="pay_..." aria-label="Payment ID">
+    <button id="paymentCheck">查询支付与订单关联</button>
+    <pre id="paymentOut" hidden></pre>
   </section>
 
   <p>
@@ -1058,6 +1064,10 @@ function logout() {
 
   generation++;
 
+  $('paymentInput').value = '';
+  $('paymentOut').textContent = '';
+  $('paymentOut').hidden = true;
+  $('paymentCheck').disabled = false;
   $('cartInput').value = '';
   $('cartOut').textContent = '';
   $('cartOut').hidden = true;
@@ -1091,6 +1101,18 @@ function logout() {
 }
 
 $('logout').onclick = logout;
+$('paymentCheck').onclick = async () => {
+  const g = generation, out = $('paymentOut'), button = $('paymentCheck');
+  out.hidden = false; button.disabled = true;
+  try {
+    const id = $('healthStore').value, payment = $('paymentInput').value.trim();
+    if (!id || !/^pay_[A-Za-z0-9]{1,100}$/.test(payment)) throw Error('请选择店铺并输入有效 Payment ID');
+    out.textContent = '查询中…';
+    const result = await api('/admin/payment-diagnostic?id='+encodeURIComponent(id)+'&payment_id='+encodeURIComponent(payment),token);
+    if (g === generation) out.textContent = JSON.stringify(result,null,2);
+  } catch(e) { if (g === generation) out.textContent = e.message; }
+  finally { if (g === generation) button.disabled = false; }
+};
 $('cartCheck').onclick = async () => {
   const g = generation;
   const id = $('healthStore').value;
@@ -2178,6 +2200,29 @@ export default {
             enabled: w.enabled
           }))
       });
+    }
+
+    if (u.pathname === '/admin/payment-diagnostic') {
+      const id = u.searchParams.get('id');
+      const payment = u.searchParams.get('payment_id') || '';
+      if (!own(c.stores,id) || !c.stores[id].enabled) return reply({error:'Unknown or disabled store'},404);
+      const store = c.stores[id], w = c.whops[store.whop_profile];
+      if (!w.enabled) return reply({error:'Whop profile disabled'},404);
+      if (!/^pay_[A-Za-z0-9]{1,100}$/.test(payment)) return reply({error:'Invalid payment ID'},400);
+      try {
+        const r = await fetch('https://api.whop.com/api/v1/payments/'+encodeURIComponent(payment),{
+          redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+w.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}
+        });
+        if (!r.ok) return reply({error:'Whop payment lookup failed',http_status:r.status},502);
+        const d = await r.json();
+        if (d.id !== payment) return reply({error:'Unexpected payment response'},502);
+        const owner = d.company?.id ?? d.company_id ?? d.account_id ?? null;
+        if (owner !== w.account_id) return reply({version:VERSION,read_only:true,account_ownership_verified:false,ownership_status:owner?'mismatch':'not_returned',payment_enabled:false,automatic_order_sync:false});
+        const audit = await orderRead(store,true,payment);
+        // A metafield match is only a candidate, not proof of payment or uniqueness.
+        const scalar = v => typeof v === 'string' || typeof v === 'number' ? v : null;
+        return reply({version:VERSION,store:id,whop_profile:store.whop_profile,read_only:true,payment_id:payment,account_ownership_verified:true,status:scalar(d.status),substatus:scalar(d.substatus),total:scalar(d.total),currency:scalar(d.currency),refunded_amount:scalar(d.refunded_amount),order_audit:audit,order_link_verified:false,amount_match_verified:false,deduplication:false,payment_enabled:false,automatic_order_sync:false});
+      } catch { return reply({error:'Payment diagnostic failed'},502); }
     }
 
     if (u.pathname === '/admin/cart-diagnostic') {
