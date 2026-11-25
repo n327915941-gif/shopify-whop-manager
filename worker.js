@@ -1,4 +1,4 @@
-const VERSION = 'V13.0.0';
+const VERSION = 'V14.0.0';
 
 const reply = (data, status = 200) =>
   Response.json(data, {
@@ -641,7 +641,7 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
     <div id="healthStatus" role="status"></div>
     <pre id="healthOut" hidden></pre>
     <h2>商品与购物车只读诊断</h2>
-    <p>每行填写 Variant ID,数量（最多20种商品）。仅核算店铺基础标价，不是结账金额。</p>
+    <p>每行填写 Variant ID,数量（最多20种商品）。查询库存汇总与基础标价，不代表渠道可售库存或最终结账金额。</p>
     <textarea id="cartInput" rows="5" aria-label="商品规格与数量" placeholder="123456789,1"></textarea>
     <button id="cartCheck">核验商品与数量</button>
     <pre id="cartOut" hidden></pre>
@@ -2206,7 +2206,7 @@ export default {
         if (typeof t.access_token !== 'string' || !t.access_token) return reply({error:'Missing token'},502);
         const g = await fetch('https://'+p.domain+'/admin/api/2026-10/graphql.json',{
           method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json','X-Shopify-Access-Token':t.access_token},
-          body:JSON.stringify({query:'query($ids:[ID!]!){shop{currencyCode} nodes(ids:$ids){... on ProductVariant{id title price product{title status}}}}',variables:{ids:[...items.keys()]}})
+          body:JSON.stringify({query:'query($ids:[ID!]!){shop{currencyCode} nodes(ids:$ids){... on ProductVariant{id title price inventoryQuantity inventoryPolicy product{title status}}}}',variables:{ids:[...items.keys()]}})
         });
         if (!g.ok) return reply({error:'Shopify query failed',http_status:g.status},502);
         const j = await g.json();
@@ -2214,9 +2214,23 @@ export default {
         const nodes = new Map(j.data.nodes.filter(n=>n?.id).map(n=>[n.id,n]));
         const rows = [...items].map(([gid,quantity])=>{
           const n = nodes.get(gid);
-          return {variant_id:gid,quantity,found:!!n,product:n?.product?.title??null,variant:n?.title??null,product_status:n?.product?.status??null,base_unit_price:n?.price??null};
+          const stock = Number.isSafeInteger(n?.inventoryQuantity) ? n.inventoryQuantity : null;
+          const policy = n?.inventoryPolicy ?? null;
+          const stock_status = !n ? 'not_found' : n.product?.status !== 'ACTIVE' ? 'inactive' : stock === null ? 'unknown' : stock >= quantity ? 'aggregate_sufficient' : policy === 'CONTINUE' ? 'oversell_policy' : 'aggregate_insufficient';
+          return {variant_id:gid,quantity,found:!!n,product:n?.product?.title??null,variant:n?.title??null,product_status:n?.product?.status??null,base_unit_price:n?.price??null,inventory_quantity:stock,inventory_policy:policy,stock_status};
         });
-        return reply({version:VERSION,store:id,read_only:true,all_variants_found:rows.every(x=>x.found),shop_currency:j.data.shop.currencyCode,items:rows,quantity_input_valid:true,inventory_verified:false,final_amount_verified:false,payment_enabled:false,automatic_order_sync:false});
+        // Exact decimal arithmetic, independent of currency minor-unit conventions.
+        let subtotal = null;
+        if (rows.every(x => x.found && typeof x.base_unit_price === 'string' && /^[0-9]{1,18}(?:\.[0-9]{1,6})?$/.test(x.base_unit_price))) {
+          const scale = Math.max(0,...rows.map(x => (x.base_unit_price.split('.')[1] || '').length));
+          const factor = 10n ** BigInt(scale);
+          const sum = rows.reduce((acc,x) => {
+            const [whole,frac=''] = x.base_unit_price.split('.');
+            return acc + (BigInt(whole)*factor + BigInt(frac.padEnd(scale,'0') || '0'))*BigInt(x.quantity);
+          },0n);
+          subtotal = String(sum/factor) + (scale ? '.' + String(sum%factor).padStart(scale,'0') : '');
+        }
+        return reply({version:VERSION,store:id,read_only:true,base_subtotal:subtotal,inventory_snapshot_available:rows.every(x=>x.found && x.inventory_quantity!==null),inventory_scope:'aggregate_only_not_channel_availability',discount_verified:false,shipping_verified:false,tax_verified:false,all_variants_found:rows.every(x=>x.found),shop_currency:j.data.shop.currencyCode,items:rows,quantity_input_valid:true,inventory_verified:false,final_amount_verified:false,payment_enabled:false,automatic_order_sync:false});
       } catch { return reply({error:'Shopify diagnostic failed'},502); }
     }
 
