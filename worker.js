@@ -1,4 +1,4 @@
-const VERSION = 'V18.0.0';
+const VERSION = 'V19.0.0';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -1922,9 +1922,24 @@ export default {
         const owner = d.company?.id ?? d.company_id ?? d.account_id ?? null;
         if (owner !== w.account_id) return reply({version:VERSION,read_only:true,account_ownership_verified:false,ownership_status:owner?'mismatch':'not_returned',payment_enabled:false,automatic_order_sync:false});
         const audit = await orderRead(store,true,payment);
-        // A metafield match is only a candidate, not proof of payment or uniqueness.
         const scalar = v => typeof v === 'string' || typeof v === 'number' ? v : null;
-        return reply({version:VERSION,store:id,whop_profile:store.whop_profile,read_only:true,payment_id:payment,account_ownership_verified:true,status:scalar(d.status),substatus:scalar(d.substatus),total:scalar(d.total),currency:scalar(d.currency),refunded_amount:scalar(d.refunded_amount),order_audit:audit,order_link_verified:false,amount_match_verified:false,deduplication:false,payment_enabled:false,automatic_order_sync:false});
+        const money = v => {
+          if (!v || typeof v !== 'object' || typeof v.amount !== 'string' || !/^-?\d+(?:\.\d+)?$/.test(v.amount)) return null;
+          return {amount:v.amount,currency:scalar(v.currency),decimals:scalar(v.decimals)};
+        };
+        const total = money(d.total), charged = money(d.amount_charged), refunded = money(d.refunded_amount);
+        const lines = Array.isArray(d.line_items) ? d.line_items.map(x=>({product_id:scalar(x.product_id),product_title:scalar(x.product_title),variant_id:scalar(x.variant_id),sku:scalar(x.sku),quantity:scalar(x.quantity),subtotal:money(x.subtotal),discount_amount:money(x.discount_amount)})) : null;
+        const present = x => typeof x === 'string' && x.trim().length > 0;
+        const addressPresent = x => !!(x && present(x.line1) && present(x.country) && present(x.city));
+        return reply({version:VERSION,store:id,whop_profile:store.whop_profile,read_only:true,preview_only:true,
+          payment_id:payment,account_ownership_verified:true,status:scalar(d.status),substatus:scalar(d.substatus),
+          total:total?.amount ?? scalar(d.total),currency:scalar(d.currency),refunded_amount:refunded?.amount ?? scalar(d.refunded_amount),
+          amounts:{total,charged,refunded,presentment_total:money(d.presentment_total),presentment_refunded_amount:money(d.presentment_refunded_amount),subtotal:money(d.subtotal),tax:money(d.tax_amount),net:money(d.amount_after_fees)},
+          product_id:scalar(d.product_id),variant_id:scalar(d.variant_id),line_items:lines,
+          metadata_present:!!(d.metadata && typeof d.metadata==='object' && Object.keys(d.metadata).length),
+          customer_email_present:present(d.customer_email),billing_address_present:addressPresent(d.billing_address),shipping_address_present:addressPresent(d.shipping_address),
+          order_preview:{source:'whop_payment_snapshot',shopify_variant_mapping_verified:false,order_created:false,blockers:['shopify_variant_mapping_unverified','external_order_totals_unverified','persistent_deduplication_unavailable',...(!addressPresent(d.shipping_address)?['shipping_address_unverified']:[])]},
+          order_audit:audit,order_link_verified:false,amount_match_verified:false,deduplication:false,payment_enabled:false,automatic_order_sync:false});
       } catch { return reply({error:'Payment diagnostic failed'},502); }
     }
     if (u.pathname === '/admin/cart-diagnostic' || u.pathname === '/admin/order-preview') {
