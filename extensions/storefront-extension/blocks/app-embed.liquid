@@ -1,0 +1,33 @@
+
+{% if block.settings.enabled %}
+  <div
+    id="storefront-manager-{{ block.id }}"
+    data-storefront-manager
+    data-shop="{{ shop.permanent_domain | escape }}"
+    data-version="12.0.0"
+    data-debug="{{ block.settings.debug }}"
+    hidden
+  ></div>
+{% endif %}
+
+{% schema %}
+{
+  "name": "Storefront Manager",
+  "target": "body",
+  "javascript": "storefront.js",
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "enabled",
+      "label": "Enable Storefront Manager",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "debug",
+      "label": "Enable debug mode",
+      "default": false
+    }
+  ]
+}
+{% endschema %}
