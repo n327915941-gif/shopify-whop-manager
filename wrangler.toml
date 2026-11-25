@@ -1,0 +1,8 @@
+name = "whop-to-shopify"
+main = "worker.js"
+compatibility_date = "2026-11-25"
+workers_dev = true
+keep_vars = true
+
+[observability]
+enabled = true
