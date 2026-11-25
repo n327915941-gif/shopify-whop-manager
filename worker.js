@@ -1,4 +1,4 @@
-const VERSION = 'V20.0.0';
+const VERSION = 'V21.0.0';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -58,6 +58,32 @@ function config(env) {
   return { stores, whops };
 }
 // 管理员授权
+async function mappedVariantSnapshot(p, items) {
+        const r = await fetch('https://'+p.domain+'/admin/oauth/access_token',{
+          method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({grant_type:'client_credentials',client_id:p.client_id,client_secret:p.client_secret})
+        });
+        if (!r.ok) throw Error('Shopify token request failed: '+r.status);
+        const t = await r.json();
+        if (typeof t.access_token !== 'string' || !t.access_token) throw Error('Missing token');
+        const g = await fetch('https://'+p.domain+'/admin/api/2026-10/graphql.json',{
+          method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json','X-Shopify-Access-Token':t.access_token},
+          body:JSON.stringify({query:'query($ids:[ID!]!){shop{currencyCode} nodes(ids:$ids){... on ProductVariant{id title price inventoryQuantity inventoryPolicy product{title status}}}}',variables:{ids:[...items.keys()]}})
+        });
+        if (!g.ok) throw Error('Shopify query failed: '+g.status);
+        const j = await g.json();
+        if (j.errors?.length || !Array.isArray(j.data?.nodes) || !j.data?.shop?.currencyCode) throw Error('Invalid Shopify query response');
+        const nodes = new Map(j.data.nodes.filter(n=>n?.id).map(n=>[n.id,n]));
+        const rows = [...items].map(([gid,quantity])=>{
+          const n = nodes.get(gid);
+          const stock = Number.isSafeInteger(n?.inventoryQuantity) ? n.inventoryQuantity : null;
+          const policy = n?.inventoryPolicy ?? null;
+          const stock_status = !n ? 'not_found' : n.product?.status !== 'ACTIVE' ? 'inactive' : stock === null ? 'unknown' : stock >= quantity ? 'aggregate_sufficient' : policy === 'CONTINUE' ? 'oversell_policy' : 'aggregate_insufficient';
+          return {variant_id:gid,quantity,found:!!n,product:n?.product?.title??null,variant:n?.title??null,product_status:n?.product?.status??null,base_unit_price:n?.price??null,inventory_quantity:stock,inventory_policy:policy,stock_status};
+        });
+  return {rows, currency:j.data.shop.currencyCode};
+}
+
 async function authorized(req, env) {
   if (
     typeof env.ADMIN_TOKEN !== 'string' ||
@@ -566,7 +592,7 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
     <button id="simulationCheck">运行全部模拟测试</button>
     <pre id="simulationOut" hidden></pre>
     <h2>Whop 支付记录只读诊断</h2>
-    <p>使用上方选定店铺的绑定账户。仅查询已有支付，不创建支付或订单。商品映射可在 SHOPIFY_STORES 的 variant_mapping 中配置（Whop plan ID 对应 Shopify 数字 Variant ID），配置不等于核验。</p>
+    <p>使用上方选定店铺的绑定账户。仅查询已有支付，不创建支付或订单。商品映射可在 SHOPIFY_STORES 的 variant_mapping 中配置（Whop plan ID 对应 Shopify 数字 Variant ID），V21 查询时实时核验目标规格是否存在及商品状态；库存仅为汇总快照。</p>
     <input id="paymentInput" placeholder="pay_..." aria-label="Payment ID">
     <button id="paymentCheck">查询支付与订单关联</button>
     <pre id="paymentOut" hidden></pre>
@@ -1945,8 +1971,24 @@ export default {
           return {...line,shopify_variant_id:typeof target === 'string' && /^\d{1,20}$/.test(target) ? target : null};
         });
         const mappingConfigured = mapped.length > 0 && mapped.every(x=>x.shopify_variant_id && Number.isSafeInteger(x.quantity) && x.quantity>0);
-        blockers.push('shopify_variant_mapping_unverified');
+        let mappingVerified = false, mappingSnapshot = null;
         if (!mappingConfigured) blockers.push('shopify_variant_mapping_missing');
+        else {
+          const quantities = new Map();
+          for (const line of mapped) {
+            const gid = 'gid://shopify/ProductVariant/'+line.shopify_variant_id;
+            quantities.set(gid,(quantities.get(gid)||0)+line.quantity);
+          }
+          if (quantities.size > 20 || [...quantities.values()].some(q=>!Number.isSafeInteger(q)||q>999)) {
+            blockers.push('mapping_quantity_limit');
+          } else try {
+            mappingSnapshot = await mappedVariantSnapshot(store, quantities);
+            mappingVerified = mappingSnapshot.rows.every(x=>x.found && x.product_status==='ACTIVE');
+            if (mappingSnapshot.rows.some(x=>x.stock_status!=='aggregate_sufficient')) blockers.push('aggregate_stock_not_confirmed');
+            if (mappingSnapshot.currency.toLowerCase() !== String(d.currency).toLowerCase()) blockers.push('shop_currency_mismatch');
+          } catch { blockers.push('shopify_mapping_lookup_failed'); }
+        }
+        if (!mappingVerified) blockers.push('shopify_variant_mapping_unverified');
         if (!audit.connected) blockers.push('order_audit_unavailable');
         if (audit.exact_payment_candidates?.length) blockers.push('existing_order_candidate');
         const emailPresent = [d.customer_email,d.customer?.email,d.user?.email].some(present);
@@ -1958,7 +2000,7 @@ export default {
           product_id:scalar(d.product_id),variant_id:scalar(d.variant_id),line_items:lines,
           metadata_present:!!(d.metadata && typeof d.metadata==='object' && Object.keys(d.metadata).length),
           customer_email_present:emailPresent,billing_address_present:addressPresent(d.billing_address),shipping_address_present:addressPresent(d.shipping_address),
-          order_preview:{source:'whop_payment_snapshot',payment_success_verified:successful,refund_clear:unrefunded,shopify_variant_mapping_configured:mappingConfigured,shopify_variant_mapping_verified:false,mapped_items:mapped,order_import_ready:false,order_created:false,blockers},
+          order_preview:{source:'whop_payment_snapshot',payment_success_verified:successful,refund_clear:unrefunded,shopify_variant_mapping_configured:mappingConfigured,shopify_variant_mapping_verified:mappingVerified,mapping_snapshot:mappingSnapshot,inventory_verified:false,mapped_items:mapped,order_import_ready:false,order_created:false,blockers},
           order_audit:audit,order_link_verified:false,amount_match_verified:false,deduplication:false,payment_enabled:false,automatic_order_sync:false});
       } catch { return reply({error:'Payment diagnostic failed'},502); }
     }
