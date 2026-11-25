@@ -1,0 +1,21 @@
+client_id = "d5953d88bbd19de108cdc22d1ca37810"
+name = "new-Whop Checkout"
+application_url = "https://whop-to-shopify.n327915941.workers.dev"
+embedded = false
+
+[build]
+automatically_update_urls_on_dev = false
+
+[access_scopes]
+scopes = "write_orders,read_orders,read_products,write_customers,read_customers,write_app_proxy"
+
+[auth]
+redirect_urls = []
+
+[webhooks]
+api_version = "2026-10"
+
+[app_proxy]
+url = "https://whop-to-shopify.n327915941.workers.dev"
+subpath = "checkouts"
+prefix = "a"
