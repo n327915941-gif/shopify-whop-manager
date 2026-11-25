@@ -1,4 +1,4 @@
-const VERSION = 'V15.0.0';
+const VERSION = 'V16.0.0';
 
 const reply = (data, status = 200) =>
   Response.json(data, {
@@ -646,6 +646,10 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
     <textarea id="cartInput" rows="5" aria-label="商品规格与数量" placeholder="123456789,1"></textarea>
     <button id="cartCheck">核验商品与数量</button>
     <pre id="cartOut" hidden></pre>
+    <h2>模拟支付与订单预演</h2>
+    <p>固定 USD 测试数据，不访问支付接口、不创建订单。重复事件仅在单次测试内模拟。</p>
+    <button id="simulationCheck">运行全部模拟测试</button>
+    <pre id="simulationOut" hidden></pre>
     <h2>Whop 支付记录只读诊断</h2>
     <p>使用上方选定店铺的绑定账户。仅查询已有支付，不创建支付或订单。</p>
     <input id="paymentInput" placeholder="pay_..." aria-label="Payment ID">
@@ -1064,6 +1068,9 @@ function logout() {
 
   generation++;
 
+  $('simulationOut').textContent = '';
+  $('simulationOut').hidden = true;
+  $('simulationCheck').disabled = false;
   $('paymentInput').value = '';
   $('paymentOut').textContent = '';
   $('paymentOut').hidden = true;
@@ -1101,6 +1108,18 @@ function logout() {
 }
 
 $('logout').onclick = logout;
+$('simulationCheck').onclick = async () => {
+  const g = generation, out = $('simulationOut'), button = $('simulationCheck');
+  out.hidden = false; button.disabled = true;
+  try {
+    const id = $('healthStore').value;
+    if (!id) throw Error('请选择店铺');
+    out.textContent = '测试中…';
+    const result = await api('/admin/simulation?id='+encodeURIComponent(id),token);
+    if (g === generation) out.textContent = JSON.stringify(result,null,2);
+  } catch(e) { if (g === generation) out.textContent = e.message; }
+  finally { if (g === generation) button.disabled = false; }
+};
 $('paymentCheck').onclick = async () => {
   const g = generation, out = $('paymentOut'), button = $('paymentCheck');
   out.hidden = false; button.disabled = true;
@@ -2053,6 +2072,32 @@ async function webhookDiagnostic(req,env,id) {
 // Worker 主路由
 // ==================================================
 
+// Synthetic fixtures only. Never call this logic from a live webhook.
+function runSimulation() {
+  const quote = {subtotal:20198,discount:1000,shipping:500,tax:1200,currency:'USD'};
+  const expected = quote.subtotal-quote.discount+quote.shipping+quote.tax;
+  const seen = new Set();
+  const fixtures = [
+    ['success','evt_demo_1','succeeded',expected,'USD','preview_only'],
+    ['duplicate','evt_demo_1','succeeded',expected,'USD','duplicate'],
+    ['wrong_amount','evt_demo_2','succeeded',expected-1,'USD','amount_mismatch'],
+    ['wrong_currency','evt_demo_3','succeeded',expected,'EUR','currency_mismatch'],
+    ['failed','evt_demo_4','failed',expected,'USD','not_successful'],
+    ['canceled','evt_demo_5','canceled',expected,'USD','not_successful'],
+    ['refunded','evt_demo_6','refunded',expected,'USD','not_successful']
+  ];
+  const results = fixtures.map(([name,event,status,amount,currency,want])=>{
+    let actual;
+    if (seen.has(event)) actual='duplicate';
+    else {
+      seen.add(event);
+      actual=status!=='succeeded'?'not_successful':currency!==quote.currency?'currency_mismatch':amount!==expected?'amount_mismatch':'preview_only';
+    }
+    return {name,expected:want,actual,passed:actual===want};
+  });
+  return {simulation:true,read_only:true,fixture_currency:'USD',fixture_amounts_minor:quote,fixture_total_minor:expected,results,passed:results.filter(r=>r.passed).length,total:results.length,order_preview:{synthetic:true,would_prepare_preview:results[0].passed,order_created:false},deduplication_scope:'single_simulation_only',deduplication:false,final_amount_verified:false,payment_enabled:false,automatic_order_sync:false};
+}
+
 export default {
 
   async fetch(req,env) {
@@ -2200,6 +2245,13 @@ export default {
             enabled: w.enabled
           }))
       });
+    }
+
+    if (u.pathname === '/admin/simulation') {
+      const id = u.searchParams.get('id');
+      if (!own(c.stores,id) || !c.stores[id].enabled) return reply({error:'Unknown or disabled store'},404);
+      if (!c.whops[c.stores[id].whop_profile].enabled) return reply({error:'Whop profile disabled'},404);
+      return reply({version:VERSION,store:id,...runSimulation()});
     }
 
     if (u.pathname === '/admin/payment-diagnostic') {
