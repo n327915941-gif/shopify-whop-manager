@@ -10,7 +10,7 @@ permissions:
 jobs:
   shopify-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout source code
@@ -33,6 +33,15 @@ jobs:
       - name: Check Worker syntax
         run: npm run check
 
+      - name: Check extension files
+        run: |
+          test -f extensions/storefront-extension/shopify.extension.toml
+          test -f extensions/storefront-extension/blocks/app-embed.liquid
+          test -f extensions/storefront-extension/assets/storefront.js
+          test -f extensions/storefront-extension/locales/en.default.json
+          node --check extensions/storefront-extension/assets/storefront.js
+          echo "Extension files check passed"
+
       - name: Check Shopify authentication
         env:
           SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
@@ -43,3 +52,9 @@ jobs:
             exit 1
           fi
           npx shopify organization list
+
+      - name: Build Shopify Theme App Extension
+        env:
+          SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
+          SHOPIFY_CLI_NO_ANALYTICS: '1'
+        run: npm run shopify:build
