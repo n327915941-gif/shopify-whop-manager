@@ -1,18 +1,24 @@
+
 {
   "name": "shopify-whop-manager",
   "version": "11.9.2",
   "private": true,
   "description": "Shopify x Whop Multi-Store Manager",
   "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "check": "node --check worker.js",
     "shopify:dev": "shopify app dev",
-    "shopify:deploy": "shopify app deploy"
+    "shopify:deploy": "shopify app deploy",
+    "shopify:version": "shopify version",
+    "shopify:build": "shopify app build"
   },
   "devDependencies": {
     "wrangler": "^4.0.0",
-    "@shopify/cli": "^3.0.0"
+    "@shopify/cli": "^5.0.0"
   }
 }
