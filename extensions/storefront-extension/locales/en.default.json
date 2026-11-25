@@ -1,0 +1,10 @@
+
+{
+  "storefront_manager": {
+    "name": "Storefront Manager",
+    "description": "Storefront integration and diagnostics",
+    "enabled": "Enable Storefront Manager",
+    "debug": "Enable debug mode",
+    "ready": "Storefront Manager initialized"
+  }
+}
