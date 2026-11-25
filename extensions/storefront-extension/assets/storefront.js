@@ -1,58 +1,75 @@
 
 (function () {
-  "use strict";
+  'use strict';
+  const VERSION = '12.1.0';
 
-  const VERSION = "12.0.0";
+  async function initialize() {
+    for (const element of document.querySelectorAll('[data-storefront-manager]')) {
+      if (element.dataset.initialized === 'true') continue;
 
-  function initialize() {
-    const elements = document.querySelectorAll(
-      "[data-storefront-manager]"
-    );
-
-    elements.forEach(function (element) {
-      if (element.dataset.initialized === "true") {
-        return;
-      }
+      element.dataset.initialized = 'true';
 
       const config = {
         version: VERSION,
-        shop: element.dataset.shop || "",
-        debug: element.dataset.debug === "true",
+        shop: element.dataset.shop || '',
+        debug: element.dataset.debug === 'true',
         enabled: true,
-        initialized: true
+        initialized: true,
+        connection: 'checking'
       };
 
-      element.dataset.initialized = "true";
+      window.StorefrontManager = Object.freeze({...config});
 
-      window.StorefrontManager = Object.freeze(config);
+      try {
+        const response = await fetch('/a/checkouts/proxy/diagnostic', {
+          cache: 'no-store',
+          redirect: 'error',
+          signal: AbortSignal.timeout(10000)
+        });
+
+        const result = await response.json();
+
+        if (
+          !response.ok ||
+          result.proxy_verified !== true ||
+          result.shop !== config.shop
+        ) {
+          throw new Error('Proxy verification failed');
+        }
+
+        Object.assign(config, {
+          connection: 'verified',
+          workerVersion: result.version,
+          bindingEnabled: result.whop_binding_enabled === true,
+          paymentEnabled: false
+        });
+
+      } catch (error) {
+        config.connection = 'failed';
+        config.error = error.message;
+      }
+
+      window.StorefrontManager = Object.freeze({...config});
 
       if (config.debug) {
-        console.info(
-          "[Storefront Manager] Initialized",
-          config
-        );
+        console.info('[Storefront Manager]', window.StorefrontManager);
       }
 
       document.dispatchEvent(
-        new CustomEvent("storefront-manager:ready", {
-          detail: config
+        new CustomEvent('storefront-manager:ready', {
+          detail: window.StorefrontManager
         })
       );
-    });
+    }
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener(
-      "DOMContentLoaded",
-      initialize,
-      { once: true }
-    );
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initialize, {
+      once: true
+    });
   } else {
     initialize();
   }
 
-  document.addEventListener(
-    "shopify:section:load",
-    initialize
-  );
+  document.addEventListener('shopify:section:load', initialize);
 })();
