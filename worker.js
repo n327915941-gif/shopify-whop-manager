@@ -1,76 +1,2177 @@
-const VERSION='V11.9.2';
-const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
-function parse(raw){if(typeof raw!=='string')throw Error('Secret string required');const o=JSON.parse(raw);if(!o||typeof o!=='object'||Array.isArray(o))throw Error('Object required');return o}
-const valid=v=>typeof v==='string'&&/^[\x21-\x7e]+$/.test(v);
-function config(env){const stores=parse(env.SHOPIFY_STORES),whops=parse(env.WHOP_ACCOUNTS),domains=new Set();for(const [id,w] of Object.entries(whops)){if(!/^[\w-]+$/.test(id)||!w||!/^biz_[a-zA-Z0-9]+$/.test(w.account_id)||!/^prod_[a-zA-Z0-9]+$/.test(w.product_id)||!valid(w.api_key)||!valid(w.webhook_secret)||typeof w.enabled!=='boolean')throw Error('Invalid Whop profile: '+id)}for(const [id,s] of Object.entries(stores)){if(!/^[\w-]+$/.test(id)||!s||typeof s.domain!=='string'||!/^[a-z0-9-]+\.myshopify\.com$/.test(s.domain)||domains.has(s.domain)||!valid(s.client_id)||!valid(s.client_secret)||!own(whops,s.whop_profile)||typeof s.enabled!=='boolean')throw Error('Invalid Shopify profile: '+id);domains.add(s.domain)}return {stores,whops}}
-async function authorized(req,env){if(typeof env.ADMIN_TOKEN!=='string'||env.ADMIN_TOKEN.length<32)return false;const e=new TextEncoder(),k=await crypto.subtle.importKey('raw',e.encode(env.ADMIN_TOKEN),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);const sig=await crypto.subtle.sign('HMAC',k,e.encode('Bearer '+env.ADMIN_TOKEN));return crypto.subtle.verify('HMAC',k,sig,e.encode(req.headers.get('Authorization')||''))}
-async function test(kind,p){let stage='config';try{if(kind==='shopify'&&['example.myshopify.com','your-store.myshopify.com'].includes(p.domain))return {connected:false,diagnostic:'PLACEHOLDER_DOMAIN'};stage=kind==='shopify'?'shopify_access_token':'whop_product_request';const r=await fetch(kind==='shopify'?'https://'+p.domain+'/admin/oauth/access_token':'https://api.whop.com/api/v1/products/'+encodeURIComponent(p.product_id),{redirect:'manual',signal:AbortSignal.timeout(15000),...(kind==='shopify'?{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({grant_type:'client_credentials',client_id:p.client_id,client_secret:p.client_secret})}:{headers:{Authorization:'Bearer '+p.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}})});if(!r.ok)return {connected:false,stage,http_status:r.status,diagnostic:r.status>=300&&r.status<400?'REDIRECT_BLOCKED':'UPSTREAM_HTTP_ERROR'};stage='response';const d=await r.json();return kind==='shopify'?{connected:typeof d.access_token==='string'&&!!d.access_token,http_status:r.status,scope:d.scope??null,expires_in:d.expires_in??null}:{connected:d.id===p.product_id,http_status:r.status,product_verified:d.id===p.product_id,account_ownership_verified:(d.account_id||d.company?.id||d.company_id||null)===p.account_id,ownership_status:(d.account_id||d.company?.id||d.company_id)?((d.account_id||d.company?.id||d.company_id)===p.account_id?'matched':'mismatch'):'not_returned'}}catch(e){return {connected:false,stage,diagnostic:e.name==='TimeoutError'||e.name==='AbortError'?'REQUEST_TIMEOUT':'UPSTREAM_EXCEPTION',error_type:e.name}}}
-async function installationTest(p){
+
+const VERSION = 'V12.1.0';
+
+const reply = (data, status = 200) =>
+  Response.json(data, {
+    status,
+    headers: {
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff'
+    }
+  });
+
+const own = (o, k) =>
+  Object.prototype.hasOwnProperty.call(o, k);
+
+function parse(raw) {
+  if (typeof raw !== 'string') {
+    throw Error('Secret string required');
+  }
+
+  const o = JSON.parse(raw);
+
+  if (!o || typeof o !== 'object' || Array.isArray(o)) {
+    throw Error('Object required');
+  }
+
+  return o;
+}
+
+const valid = v =>
+  typeof v === 'string' && /^[\x21-\x7e]+$/.test(v);
+
+// ==================================================
+// 账户配置
+// ==================================================
+
+function config(env) {
+  const stores = parse(env.SHOPIFY_STORES);
+  const whops = parse(env.WHOP_ACCOUNTS);
+  const domains = new Set();
+
+  for (const [id, w] of Object.entries(whops)) {
+    if (
+      !/^[\w-]+$/.test(id) ||
+      !w ||
+      !/^biz_[a-zA-Z0-9]+$/.test(w.account_id) ||
+      !/^prod_[a-zA-Z0-9]+$/.test(w.product_id) ||
+      !valid(w.api_key) ||
+      !valid(w.webhook_secret) ||
+      typeof w.enabled !== 'boolean'
+    ) {
+      throw Error('Invalid Whop profile: ' + id);
+    }
+  }
+
+  for (const [id, s] of Object.entries(stores)) {
+    if (
+      !/^[\w-]+$/.test(id) ||
+      !s ||
+      typeof s.domain !== 'string' ||
+      !/^[a-z0-9-]+\.myshopify\.com$/.test(s.domain) ||
+      domains.has(s.domain) ||
+      !valid(s.client_id) ||
+      !valid(s.client_secret) ||
+      !own(whops, s.whop_profile) ||
+      typeof s.enabled !== 'boolean'
+    ) {
+      throw Error('Invalid Shopify profile: ' + id);
+    }
+
+    domains.add(s.domain);
+  }
+
+  return { stores, whops };
+}
+
+// ==================================================
+// 管理员授权
+// ==================================================
+
+async function authorized(req, env) {
+  if (
+    typeof env.ADMIN_TOKEN !== 'string' ||
+    env.ADMIN_TOKEN.length < 32
+  ) {
+    return false;
+  }
+
+  const e = new TextEncoder();
+
+  const k = await crypto.subtle.importKey(
+    'raw',
+    e.encode(env.ADMIN_TOKEN),
+    {
+      name: 'HMAC',
+      hash: 'SHA-256'
+    },
+    false,
+    ['sign', 'verify']
+  );
+
+  const sig = await crypto.subtle.sign(
+    'HMAC',
+    k,
+    e.encode('Bearer ' + env.ADMIN_TOKEN)
+  );
+
+  return crypto.subtle.verify(
+    'HMAC',
+    k,
+    sig,
+    e.encode(req.headers.get('Authorization') || '')
+  );
+}
+
+// ==================================================
+// Shopify / Whop API 连接检测
+// ==================================================
+
+async function test(kind, p) {
+  let stage = 'config';
+
   try {
-    const r=await fetch('https://'+p.domain+'/admin/oauth/access_token',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({grant_type:'client_credentials',client_id:p.client_id,client_secret:p.client_secret})});
-    if(!r.ok)return {installation_verified:false,stage:'token',http_status:r.status};
-    const d=await r.json();if(!d.access_token)return {installation_verified:false,stage:'token'};
-    const g=await fetch('https://'+p.domain+'/admin/api/2026-10/graphql.json',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json','X-Shopify-Access-Token':d.access_token},body:JSON.stringify({query:'{ shop { myshopifyDomain } currentAppInstallation { id accessScopes { handle } } }'})});
-    if(!g.ok)return {installation_verified:false,stage:'graphql',http_status:g.status};
-    const j=await g.json(), a=j.data?.currentAppInstallation, domain=j.data?.shop?.myshopifyDomain;
-    return {installation_verified:!!a?.id&&domain===p.domain&&!j.errors?.length,domain:domain??null,scopes:a?.accessScopes?.map(x=>x.handle)??[],graphql_errors:!!j.errors?.length,theme_embed_verified:false};
-  }catch(e){return {installation_verified:false,error_type:e.name}}
-}
-async function orderRead(p, audit=false){
- try{
- const r=await fetch('https://'+p.domain+'/admin/oauth/access_token',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json'},body:JSON.stringify({grant_type:'client_credentials',client_id:p.client_id,client_secret:p.client_secret})});
- if(!r.ok)return {connected:false,stage:'token',http_status:r.status};
- const d=await r.json();if(typeof d.access_token!=='string'||!d.access_token)return {connected:false,stage:'token'};
- const g=await fetch('https://'+p.domain+'/admin/api/2026-10/graphql.json',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json','X-Shopify-Access-Token':d.access_token},body:JSON.stringify({query:'{ orders(first: 10, sortKey: CREATED_AT, reverse: true) { nodes { id name createdAt displayFinancialStatus displayFulfillmentStatus totalPriceSet { shopMoney { amount currencyCode } } '+(audit?'link: metafield(namespace: "whop_sync", key: "payment_id") { value }':'')+' } pageInfo { hasNextPage } } }'})});
- if(!g.ok)return {connected:false,stage:'orders',http_status:g.status};
- const j=await g.json();if(j.errors?.length||!Array.isArray(j.data?.orders?.nodes))return {connected:false,stage:'orders',graphql_errors:true};
- if(audit){const nodes=j.data.orders.nodes, counts=new Map();for(const n of nodes){const v=n.link?.value;if(typeof v==='string'&&v.trim())counts.set(v,(counts.get(v)||0)+1)}return {connected:true,whop_profile:p.whop_profile,read_only:true,order_link_verified:false,deduplication:false,scope:'latest_10_orders_only',metafield:'whop_sync.payment_id',scanned:nodes.length,linked_candidates:nodes.filter(n=>typeof n.link?.value==='string'&&n.link.value.trim()).length,duplicate_candidates:[...counts.values()].filter(n=>n>1).length,orders:nodes.map(n=>({id:n.id,name:n.name,financial_status:n.displayFinancialStatus,amount:n.totalPriceSet?.shopMoney?.amount,currency:n.totalPriceSet?.shopMoney?.currencyCode,link_present:!!n.link?.value,duplicate_candidate:(counts.get(n.link?.value)||0)>1})),has_more:j.data.orders.pageInfo.hasNextPage};}
- return {connected:true,whop_profile:p.whop_profile,order_link_verified:false,orders:j.data.orders.nodes,has_more:j.data.orders.pageInfo.hasNextPage,read_only:true};
- }catch(e){return {connected:false,error_type:e.name}}
-}
-const PAGE=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shopify × Whop Manager</title><style> *{box-sizing:border-box}body{font:15px system-ui,sans-serif;background:#f3f5f8;color:#172333;margin:0}main{max-width:1050px;margin:40px auto;padding:20px}section{background:white;border:1px solid #dde3eb;border-radius:12px;padding:22px;margin:16px 0}h1{font-size:28px}h2{font-size:19px}input,button{font:inherit;padding:10px 14px;border:1px solid #c8d0da;border-radius:7px}input{width:min(100%,420px)}button{background:#234e80;color:white;cursor:pointer}button:disabled{opacity:.5}article{border-top:1px solid #e5e9ef;padding:16px 0;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6f9;padding:12px}small{color:#566477}#status{white-space:pre-wrap}</style><main><nav><a href="/manager">经典模式</a>　|　<a href="/dashboard">可视化模式</a></nav><h1>Shopify × Whop Manager</h1><small>V11.9.2 · 订单只读查询与 Webhook 诊断 · 无 D1 / KV · 收款未启用</small><section><h2>管理授权</h2><input id="token" type="password" placeholder="ADMIN_TOKEN" autocomplete="off"><button id="login">登录 / 刷新</button> <button id="logout">退出</button><p id="status" role="status"></p></section><section id="accounts" hidden><h2>Shopify × Whop 账户关联总览</h2><p id="summary"></p><div id="links"></div><button id="batch">一键检测全部账户</button><pre id="batchOut" hidden></pre><p><small>仅显示授权配置关系，不代表真实订单或付款关联已验证。</small></p><h2>Shopify 店铺 <span id="sc"></span></h2><div id="stores"></div><h2>Whop 账户 <span id="wc"></span></h2><div id="whops"></div><section><h2>配置辅助工具</h2><p>生成单个账户配置模板，在本地密码管理器或 Cloudflare 中填写真实凭证，再合并到对应 JSON。不会读取或覆盖现有密钥。</p><button id="shopTemplate">Shopify 模板</button> <button id="whopTemplate">Whop 模板</button><pre id="template" hidden></pre><button id="copyTemplate" hidden>复制模板</button><p id="copyStatus" role="status"></p><h2>新增店铺安装指引</h2><p>在对应 Shopify 组织创建并安装应用，配置必要权限；将 App Proxy 前缀设为 a、子路径设为 checkouts、目标设为本 Worker 根地址（仅适用于无冲突的新安装）。在 SHOPIFY_STORES 合并独立凭证后部署，执行安装检测及代理测试。主题 App Embed 需单独开发和启用；本版本不修改主题或结账。</p><h2>旧版配置清理</h2><p>当前源码仅使用 SHOPIFY_STORES、WHOP_ACCOUNTS、ADMIN_TOKEN。旧版独立授权变量及 DB 绑定不再使用；备份后可解除绑定，不要直接删除数据库。</p></section><p><small>新增或修改账户：在 Cloudflare 中编辑 SHOPIFY_STORES / WHOP_ACCOUNTS 密钥并部署，再刷新此页。</small></p></section></main><script>
-let token='',generation=0;const SESSION_KEY='shopify-whop-admin-session';function savedToken(){try{return sessionStorage.getItem(SESSION_KEY)||''}catch{return ''}}function saveToken(t){try{if(t)sessionStorage.setItem(SESSION_KEY,t);else sessionStorage.removeItem(SESSION_KEY)}catch{}};const $=id=>document.getElementById(id);async function api(path,t){const r=await fetch(path,{headers:{Authorization:'Bearer '+t},cache:'no-store',redirect:'error'});const d=await r.json();if(r.status===401&&t===token){logout();$('status').textContent='授权已失效，请重新登录';}if(!r.ok)throw Error(d.error||'HTTP '+r.status);return d}function renderLinks(d){const root=$('links');root.replaceChildren();$('summary').textContent='Shopify 店铺 '+d.stores.length+' 个 | Whop 账户 '+d.whops.length+' 个 | 配置关联 '+d.stores.length+' 条';for(const s of d.stores){const w=d.whops.find(x=>x.id===s.whop_profile),row=document.createElement('article');row.textContent=s.id+' | '+s.domain+' → '+s.whop_profile+' | '+(w?.name||'未知账户')+' | '+(!w?'关联账户不存在':!s.enabled?'店铺已停用':!w.enabled?'关联账户已停用':'配置关联正常（连接需单独检测）');root.append(row)}for(const w of d.whops){const row=document.createElement('p');row.textContent=w.id+' 反向关联：'+(d.stores.filter(s=>s.whop_profile===w.id).map(s=>s.id+' ('+s.domain+')').join('；')||'无关联店铺');root.append(row)}}function render(items,kind){const root=$(kind==='shopify'?'stores':'whops');root.replaceChildren();for(const item of items){const row=document.createElement('article'),label=document.createElement('p'),button=document.createElement('button'),out=document.createElement('pre');label.textContent=item.id+' | '+(item.domain||item.name||'')+(item.whop_profile?' | 绑定 '+item.whop_profile:'')+' | '+(item.enabled?'启用':'停用');button.textContent='测试连接';button.disabled=!item.enabled;out.hidden=true;button.onclick=async()=>{const g=generation;button.disabled=true;out.hidden=false;out.textContent='测试中…';try{const d=await api('/admin/test/'+kind+'?id='+encodeURIComponent(item.id),token);if(g===generation)out.textContent=JSON.stringify(d,null,2)}catch(e){if(g===generation)out.textContent=e.message}finally{button.disabled=!item.enabled}};row.append(label,button,out);if(kind==='shopify'){const install=document.createElement('button'),proxy=document.createElement('button'),hint=document.createElement('p');install.textContent='检测应用安装';install.disabled=!item.enabled;install.onclick=async()=>{const g=generation;install.disabled=true;out.hidden=false;out.textContent='检测中…';try{const d=await api('/admin/installation?id='+encodeURIComponent(item.id),token);if(g===generation)out.textContent=JSON.stringify(d,null,2)}catch(e){if(g===generation)out.textContent=e.message}finally{install.disabled=!item.enabled}};proxy.textContent='打开代理测试';proxy.disabled=!item.enabled;proxy.onclick=()=>window.open('https://'+item.domain+'/a/checkouts/proxy/diagnostic','_blank','noopener,noreferrer');hint.textContent='代理测试需在新窗口确认 proxy_verified=true；当前不保存历史结果。';const orders=document.createElement("button");orders.textContent="查询最近订单";orders.disabled=!item.enabled;orders.onclick=async()=>{const g=generation;orders.disabled=true;out.hidden=false;out.textContent="查询中…";try{const d=await api("/admin/orders?id="+encodeURIComponent(item.id),token);if(g===generation)out.textContent=JSON.stringify(d,null,2)}catch(e){if(g===generation)out.textContent=e.message}finally{orders.disabled=!item.enabled}};const audit=document.createElement('button');audit.textContent='订单关联诊断';audit.disabled=!item.enabled;audit.onclick=async()=>{const g=generation;audit.disabled=true;out.hidden=false;out.textContent='诊断中…';try{const d=await api('/admin/order-audit?id='+encodeURIComponent(item.id),token);if(g===generation)out.textContent=JSON.stringify(d,null,2)}catch(e){if(g===generation)out.textContent=e.message}finally{audit.disabled=!item.enabled}};row.append(install,proxy,orders,audit,hint)}else{const hook=document.createElement('p');hook.textContent='Webhook 诊断地址：'+location.origin+'/webhook/'+encodeURIComponent(item.id)+'（仅测试，不同步订单）';row.append(hook)}root.append(row)}}function showTemplate(kind){const obj=kind==='shopify'?{store_NEW:{name:'New Store',domain:'REPLACE.myshopify.com',client_id:'REPLACE',client_secret:'REPLACE',whop_profile:'whop_01',enabled:false}}:{whop_NEW:{name:'New Whop',account_id:'biz_REPLACE',product_id:'prod_REPLACE',api_key:'REPLACE',webhook_secret:'REPLACE',enabled:false}};$('template').textContent=JSON.stringify(obj,null,2);$('template').hidden=false;$('copyTemplate').hidden=false;$('copyStatus').textContent='请合并到现有 JSON，不要覆盖已有账户。'}$('shopTemplate').onclick=()=>showTemplate('shopify');$('whopTemplate').onclick=()=>showTemplate('whop');$('copyTemplate').onclick=async()=>{try{await navigator.clipboard.writeText($('template').textContent);$('copyStatus').textContent='已复制模板'}catch{$('copyStatus').textContent='请手动复制模板'}};function logout(){saveToken('');generation++;$('batchOut').hidden=true;$('batchOut').textContent='';$('batch').disabled=false;$('template').hidden=true;$('template').textContent='';$('copyTemplate').hidden=true;$('copyStatus').textContent='';token='';$('token').value='';$('accounts').hidden=true;$('links').replaceChildren();$('summary').textContent='';$('stores').replaceChildren();$('whops').replaceChildren();$('status').textContent='已退出'}$('logout').onclick=logout;$('batch').onclick=async()=>{const g=generation,t=token,b=$('batch'),out=$('batchOut');b.disabled=true;out.hidden=false;out.textContent='读取配置…';try{const d=await api('/admin/config',t);if(g!==generation)return;const jobs=[...d.stores.map(x=>({...x,kind:'shopify'})),...d.whops.map(x=>({...x,kind:'whop'}))],results=[];for(const j of jobs){if(g!==generation)return;let r;if(!j.enabled)r={status:'已停用，跳过'};else try{const v=await api('/admin/test/'+j.kind+'?id='+encodeURIComponent(j.id),t);r={status:v.connected?'连接成功':'连接失败',...v}}catch(e){r={status:'检测失败',error:e.message}}if(g!==generation)return;results.push({kind:j.kind,id:j.id,...r});out.textContent='进度 '+results.length+'/'+jobs.length+'\\n'+JSON.stringify(results,null,2)}if(g===generation)out.textContent='检测完成：成功 '+results.filter(x=>x.status==='连接成功').length+' / 总计 '+jobs.length+'\\n'+JSON.stringify(results,null,2)}catch(e){if(g===generation)out.textContent=e.message}finally{if(g===generation)b.disabled=false}};$('login').onclick=async()=>{const t=$('token').value||token;logout();const g=generation;$('status').textContent='验证中…';try{const d=await api('/admin/config',t);if(g!==generation)return;token=t;saveToken(t);renderLinks(d);render(d.stores,'shopify');render(d.whops,'whop');$('sc').textContent=d.stores.length;$('wc').textContent=d.whops.length;$('accounts').hidden=false;$('status').textContent='授权成功'}catch(e){if(g===generation)$('status').textContent=e.message}};
-setTimeout(()=>{const t=savedToken();if(t&&!token){$('token').value=t;$('login').click()}},0);window.addEventListener('pageshow',e=>{if(e.persisted){const t=savedToken();if(!t)logout();else if(t!==token){$('token').value=t;$('login').click()}}});
-</script></html>`;
-const DASHBOARD = PAGE.replace("</style>", "</style>" + '\n<style>body{background:#f7f8fa}main{max-width:960px}nav a{color:#234e80}#summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.metric,.paircard{border:1px solid #dce2e8;border-radius:10px;padding:16px;background:white;overflow-wrap:anywhere}.metric strong{display:block;font-size:26px;margin-top:8px}.pair{display:grid;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr);align-items:center;gap:10px;margin:12px 0}.paircard strong{display:block;margin:8px 0}.paircard small{display:block}.shopicon{color:#719b39}.whopicon{color:#ef603b}.arrow{text-align:center;color:#64748b}#batch{width:100%;margin:12px 0}#visualResults{border:1px solid #dce2e8;border-radius:10px;padding:16px}progress{width:100%;height:10px;accent-color:#16a34a}.resultrow{display:flex;justify-content:space-between;gap:10px;padding:8px 0;overflow-wrap:anywhere}.good{color:#087b39}.bad{color:#b42318}.muted{color:#64748b}details{margin:12px 0}summary{cursor:pointer;color:#234e80}#stores article,#whops article{border:1px solid #dce2e8;border-radius:10px;padding:16px;margin:12px 0}button{margin:3px} @media(max-width:520px){.metric,.paircard{padding:9px}.pair{gap:4px}main{padding:10px}}</style>\n').replace("</script>", "\nconst el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};\nconst oldLinks=renderLinks;renderLinks=function(d){oldLinks(d);const summary=$('summary');summary.replaceChildren();for(const [label,count] of [['Shopify 店铺',d.stores.length],['Whop 账户',d.whops.length],['配置关联',d.stores.length]]){const m=el('span',undefined,'metric');m.append(el('small',label),el('strong',String(count)));summary.append(m)}const root=$('links');root.replaceChildren();for(const s of d.stores){const w=d.whops.find(x=>x.id===s.whop_profile),pair=el('div',undefined,'pair'),a=el('div',undefined,'paircard'),b=el('div',undefined,'paircard');a.append(el('span','♧ Shopify','shopicon'),el('strong',s.id),el('small',s.domain),el('small',s.enabled?'已启用':'已停用'));b.append(el('span','▣ Whop','whopicon'),el('strong',s.whop_profile),el('small',w?.name||'未知账户'),el('small',w?.enabled?'已启用':'未启用或不存在'));pair.append(a,el('span','→','arrow'),b);root.append(pair)}for(const w of d.whops)root.append(el('p',w.id+' 反向关联：'+(d.stores.filter(s=>s.whop_profile===w.id).map(s=>s.id).join('、')||'无关联店铺')))};\nconst out=$('batchOut'),visual=el('div',undefined,'');visual.id='visualResults';visual.hidden=true;out.before(visual);const details=el('details');details.append(el('summary','展开原始 JSON'));out.before(details);details.append(out);details.hidden=true;\nfunction updateBatch(){visual.hidden=out.hidden;details.hidden=out.hidden;if(out.hidden){visual.replaceChildren();details.open=false;return}const raw=out.textContent,idx=raw.indexOf('[');visual.replaceChildren();visual.append(el('strong',idx<0?raw:raw.slice(0,idx).trim()));if(idx<0)return;let rows;try{rows=JSON.parse(raw.slice(idx))}catch{return}const match=raw.match(/(?:总计\\s*|进度\\s*\\d+\\/)(\\d+)/),total=match?Number(match[1]):rows.length;const bar=el('progress');bar.max=Math.max(1,total);bar.value=rows.length;visual.append(bar);for(const r of rows){const line=el('div',undefined,'resultrow');line.append(el('span',(r.kind==='shopify'?'Shopify ':'Whop ')+r.id),el('span',r.status,r.connected?'good':r.status.includes('跳过')?'muted':'bad'));visual.append(line);if(r.kind==='whop'&&r.connected&&!r.account_ownership_verified)visual.append(el('small','商户归属待核验'))}}\nnew MutationObserver(updateBatch).observe(out,{attributes:true,childList:true,characterData:true,subtree:true});\nconst oldRender=render;render=function(items,kind){oldRender(items,kind);for(const pre of $(kind==='shopify'?'stores':'whops').querySelectorAll('pre')){const d=el('details'),status=el('p','等待检测','muted');d.hidden=true;pre.before(status,d);d.append(el('summary','展开原始 JSON'),pre);new MutationObserver(()=>{d.hidden=pre.hidden;let v;try{v=JSON.parse(pre.textContent)}catch{}status.textContent=v?(v.connected===true||v.installation_verified===true?'检测返回成功':v.connected===false?'连接失败':'诊断结果已返回'):pre.textContent;status.className=v?.connected===true?'good':v?.connected===false?'bad':'muted';if(v?.account_ownership_verified===false)status.textContent+=' · 商户归属待核验'}).observe(pre,{attributes:true,childList:true,characterData:true,subtree:true})}};\n" + "</script>");
-// Read-only Shopify app proxy signature verification.
-async function proxyCheck(u,env){
-  const q=u.searchParams;
-  for(const k of ['shop','timestamp','signature','path_prefix']) if(q.getAll(k).length!==1)return reply({error:'Invalid proxy request'},400);
-  const shop=q.get('shop'), stamp=q.get('timestamp'), sig=q.get('signature');
-  if(!/^[0-9]{1,12}$/.test(stamp)||Math.abs(Date.now()/1000-Number(stamp))>300||!/^[a-f0-9]{64}$/.test(sig))return reply({error:'Invalid or expired proxy signature'},401);
-  let c;try{c=config(env)}catch{return reply({error:'Configuration unavailable'},503)}
-  const entry=Object.entries(c.stores).find(([,s])=>s.enabled&&s.domain===shop);
-  if(!entry)return reply({error:'Unauthorized proxy'},401);
-  const [id,s]=entry;
-  const grouped=new Map();
-  for(const [k,v] of q){if(k==='signature')continue;if(!grouped.has(k))grouped.set(k,[]);grouped.get(k).push(v)}
-  const message=[...grouped].map(([k,v])=>k+'='+v.join(',')).sort().join('');
-  const enc=new TextEncoder();
-  const key=await crypto.subtle.importKey('raw',enc.encode(s.client_secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
-  const bytes=Uint8Array.from(sig.match(/../g),x=>parseInt(x,16));
-  if(!await crypto.subtle.verify('HMAC',key,bytes,enc.encode(message)))return reply({error:'Unauthorized proxy'},401);
-  return reply({status:'ok',version:VERSION,proxy_verified:true,store:id,payment_enabled:false});
+    if (
+      kind === 'shopify' &&
+      [
+        'example.myshopify.com',
+        'your-store.myshopify.com'
+      ].includes(p.domain)
+    ) {
+      return {
+        connected: false,
+        diagnostic: 'PLACEHOLDER_DOMAIN'
+      };
+    }
+
+    stage = kind === 'shopify'
+      ? 'shopify_access_token'
+      : 'whop_product_request';
+
+    const r = await fetch(
+      kind === 'shopify'
+        ? 'https://' + p.domain + '/admin/oauth/access_token'
+        : 'https://api.whop.com/api/v1/products/' +
+          encodeURIComponent(p.product_id),
+      {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
+
+        ...(kind === 'shopify'
+          ? {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json'
+              },
+              body: JSON.stringify({
+                grant_type: 'client_credentials',
+                client_id: p.client_id,
+                client_secret: p.client_secret
+              })
+            }
+          : {
+              headers: {
+                Authorization: 'Bearer ' + p.api_key,
+                Accept: 'application/json',
+                'Api-Version-Date': '2026-11-23-3'
+              }
+            })
+      }
+    );
+
+    if (!r.ok) {
+      return {
+        connected: false,
+        stage,
+        http_status: r.status,
+        diagnostic:
+          r.status >= 300 && r.status < 400
+            ? 'REDIRECT_BLOCKED'
+            : 'UPSTREAM_HTTP_ERROR'
+      };
+    }
+
+    stage = 'response';
+
+    const d = await r.json();
+
+    if (kind === 'shopify') {
+      return {
+        connected:
+          typeof d.access_token === 'string' &&
+          !!d.access_token,
+        http_status: r.status,
+        scope: d.scope ?? null,
+        expires_in: d.expires_in ?? null
+      };
+    }
+
+    const account =
+      d.account_id ||
+      d.company?.id ||
+      d.company_id ||
+      null;
+
+    return {
+      connected: d.id === p.product_id,
+      http_status: r.status,
+      product_verified: d.id === p.product_id,
+      account_ownership_verified:
+        account === p.account_id,
+      ownership_status: account
+        ? account === p.account_id
+          ? 'matched'
+          : 'mismatch'
+        : 'not_returned'
+    };
+
+  } catch (e) {
+    return {
+      connected: false,
+      stage,
+      diagnostic:
+        e.name === 'TimeoutError' ||
+        e.name === 'AbortError'
+          ? 'REQUEST_TIMEOUT'
+          : 'UPSTREAM_EXCEPTION',
+      error_type: e.name
+    };
+  }
 }
 
-async function webhookDiagnostic(req,env,id){
- if(req.method!=='POST')return reply({error:'Method not allowed'},405);
- let c;try{c=config(env)}catch{return reply({error:'Invalid configuration'},500)}
- if(!own(c.whops,id)||!c.whops[id].enabled)return reply({error:'Unknown or disabled profile'},404);
- const wid=req.headers.get('webhook-id'),ts=req.headers.get('webhook-timestamp'),sig=req.headers.get('webhook-signature');
- if(!wid||!ts||!sig||!/^\d+$/.test(ts)||!Number.isSafeInteger(Number(ts))||Math.abs(Date.now()/1000-Number(ts))>300)return reply({error:'Missing or expired signature headers'},401);
- try{
- const raw=new Uint8Array(await req.arrayBuffer());if(raw.length>1048576)return reply({error:'Payload too large'},413);
- const enc=new TextEncoder(),prefix=enc.encode(wid+'.'+ts+'.'),signed=new Uint8Array(prefix.length+raw.length);signed.set(prefix);signed.set(raw,prefix.length);
- const key=await crypto.subtle.importKey('raw',enc.encode(c.whops[id].webhook_secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
- let verified=false;for(const part of sig.trim().split(/\s+/)){const [v,b]=part.split(',');if(v!=='v1'||!b)continue;try{if(await crypto.subtle.verify('HMAC',key,Uint8Array.from(atob(b),x=>x.charCodeAt(0)),signed)){verified=true;break}}catch{}}
- if(!verified)return reply({error:'Invalid webhook signature'},401);
- let event;try{event=JSON.parse(new TextDecoder().decode(raw))}catch{return reply({error:'Invalid JSON'},400)}
- if(!event||typeof event.type!=='string'||! /^[a-zA-Z0-9_.-]{1,100}$/.test(event.type))return reply({error:'Invalid event'},400);
- console.log('[V11.9.2] Webhook verified',{profile:id,event:event.type});
- return reply({success:true,verified:true,version:VERSION,profile:id,event:event.type,order_sync:false,persisted:false,deduplication:false});
- }catch{return reply({error:'Webhook diagnostic failed'},500)}
+// ==================================================
+// Shopify 应用安装检测
+// ==================================================
+
+async function installationTest(p) {
+  try {
+    const r = await fetch(
+      'https://' + p.domain + '/admin/oauth/access_token',
+      {
+        method: 'POST',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json'
+        },
+        body: JSON.stringify({
+          grant_type: 'client_credentials',
+          client_id: p.client_id,
+          client_secret: p.client_secret
+        })
+      }
+    );
+
+    if (!r.ok) {
+      return {
+        installation_verified: false,
+        stage: 'token',
+        http_status: r.status
+      };
+    }
+
+    const d = await r.json();
+
+    if (!d.access_token) {
+      return {
+        installation_verified: false,
+        stage: 'token'
+      };
+    }
+
+    const g = await fetch(
+      'https://' + p.domain +
+      '/admin/api/2026-10/graphql.json',
+      {
+        method: 'POST',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Shopify-Access-Token': d.access_token
+        },
+        body: JSON.stringify({
+          query: `{
+            shop {
+              myshopifyDomain
+            }
+            currentAppInstallation {
+              id
+              accessScopes {
+                handle
+              }
+            }
+          }`
+        })
+      }
+    );
+
+    if (!g.ok) {
+      return {
+        installation_verified: false,
+        stage: 'graphql',
+        http_status: g.status
+      };
+    }
+
+    const j = await g.json();
+    const a = j.data?.currentAppInstallation;
+    const domain = j.data?.shop?.myshopifyDomain;
+
+    return {
+      installation_verified:
+        !!a?.id &&
+        domain === p.domain &&
+        !j.errors?.length,
+      domain: domain ?? null,
+      scopes:
+        a?.accessScopes?.map(x => x.handle) ?? [],
+      graphql_errors: !!j.errors?.length,
+      theme_embed_verified: false
+    };
+
+  } catch (e) {
+    return {
+      installation_verified: false,
+      error_type: e.name
+    };
+  }
 }
 
-export default {async fetch(req,env){const u=new URL(req.url);const match=u.pathname.match(/^\/webhook\/([\w-]+)$/);if(match)return webhookDiagnostic(req,env,match[1]);if(req.method!=='GET')return reply({error:'Method not allowed'},405);if(u.pathname==='/proxy/diagnostic')return proxyCheck(u,env);if(u.pathname==='/health')return reply({status:'ok',version:VERSION,database_required:false,payment_enabled:false,automatic_order_sync:false});if(u.pathname==='/manager'||u.pathname==='/dashboard')return new Response(u.pathname==='/dashboard'?DASHBOARD:PAGE,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});if(!u.pathname.startsWith('/admin/'))return reply({error:'Diagnostic worker only'},404);if(!await authorized(req,env))return reply({error:'Unauthorized'},401);let c;try{c=config(env)}catch(e){return reply({error:e.message},400)}if(u.pathname==='/admin/config')return reply({version:VERSION,stores:Object.entries(c.stores).map(([id,s])=>({id,name:typeof s.name==='string'?s.name:id,domain:s.domain,whop_profile:s.whop_profile,enabled:s.enabled})),whops:Object.entries(c.whops).map(([id,w])=>({id,name:typeof w.name==='string'?w.name:id,enabled:w.enabled}))});const id=u.searchParams.get('id');if(u.pathname==='/admin/orders'||u.pathname==='/admin/order-audit'){if(!own(c.stores,id)||!c.stores[id].enabled)return reply({error:'Unknown or disabled profile'},404);return reply({id,...await orderRead(c.stores[id],u.pathname==='/admin/order-audit')})}if(u.pathname==='/admin/installation'){if(!own(c.stores,id)||!c.stores[id].enabled)return reply({error:'Unknown or disabled profile'},404);return reply({id,...await installationTest(c.stores[id])})}const kind=u.pathname==='/admin/test/shopify'?'shopify':u.pathname==='/admin/test/whop'?'whop':null;if(!kind)return reply({error:'Unknown route'},404);const profiles=kind==='shopify'?c.stores:c.whops;if(!own(profiles,id)||!profiles[id].enabled)return reply({error:'Unknown or disabled profile'},404);return reply({id,...await test(kind,profiles[id])})}};
+// ==================================================
+// Shopify 订单只读查询
+// ==================================================
+
+async function orderRead(p, audit = false) {
+  try {
+    const r = await fetch(
+      'https://' + p.domain + '/admin/oauth/access_token',
+      {
+        method: 'POST',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          grant_type: 'client_credentials',
+          client_id: p.client_id,
+          client_secret: p.client_secret
+        })
+      }
+    );
+
+    if (!r.ok) {
+      return {
+        connected: false,
+        stage: 'token',
+        http_status: r.status
+      };
+    }
+
+    const d = await r.json();
+
+    if (
+      typeof d.access_token !== 'string' ||
+      !d.access_token
+    ) {
+      return {
+        connected: false,
+        stage: 'token'
+      };
+    }
+
+    const query = `{
+      orders(
+        first: 10,
+        sortKey: CREATED_AT,
+        reverse: true
+      ) {
+        nodes {
+          id
+          name
+          createdAt
+          displayFinancialStatus
+          displayFulfillmentStatus
+          totalPriceSet {
+            shopMoney {
+              amount
+              currencyCode
+            }
+          }
+          ${
+            audit
+              ? 'link: metafield(namespace: "whop_sync", key: "payment_id") { value }'
+              : ''
+          }
+        }
+        pageInfo {
+          hasNextPage
+        }
+      }
+    }`;
+
+    const g = await fetch(
+      'https://' + p.domain +
+      '/admin/api/2026-10/graphql.json',
+      {
+        method: 'POST',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Shopify-Access-Token': d.access_token
+        },
+        body: JSON.stringify({ query })
+      }
+    );
+
+    if (!g.ok) {
+      return {
+        connected: false,
+        stage: 'orders',
+        http_status: g.status
+      };
+    }
+
+    const j = await g.json();
+
+    if (
+      j.errors?.length ||
+      !Array.isArray(j.data?.orders?.nodes)
+    ) {
+      return {
+        connected: false,
+        stage: 'orders',
+        graphql_errors: true
+      };
+    }
+
+    if (audit) {
+      const nodes = j.data.orders.nodes;
+      const counts = new Map();
+
+      for (const n of nodes) {
+        const v = n.link?.value;
+
+        if (typeof v === 'string' && v.trim()) {
+          counts.set(v, (counts.get(v) || 0) + 1);
+        }
+      }
+
+      return {
+        connected: true,
+        whop_profile: p.whop_profile,
+        read_only: true,
+        order_link_verified: false,
+        deduplication: false,
+        scope: 'latest_10_orders_only',
+        metafield: 'whop_sync.payment_id',
+        scanned: nodes.length,
+
+        linked_candidates: nodes.filter(
+          n =>
+            typeof n.link?.value === 'string' &&
+            n.link.value.trim()
+        ).length,
+
+        duplicate_candidates: [...counts.values()]
+          .filter(n => n > 1).length,
+
+        orders: nodes.map(n => ({
+          id: n.id,
+          name: n.name,
+          financial_status: n.displayFinancialStatus,
+          amount: n.totalPriceSet?.shopMoney?.amount,
+          currency:
+            n.totalPriceSet?.shopMoney?.currencyCode,
+          link_present: !!n.link?.value,
+          duplicate_candidate:
+            (counts.get(n.link?.value) || 0) > 1
+        })),
+
+        has_more: j.data.orders.pageInfo.hasNextPage
+      };
+    }
+
+    return {
+      connected: true,
+      whop_profile: p.whop_profile,
+      order_link_verified: false,
+      orders: j.data.orders.nodes,
+      has_more: j.data.orders.pageInfo.hasNextPage,
+      read_only: true
+    };
+
+  } catch (e) {
+    return {
+      connected: false,
+      error_type: e.name
+    };
+  }
+}
+
+// ==================================================
+// 经典管理界面
+// ==================================================
+
+const PAGE = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport"
+      content="width=device-width,initial-scale=1">
+<title>Shopify × Whop Manager</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font: 15px system-ui,sans-serif;
+  background: #f3f5f8;
+  color: #172333;
+  margin: 0;
+}
+
+main {
+  max-width: 1050px;
+  margin: 40px auto;
+  padding: 20px;
+}
+
+section {
+  background: white;
+  border: 1px solid #dde3eb;
+  border-radius: 12px;
+  padding: 22px;
+  margin: 16px 0;
+}
+
+h1 {
+  font-size: 28px;
+}
+
+h2 {
+  font-size: 19px;
+}
+
+input, button {
+  font: inherit;
+  padding: 10px 14px;
+  border: 1px solid #c8d0da;
+  border-radius: 7px;
+}
+
+input {
+  width: min(100%,420px);
+}
+
+button {
+  background: #234e80;
+  color: white;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: .5;
+}
+
+article {
+  border-top: 1px solid #e5e9ef;
+  padding: 16px 0;
+  overflow-wrap: anywhere;
+}
+
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f4f6f9;
+  padding: 12px;
+}
+
+small {
+  color: #566477;
+}
+
+#status {
+  white-space: pre-wrap;
+}
+</style>
+</head>
+
+<body>
+<main>
+
+<nav>
+  <a href="/manager">经典模式</a>
+  |
+  <a href="/dashboard">可视化模式</a>
+</nav>
+
+<h1>Shopify × Whop Manager</h1>
+
+<small>
+${VERSION} · 前后端通信诊断 · 订单只读查询
+· 无 D1 / KV · 收款未启用
+</small>
+
+<section>
+  <h2>管理授权</h2>
+
+  <input
+    id="token"
+    type="password"
+    placeholder="ADMIN_TOKEN"
+    autocomplete="off"
+  >
+
+  <button id="login">登录 / 刷新</button>
+  <button id="logout">退出</button>
+
+  <p id="status" role="status"></p>
+</section>
+
+<section id="accounts" hidden>
+
+  <h2>Shopify × Whop 账户关联总览</h2>
+
+  <p id="summary"></p>
+  <div id="links"></div>
+
+  <button id="batch">一键检测全部账户</button>
+
+  <pre id="batchOut" hidden></pre>
+
+  <p>
+    <small>
+      仅显示授权配置关系，不代表真实订单或付款关联已验证。
+    </small>
+  </p>
+
+  <h2>Shopify 店铺 <span id="sc"></span></h2>
+  <div id="stores"></div>
+
+  <h2>Whop 账户 <span id="wc"></span></h2>
+  <div id="whops"></div>
+
+  <section>
+    <h2>配置辅助工具</h2>
+
+    <p>
+      生成单个账户配置模板，在本地密码管理器或
+      Cloudflare 中填写真实凭证，再合并到对应 JSON。
+      不会读取或覆盖现有密钥。
+    </p>
+
+    <button id="shopTemplate">Shopify 模板</button>
+    <button id="whopTemplate">Whop 模板</button>
+
+    <pre id="template" hidden></pre>
+
+    <button id="copyTemplate" hidden>复制模板</button>
+
+    <p id="copyStatus" role="status"></p>
+
+    <h2>新增店铺安装指引</h2>
+
+    <p>
+      在对应 Shopify 组织创建并安装应用，
+      配置必要权限。
+      将 App Proxy 前缀设为 a，
+      子路径设为 checkouts，
+      目标设为本 Worker 根地址。
+      仅适用于无冲突的新安装。
+      在 SHOPIFY_STORES 合并独立凭证后部署，
+      执行安装检测及代理测试。
+      本版本仅提供通信诊断，不修改结账流程。
+    </p>
+
+    <h2>旧版配置清理</h2>
+
+    <p>
+      当前源码仅使用 SHOPIFY_STORES、
+      WHOP_ACCOUNTS、ADMIN_TOKEN。
+      旧版独立授权变量及 DB 绑定不再使用。
+      备份后可解除绑定，不要直接删除数据库。
+    </p>
+  </section>
+
+  <p>
+    <small>
+      新增或修改账户：在 Cloudflare 中编辑
+      SHOPIFY_STORES / WHOP_ACCOUNTS 密钥并部署，
+      再刷新此页。
+    </small>
+  </p>
+
+</section>
+</main>
+
+<script>
+
+let token = '';
+let generation = 0;
+
+const SESSION_KEY = 'shopify-whop-admin-session';
+
+function savedToken() {
+  try {
+    return sessionStorage.getItem(SESSION_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveToken(t) {
+  try {
+    if (t) {
+      sessionStorage.setItem(SESSION_KEY,t);
+    } else {
+      sessionStorage.removeItem(SESSION_KEY);
+    }
+  } catch {}
+}
+
+const $ = id => document.getElementById(id);
+
+async function api(path,t) {
+  const r = await fetch(path,{
+    headers: {
+      Authorization: 'Bearer ' + t
+    },
+    cache: 'no-store',
+    redirect: 'error'
+  });
+
+  const d = await r.json();
+
+  if (r.status === 401 && t === token) {
+    logout();
+    $('status').textContent = '授权已失效，请重新登录';
+  }
+
+  if (!r.ok) {
+    throw Error(d.error || 'HTTP ' + r.status);
+  }
+
+  return d;
+}
+
+function renderLinks(d) {
+  const root = $('links');
+
+  root.replaceChildren();
+
+  $('summary').textContent =
+    'Shopify 店铺 ' + d.stores.length +
+    ' 个 | Whop 账户 ' + d.whops.length +
+    ' 个 | 配置关联 ' + d.stores.length + ' 条';
+
+  for (const s of d.stores) {
+    const w = d.whops.find(
+      x => x.id === s.whop_profile
+    );
+
+    const row = document.createElement('article');
+
+    row.textContent =
+      s.id + ' | ' + s.domain +
+      ' → ' + s.whop_profile +
+      ' | ' + (w?.name || '未知账户') +
+      ' | ' +
+      (
+        !w
+          ? '关联账户不存在'
+          : !s.enabled
+            ? '店铺已停用'
+            : !w.enabled
+              ? '关联账户已停用'
+              : '配置关联正常（连接需单独检测）'
+      );
+
+    root.append(row);
+  }
+
+  for (const w of d.whops) {
+    const row = document.createElement('p');
+
+    row.textContent =
+      w.id + ' 反向关联：' +
+      (
+        d.stores
+          .filter(s => s.whop_profile === w.id)
+          .map(s => s.id + ' (' + s.domain + ')')
+          .join('；') || '无关联店铺'
+      );
+
+    root.append(row);
+  }
+}
+
+function render(items,kind) {
+  const root = $(
+    kind === 'shopify' ? 'stores' : 'whops'
+  );
+
+  root.replaceChildren();
+
+  for (const item of items) {
+    const row = document.createElement('article');
+    const label = document.createElement('p');
+    const button = document.createElement('button');
+    const out = document.createElement('pre');
+
+    label.textContent =
+      item.id + ' | ' +
+      (item.domain || item.name || '') +
+      (
+        item.whop_profile
+          ? ' | 绑定 ' + item.whop_profile
+          : ''
+      ) +
+      ' | ' +
+      (item.enabled ? '启用' : '停用');
+
+    button.textContent = '测试连接';
+    button.disabled = !item.enabled;
+    out.hidden = true;
+
+    button.onclick = async () => {
+      const g = generation;
+
+      button.disabled = true;
+      out.hidden = false;
+      out.textContent = '测试中…';
+
+      try {
+        const d = await api(
+          '/admin/test/' + kind +
+          '?id=' + encodeURIComponent(item.id),
+          token
+        );
+
+        if (g === generation) {
+          out.textContent = JSON.stringify(d,null,2);
+        }
+      } catch (e) {
+        if (g === generation) {
+          out.textContent = e.message;
+        }
+      } finally {
+        button.disabled = !item.enabled;
+      }
+    };
+
+    row.append(label,button,out);
+
+    if (kind === 'shopify') {
+      const install = document.createElement('button');
+      const proxy = document.createElement('button');
+      const hint = document.createElement('p');
+      const orders = document.createElement('button');
+      const audit = document.createElement('button');
+
+      install.textContent = '检测应用安装';
+      install.disabled = !item.enabled;
+
+      install.onclick = async () => {
+        const g = generation;
+
+        install.disabled = true;
+        out.hidden = false;
+        out.textContent = '检测中…';
+
+        try {
+          const d = await api(
+            '/admin/installation?id=' +
+            encodeURIComponent(item.id),
+            token
+          );
+
+          if (g === generation) {
+            out.textContent = JSON.stringify(d,null,2);
+          }
+        } catch (e) {
+          if (g === generation) {
+            out.textContent = e.message;
+          }
+        } finally {
+          install.disabled = !item.enabled;
+        }
+      };
+
+      proxy.textContent = '打开代理测试';
+      proxy.disabled = !item.enabled;
+
+      proxy.onclick = () => window.open(
+        'https://' + item.domain +
+        '/a/checkouts/proxy/diagnostic',
+        '_blank',
+        'noopener,noreferrer'
+      );
+
+      hint.textContent =
+        '代理测试需在新窗口确认 proxy_verified=true；' +
+        '当前不保存历史结果。';
+
+      orders.textContent = '查询最近订单';
+      orders.disabled = !item.enabled;
+
+      orders.onclick = async () => {
+        const g = generation;
+
+        orders.disabled = true;
+        out.hidden = false;
+        out.textContent = '查询中…';
+
+        try {
+          const d = await api(
+            '/admin/orders?id=' +
+            encodeURIComponent(item.id),
+            token
+          );
+
+          if (g === generation) {
+            out.textContent = JSON.stringify(d,null,2);
+          }
+        } catch (e) {
+          if (g === generation) {
+            out.textContent = e.message;
+          }
+        } finally {
+          orders.disabled = !item.enabled;
+        }
+      };
+
+      audit.textContent = '订单关联诊断';
+      audit.disabled = !item.enabled;
+
+      audit.onclick = async () => {
+        const g = generation;
+
+        audit.disabled = true;
+        out.hidden = false;
+        out.textContent = '诊断中…';
+
+        try {
+          const d = await api(
+            '/admin/order-audit?id=' +
+            encodeURIComponent(item.id),
+            token
+          );
+
+          if (g === generation) {
+            out.textContent = JSON.stringify(d,null,2);
+          }
+        } catch (e) {
+          if (g === generation) {
+            out.textContent = e.message;
+          }
+        } finally {
+          audit.disabled = !item.enabled;
+        }
+      };
+
+      row.append(
+        install,
+        proxy,
+        orders,
+        audit,
+        hint
+      );
+
+    } else {
+      const hook = document.createElement('p');
+
+      hook.textContent =
+        'Webhook 诊断地址：' +
+        location.origin +
+        '/webhook/' +
+        encodeURIComponent(item.id) +
+        '（仅测试，不同步订单）';
+
+      row.append(hook);
+    }
+
+    root.append(row);
+  }
+}
+
+function showTemplate(kind) {
+  const obj = kind === 'shopify'
+    ? {
+        store_NEW: {
+          name: 'New Store',
+          domain: 'REPLACE.myshopify.com',
+          client_id: 'REPLACE',
+          client_secret: 'REPLACE',
+          whop_profile: 'whop_01',
+          enabled: false
+        }
+      }
+    : {
+        whop_NEW: {
+          name: 'New Whop',
+          account_id: 'biz_REPLACE',
+          product_id: 'prod_REPLACE',
+          api_key: 'REPLACE',
+          webhook_secret: 'REPLACE',
+          enabled: false
+        }
+      };
+
+  $('template').textContent =
+    JSON.stringify(obj,null,2);
+
+  $('template').hidden = false;
+  $('copyTemplate').hidden = false;
+
+  $('copyStatus').textContent =
+    '请合并到现有 JSON，不要覆盖已有账户。';
+}
+
+$('shopTemplate').onclick =
+  () => showTemplate('shopify');
+
+$('whopTemplate').onclick =
+  () => showTemplate('whop');
+
+$('copyTemplate').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(
+      $('template').textContent
+    );
+
+    $('copyStatus').textContent = '已复制模板';
+  } catch {
+    $('copyStatus').textContent = '请手动复制模板';
+  }
+};
+
+function logout() {
+  saveToken('');
+
+  generation++;
+
+  $('batchOut').hidden = true;
+  $('batchOut').textContent = '';
+  $('batch').disabled = false;
+
+  $('template').hidden = true;
+  $('template').textContent = '';
+  $('copyTemplate').hidden = true;
+  $('copyStatus').textContent = '';
+
+  token = '';
+
+  $('token').value = '';
+  $('accounts').hidden = true;
+
+  $('links').replaceChildren();
+  $('summary').textContent = '';
+  $('stores').replaceChildren();
+  $('whops').replaceChildren();
+
+  $('status').textContent = '已退出';
+}
+
+$('logout').onclick = logout;
+
+$('batch').onclick = async () => {
+  const g = generation;
+  const t = token;
+  const b = $('batch');
+  const out = $('batchOut');
+
+  b.disabled = true;
+  out.hidden = false;
+  out.textContent = '读取配置…';
+
+  try {
+    const d = await api('/admin/config',t);
+
+    if (g !== generation) return;
+
+    const jobs = [
+      ...d.stores.map(x => ({
+        ...x,
+        kind: 'shopify'
+      })),
+      ...d.whops.map(x => ({
+        ...x,
+        kind: 'whop'
+      }))
+    ];
+
+    const results = [];
+
+    for (const j of jobs) {
+      if (g !== generation) return;
+
+      let r;
+
+      if (!j.enabled) {
+        r = {
+          status: '已停用，跳过'
+        };
+      } else {
+        try {
+          const v = await api(
+            '/admin/test/' + j.kind +
+            '?id=' + encodeURIComponent(j.id),
+            t
+          );
+
+          r = {
+            status: v.connected
+              ? '连接成功'
+              : '连接失败',
+            ...v
+          };
+        } catch (e) {
+          r = {
+            status: '检测失败',
+            error: e.message
+          };
+        }
+      }
+
+      if (g !== generation) return;
+
+      results.push({
+        kind: j.kind,
+        id: j.id,
+        ...r
+      });
+
+      out.textContent =
+        '进度 ' + results.length +
+        '/' + jobs.length +
+        '\\n' + JSON.stringify(results,null,2);
+    }
+
+    if (g === generation) {
+      out.textContent =
+        '检测完成：成功 ' +
+        results.filter(
+          x => x.status === '连接成功'
+        ).length +
+        ' / 总计 ' + jobs.length +
+        '\\n' + JSON.stringify(results,null,2);
+    }
+
+  } catch (e) {
+    if (g === generation) {
+      out.textContent = e.message;
+    }
+  } finally {
+    if (g === generation) {
+      b.disabled = false;
+    }
+  }
+};
+
+$('login').onclick = async () => {
+  const t = $('token').value || token;
+
+  logout();
+
+  const g = generation;
+
+  $('status').textContent = '验证中…';
+
+  try {
+    const d = await api('/admin/config',t);
+
+    if (g !== generation) return;
+
+    token = t;
+
+    saveToken(t);
+
+    renderLinks(d);
+    render(d.stores,'shopify');
+    render(d.whops,'whop');
+
+    $('sc').textContent = d.stores.length;
+    $('wc').textContent = d.whops.length;
+
+    $('accounts').hidden = false;
+    $('status').textContent = '授权成功';
+
+  } catch (e) {
+    if (g === generation) {
+      $('status').textContent = e.message;
+    }
+  }
+};
+
+setTimeout(() => {
+  const t = savedToken();
+
+  if (t && !token) {
+    $('token').value = t;
+    $('login').click();
+  }
+},0);
+
+window.addEventListener('pageshow',e => {
+  if (e.persisted) {
+    const t = savedToken();
+
+    if (!t) {
+      logout();
+    } else if (t !== token) {
+      $('token').value = t;
+      $('login').click();
+    }
+  }
+});
+
+</script>
+</body>
+</html>`;
+
+// ==================================================
+// 可视化管理界面
+// ==================================================
+
+const DASHBOARD = PAGE.replace(
+  '</style>',
+  '</style>' + `
+<style>
+
+body {
+  background: #f7f8fa;
+}
+
+main {
+  max-width: 960px;
+}
+
+nav a {
+  color: #234e80;
+}
+
+#summary {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 12px;
+}
+
+.metric,.paircard {
+  border: 1px solid #dce2e8;
+  border-radius: 10px;
+  padding: 16px;
+  background: white;
+  overflow-wrap: anywhere;
+}
+
+.metric strong {
+  display: block;
+  font-size: 26px;
+  margin-top: 8px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns:
+    minmax(0,1fr) 24px minmax(0,1fr);
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.paircard strong {
+  display: block;
+  margin: 8px 0;
+}
+
+.paircard small {
+  display: block;
+}
+
+.shopicon {
+  color: #719b39;
+}
+
+.whopicon {
+  color: #ef603b;
+}
+
+.arrow {
+  text-align: center;
+  color: #64748b;
+}
+
+#batch {
+  width: 100%;
+  margin: 12px 0;
+}
+
+#visualResults {
+  border: 1px solid #dce2e8;
+  border-radius: 10px;
+  padding: 16px;
+}
+
+progress {
+  width: 100%;
+  height: 10px;
+  accent-color: #16a34a;
+}
+
+.resultrow {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.good {
+  color: #087b39;
+}
+
+.bad {
+  color: #b42318;
+}
+
+.muted {
+  color: #64748b;
+}
+
+details {
+  margin: 12px 0;
+}
+
+summary {
+  cursor: pointer;
+  color: #234e80;
+}
+
+#stores article,#whops article {
+  border: 1px solid #dce2e8;
+  border-radius: 10px;
+  padding: 16px;
+  margin: 12px 0;
+}
+
+button {
+  margin: 3px;
+}
+
+@media(max-width:520px) {
+  .metric,.paircard {
+    padding: 9px;
+  }
+
+  .pair {
+    gap: 4px;
+  }
+
+  main {
+    padding: 10px;
+  }
+}
+
+</style>
+`
+).replace(
+  '</script>',
+  `
+const el = (tag,text,cls) => {
+  const n = document.createElement(tag);
+
+  if (text !== undefined) {
+    n.textContent = text;
+  }
+
+  if (cls) {
+    n.className = cls;
+  }
+
+  return n;
+};
+
+const oldLinks = renderLinks;
+
+renderLinks = function(d) {
+  oldLinks(d);
+
+  const summary = $('summary');
+
+  summary.replaceChildren();
+
+  for (const [label,count] of [
+    ['Shopify 店铺',d.stores.length],
+    ['Whop 账户',d.whops.length],
+    ['配置关联',d.stores.length]
+  ]) {
+    const m = el('span',undefined,'metric');
+
+    m.append(
+      el('small',label),
+      el('strong',String(count))
+    );
+
+    summary.append(m);
+  }
+
+  const root = $('links');
+
+  root.replaceChildren();
+
+  for (const s of d.stores) {
+    const w = d.whops.find(
+      x => x.id === s.whop_profile
+    );
+
+    const pair = el('div',undefined,'pair');
+    const a = el('div',undefined,'paircard');
+    const b = el('div',undefined,'paircard');
+
+    a.append(
+      el('span','♧ Shopify','shopicon'),
+      el('strong',s.id),
+      el('small',s.domain),
+      el('small',s.enabled ? '已启用' : '已停用')
+    );
+
+    b.append(
+      el('span','▣ Whop','whopicon'),
+      el('strong',s.whop_profile),
+      el('small',w?.name || '未知账户'),
+      el(
+        'small',
+        w?.enabled ? '已启用' : '未启用或不存在'
+      )
+    );
+
+    pair.append(
+      a,
+      el('span','→','arrow'),
+      b
+    );
+
+    root.append(pair);
+  }
+
+  for (const w of d.whops) {
+    root.append(
+      el(
+        'p',
+        w.id + ' 反向关联：' +
+        (
+          d.stores
+            .filter(s => s.whop_profile === w.id)
+            .map(s => s.id)
+            .join('、') || '无关联店铺'
+        )
+      )
+    );
+  }
+};
+
+const out = $('batchOut');
+const visual = el('div',undefined,'');
+
+visual.id = 'visualResults';
+visual.hidden = true;
+
+out.before(visual);
+
+const details = el('details');
+
+details.append(
+  el('summary','展开原始 JSON')
+);
+
+out.before(details);
+
+details.append(out);
+details.hidden = true;
+
+function updateBatch() {
+  visual.hidden = out.hidden;
+  details.hidden = out.hidden;
+
+  if (out.hidden) {
+    visual.replaceChildren();
+    details.open = false;
+    return;
+  }
+
+  const raw = out.textContent;
+  const idx = raw.indexOf('[');
+
+  visual.replaceChildren();
+
+  visual.append(
+    el(
+      'strong',
+      idx < 0 ? raw : raw.slice(0,idx).trim()
+    )
+  );
+
+  if (idx < 0) return;
+
+  let rows;
+
+  try {
+    rows = JSON.parse(raw.slice(idx));
+  } catch {
+    return;
+  }
+
+  const match = raw.match(
+    /(?:总计\\s*|进度\\s*\\d+\\/)(\\d+)/
+  );
+
+  const total = match
+    ? Number(match[1])
+    : rows.length;
+
+  const bar = el('progress');
+
+  bar.max = Math.max(1,total);
+  bar.value = rows.length;
+
+  visual.append(bar);
+
+  for (const r of rows) {
+    const line = el('div',undefined,'resultrow');
+
+    line.append(
+      el(
+        'span',
+        (
+          r.kind === 'shopify'
+            ? 'Shopify '
+            : 'Whop '
+        ) + r.id
+      ),
+
+      el(
+        'span',
+        r.status,
+        r.connected
+          ? 'good'
+          : r.status.includes('跳过')
+            ? 'muted'
+            : 'bad'
+      )
+    );
+
+    visual.append(line);
+
+    if (
+      r.kind === 'whop' &&
+      r.connected &&
+      !r.account_ownership_verified
+    ) {
+      visual.append(
+        el('small','商户归属待核验')
+      );
+    }
+  }
+}
+
+new MutationObserver(updateBatch).observe(out,{
+  attributes: true,
+  childList: true,
+  characterData: true,
+  subtree: true
+});
+
+const oldRender = render;
+
+render = function(items,kind) {
+  oldRender(items,kind);
+
+  for (
+    const pre of $(
+      kind === 'shopify' ? 'stores' : 'whops'
+    ).querySelectorAll('pre')
+  ) {
+    const d = el('details');
+
+    const status = el(
+      'p',
+      '等待检测',
+      'muted'
+    );
+
+    d.hidden = true;
+
+    pre.before(status,d);
+
+    d.append(
+      el('summary','展开原始 JSON'),
+      pre
+    );
+
+    new MutationObserver(() => {
+      d.hidden = pre.hidden;
+
+      let v;
+
+      try {
+        v = JSON.parse(pre.textContent);
+      } catch {}
+
+      status.textContent = v
+        ? (
+            v.connected === true ||
+            v.installation_verified === true
+              ? '检测返回成功'
+              : v.connected === false
+                ? '连接失败'
+                : '诊断结果已返回'
+          )
+        : pre.textContent;
+
+      status.className =
+        v?.connected === true
+          ? 'good'
+          : v?.connected === false
+            ? 'bad'
+            : 'muted';
+
+      if (v?.account_ownership_verified === false) {
+        status.textContent += ' · 商户归属待核验';
+      }
+
+    }).observe(pre,{
+      attributes: true,
+      childList: true,
+      characterData: true,
+      subtree: true
+    });
+  }
+};
+
+` + '</script>'
+);
+
+// ==================================================
+// V12.1.0 Shopify App Proxy 签名验证
+// ==================================================
+
+async function proxyCheck(u,env) {
+  const q = u.searchParams;
+
+  for (
+    const k of [
+      'shop',
+      'timestamp',
+      'signature',
+      'path_prefix'
+    ]
+  ) {
+    if (q.getAll(k).length !== 1) {
+      return reply({
+        error: 'Invalid proxy request'
+      },400);
+    }
+  }
+
+  const shop = q.get('shop');
+  const stamp = q.get('timestamp');
+  const sig = q.get('signature');
+
+  if (
+    !/^[0-9]{1,12}$/.test(stamp) ||
+    Math.abs(Date.now()/1000 - Number(stamp)) > 300 ||
+    !/^[a-f0-9]{64}$/.test(sig)
+  ) {
+    return reply({
+      error: 'Invalid or expired proxy signature'
+    },401);
+  }
+
+  let c;
+
+  try {
+    c = config(env);
+  } catch {
+    return reply({
+      error: 'Configuration unavailable'
+    },503);
+  }
+
+  const entry = Object.entries(c.stores).find(
+    ([,s]) => s.enabled && s.domain === shop
+  );
+
+  if (!entry) {
+    return reply({
+      error: 'Unauthorized proxy'
+    },401);
+  }
+
+  const [id,s] = entry;
+  const grouped = new Map();
+
+  for (const [k,v] of q) {
+    if (k === 'signature') continue;
+
+    if (!grouped.has(k)) {
+      grouped.set(k,[]);
+    }
+
+    grouped.get(k).push(v);
+  }
+
+  const message = [...grouped]
+    .map(([k,v]) => k + '=' + v.join(','))
+    .sort()
+    .join('');
+
+  const enc = new TextEncoder();
+
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(s.client_secret),
+    {
+      name: 'HMAC',
+      hash: 'SHA-256'
+    },
+    false,
+    ['verify']
+  );
+
+  const bytes = Uint8Array.from(
+    sig.match(/../g),
+    x => parseInt(x,16)
+  );
+
+  const verified = await crypto.subtle.verify(
+    'HMAC',
+    key,
+    bytes,
+    enc.encode(message)
+  );
+
+  if (!verified) {
+    return reply({
+      error: 'Unauthorized proxy'
+    },401);
+  }
+
+  console.log(
+    '[' + VERSION + '] App Proxy verified',
+    {
+      store: id,
+      shop: s.domain
+    }
+  );
+
+  // V12.1.0 新增只读诊断返回值
+  return reply({
+    status: 'ok',
+    version: VERSION,
+    proxy_verified: true,
+    store: id,
+    shop: s.domain,
+    whop_binding_enabled:
+      c.whops[s.whop_profile].enabled,
+    database_required: false,
+    payment_enabled: false,
+    automatic_order_sync: false
+  });
+}
+
+// ==================================================
+// Whop Webhook 签名诊断
+// ==================================================
+
+async function webhookDiagnostic(req,env,id) {
+  if (req.method !== 'POST') {
+    return reply({
+      error: 'Method not allowed'
+    },405);
+  }
+
+  let c;
+
+  try {
+    c = config(env);
+  } catch {
+    return reply({
+      error: 'Invalid configuration'
+    },500);
+  }
+
+  if (
+    !own(c.whops,id) ||
+    !c.whops[id].enabled
+  ) {
+    return reply({
+      error: 'Unknown or disabled profile'
+    },404);
+  }
+
+  const wid = req.headers.get('webhook-id');
+  const ts = req.headers.get('webhook-timestamp');
+  const sig = req.headers.get('webhook-signature');
+
+  if (
+    !wid ||
+    !ts ||
+    !sig ||
+    !/^\d+$/.test(ts) ||
+    !Number.isSafeInteger(Number(ts)) ||
+    Math.abs(Date.now()/1000 - Number(ts)) > 300
+  ) {
+    return reply({
+      error: 'Missing or expired signature headers'
+    },401);
+  }
+
+  try {
+    const raw = new Uint8Array(
+      await req.arrayBuffer()
+    );
+
+    if (raw.length > 1048576) {
+      return reply({
+        error: 'Payload too large'
+      },413);
+    }
+
+    const enc = new TextEncoder();
+
+    const prefix = enc.encode(
+      wid + '.' + ts + '.'
+    );
+
+    const signed = new Uint8Array(
+      prefix.length + raw.length
+    );
+
+    signed.set(prefix);
+    signed.set(raw,prefix.length);
+
+    const key = await crypto.subtle.importKey(
+      'raw',
+      enc.encode(c.whops[id].webhook_secret),
+      {
+        name: 'HMAC',
+        hash: 'SHA-256'
+      },
+      false,
+      ['verify']
+    );
+
+    let verified = false;
+
+    for (const part of sig.trim().split(/\s+/)) {
+      const [v,b] = part.split(',');
+
+      if (v !== 'v1' || !b) continue;
+
+      try {
+        if (
+          await crypto.subtle.verify(
+            'HMAC',
+            key,
+            Uint8Array.from(
+              atob(b),
+              x => x.charCodeAt(0)
+            ),
+            signed
+          )
+        ) {
+          verified = true;
+          break;
+        }
+      } catch {}
+    }
+
+    if (!verified) {
+      return reply({
+        error: 'Invalid webhook signature'
+      },401);
+    }
+
+    let event;
+
+    try {
+      event = JSON.parse(
+        new TextDecoder().decode(raw)
+      );
+    } catch {
+      return reply({
+        error: 'Invalid JSON'
+      },400);
+    }
+
+    if (
+      !event ||
+      typeof event.type !== 'string' ||
+      !/^[a-zA-Z0-9_.-]{1,100}$/.test(event.type)
+    ) {
+      return reply({
+        error: 'Invalid event'
+      },400);
+    }
+
+    console.log(
+      '[' + VERSION + '] Webhook verified',
+      {
+        profile: id,
+        event: event.type
+      }
+    );
+
+    return reply({
+      success: true,
+      verified: true,
+      version: VERSION,
+      profile: id,
+      event: event.type,
+      order_sync: false,
+      persisted: false,
+      deduplication: false
+    });
+
+  } catch {
+    return reply({
+      error: 'Webhook diagnostic failed'
+    },500);
+  }
+}
+
+// ==================================================
+// Worker 主路由
+// ==================================================
+
+export default {
+
+  async fetch(req,env) {
+
+    const u = new URL(req.url);
+
+    // Whop Webhook
+    const match = u.pathname.match(
+      /^\/webhook\/([\w-]+)$/
+    );
+
+    if (match) {
+      return webhookDiagnostic(
+        req,
+        env,
+        match[1]
+      );
+    }
+
+    // 其他接口仅允许 GET
+    if (req.method !== 'GET') {
+      return reply({
+        error: 'Method not allowed'
+      },405);
+    }
+
+    // ==============================================
+    // V12.1.0 App Proxy 诊断路由
+    // ==============================================
+
+    if (
+      u.pathname === '/proxy/diagnostic' ||
+      (
+        u.pathname === '/' &&
+        u.searchParams.has('signature')
+      )
+    ) {
+      return proxyCheck(u,env);
+    }
+
+    // ==============================================
+    // Health 健康检测接口
+    // ==============================================
+
+    if (u.pathname === '/health') {
+      return reply({
+        status: 'ok',
+        version: VERSION,
+        database_required: false,
+        payment_enabled: false,
+        automatic_order_sync: false
+      });
+    }
+
+    // ==============================================
+    // 双管理界面
+    // ==============================================
+
+    if (
+      u.pathname === '/manager' ||
+      u.pathname === '/dashboard'
+    ) {
+      return new Response(
+        u.pathname === '/dashboard'
+          ? DASHBOARD
+          : PAGE,
+        {
+          headers: {
+            'Content-Type':
+              'text/html; charset=utf-8',
+
+            'Cache-Control':
+              'no-store',
+
+            'X-Content-Type-Options':
+              'nosniff',
+
+            'Referrer-Policy':
+              'no-referrer',
+
+            'Content-Security-Policy':
+              "default-src 'none'; " +
+              "script-src 'unsafe-inline'; " +
+              "style-src 'unsafe-inline'; " +
+              "connect-src 'self'; " +
+              "frame-ancestors 'none'; " +
+              "base-uri 'none'; " +
+              "form-action 'none'"
+          }
+        }
+      );
+    }
+
+    // 未知路径
+    if (!u.pathname.startsWith('/admin/')) {
+      return reply({
+        error: 'Diagnostic worker only'
+      },404);
+    }
+
+    // 管理员身份验证
+    if (!await authorized(req,env)) {
+      return reply({
+        error: 'Unauthorized'
+      },401);
+    }
+
+    let c;
+
+    try {
+      c = config(env);
+    } catch (e) {
+      return reply({
+        error: e.message
+      },400);
+    }
+
+    // ==============================================
+    // 管理账户配置
+    // ==============================================
+
+    if (u.pathname === '/admin/config') {
+      return reply({
+        version: VERSION,
+
+        stores: Object.entries(c.stores)
+          .map(([id,s]) => ({
+            id,
+            name:
+              typeof s.name === 'string'
+                ? s.name
+                : id,
+            domain: s.domain,
+            whop_profile: s.whop_profile,
+            enabled: s.enabled
+          })),
+
+        whops: Object.entries(c.whops)
+          .map(([id,w]) => ({
+            id,
+            name:
+              typeof w.name === 'string'
+                ? w.name
+                : id,
+            enabled: w.enabled
+          }))
+      });
+    }
+
+    const id = u.searchParams.get('id');
+
+    // ==============================================
+    // Shopify 订单只读接口
+    // ==============================================
+
+    if (
+      u.pathname === '/admin/orders' ||
+      u.pathname === '/admin/order-audit'
+    ) {
+      if (
+        !own(c.stores,id) ||
+        !c.stores[id].enabled
+      ) {
+        return reply({
+          error: 'Unknown or disabled profile'
+        },404);
+      }
+
+      return reply({
+        id,
+        ...await orderRead(
+          c.stores[id],
+          u.pathname === '/admin/order-audit'
+        )
+      });
+    }
+
+    // ==============================================
+    // Shopify 应用安装检测
+    // ==============================================
+
+    if (u.pathname === '/admin/installation') {
+      if (
+        !own(c.stores,id) ||
+        !c.stores[id].enabled
+      ) {
+        return reply({
+          error: 'Unknown or disabled profile'
+        },404);
+      }
+
+      return reply({
+        id,
+        ...await installationTest(c.stores[id])
+      });
+    }
+
+    // ==============================================
+    // Shopify / Whop API 检测
+    // ==============================================
+
+    const kind =
+      u.pathname === '/admin/test/shopify'
+        ? 'shopify'
+        : u.pathname === '/admin/test/whop'
+          ? 'whop'
+          : null;
+
+    if (!kind) {
+      return reply({
+        error: 'Unknown route'
+      },404);
+    }
+
+    const profiles = kind === 'shopify'
+      ? c.stores
+      : c.whops;
+
+    if (
+      !own(profiles,id) ||
+      !profiles[id].enabled
+    ) {
+      return reply({
+        error: 'Unknown or disabled profile'
+      },404);
+    }
+
+    return reply({
+      id,
+      ...await test(kind,profiles[id])
+    });
+
+  }
+};
