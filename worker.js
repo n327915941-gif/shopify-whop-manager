@@ -1,4 +1,4 @@
-const VERSION = 'V19.0.0';
+const VERSION = 'V20.0.0';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -566,7 +566,7 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
     <button id="simulationCheck">运行全部模拟测试</button>
     <pre id="simulationOut" hidden></pre>
     <h2>Whop 支付记录只读诊断</h2>
-    <p>使用上方选定店铺的绑定账户。仅查询已有支付，不创建支付或订单。</p>
+    <p>使用上方选定店铺的绑定账户。仅查询已有支付，不创建支付或订单。商品映射可在 SHOPIFY_STORES 的 variant_mapping 中配置（Whop plan ID 对应 Shopify 数字 Variant ID），配置不等于核验。</p>
     <input id="paymentInput" placeholder="pay_..." aria-label="Payment ID">
     <button id="paymentCheck">查询支付与订单关联</button>
     <pre id="paymentOut" hidden></pre>
@@ -865,6 +865,7 @@ function showTemplate(kind) {
           client_id: 'REPLACE',
           client_secret: 'REPLACE',
           whop_profile: 'whop_01',
+          variant_mapping: {},
           enabled: false
         }
       }
@@ -1931,14 +1932,33 @@ export default {
         const lines = Array.isArray(d.line_items) ? d.line_items.map(x=>({product_id:scalar(x.product_id),product_title:scalar(x.product_title),variant_id:scalar(x.variant_id),sku:scalar(x.sku),quantity:scalar(x.quantity),subtotal:money(x.subtotal),discount_amount:money(x.discount_amount)})) : null;
         const present = x => typeof x === 'string' && x.trim().length > 0;
         const addressPresent = x => !!(x && present(x.line1) && present(x.country) && present(x.city));
+        const successful = d.status === 'paid' && d.substatus === 'succeeded';
+        const unrefunded = refunded !== null && /^0+(?:\.0+)?$/.test(refunded.amount);
+        const blockers = ['external_order_totals_unverified','persistent_deduplication_unavailable'];
+        if (!successful) blockers.push('payment_not_successful');
+        if (!unrefunded) blockers.push('refund_status_not_clear');
+        if (!addressPresent(d.shipping_address)) blockers.push('shipping_address_unverified');
+        const mapping = store.variant_mapping;
+        const mapped = (lines || []).map(line => {
+          const key = line.variant_id;
+          const target = typeof key === 'string' && mapping && own(mapping,key) ? mapping[key] : null;
+          return {...line,shopify_variant_id:typeof target === 'string' && /^\d{1,20}$/.test(target) ? target : null};
+        });
+        const mappingConfigured = mapped.length > 0 && mapped.every(x=>x.shopify_variant_id && Number.isSafeInteger(x.quantity) && x.quantity>0);
+        blockers.push('shopify_variant_mapping_unverified');
+        if (!mappingConfigured) blockers.push('shopify_variant_mapping_missing');
+        if (!audit.connected) blockers.push('order_audit_unavailable');
+        if (audit.exact_payment_candidates?.length) blockers.push('existing_order_candidate');
+        const emailPresent = [d.customer_email,d.customer?.email,d.user?.email].some(present);
+        if (!emailPresent) blockers.push('customer_email_unverified');
         return reply({version:VERSION,store:id,whop_profile:store.whop_profile,read_only:true,preview_only:true,
           payment_id:payment,account_ownership_verified:true,status:scalar(d.status),substatus:scalar(d.substatus),
           total:total?.amount ?? scalar(d.total),currency:scalar(d.currency),refunded_amount:refunded?.amount ?? scalar(d.refunded_amount),
           amounts:{total,charged,refunded,presentment_total:money(d.presentment_total),presentment_refunded_amount:money(d.presentment_refunded_amount),subtotal:money(d.subtotal),tax:money(d.tax_amount),net:money(d.amount_after_fees)},
           product_id:scalar(d.product_id),variant_id:scalar(d.variant_id),line_items:lines,
           metadata_present:!!(d.metadata && typeof d.metadata==='object' && Object.keys(d.metadata).length),
-          customer_email_present:present(d.customer_email),billing_address_present:addressPresent(d.billing_address),shipping_address_present:addressPresent(d.shipping_address),
-          order_preview:{source:'whop_payment_snapshot',shopify_variant_mapping_verified:false,order_created:false,blockers:['shopify_variant_mapping_unverified','external_order_totals_unverified','persistent_deduplication_unavailable',...(!addressPresent(d.shipping_address)?['shipping_address_unverified']:[])]},
+          customer_email_present:emailPresent,billing_address_present:addressPresent(d.billing_address),shipping_address_present:addressPresent(d.shipping_address),
+          order_preview:{source:'whop_payment_snapshot',payment_success_verified:successful,refund_clear:unrefunded,shopify_variant_mapping_configured:mappingConfigured,shopify_variant_mapping_verified:false,mapped_items:mapped,order_import_ready:false,order_created:false,blockers},
           order_audit:audit,order_link_verified:false,amount_match_verified:false,deduplication:false,payment_enabled:false,automatic_order_sync:false});
       } catch { return reply({error:'Payment diagnostic failed'},502); }
     }
