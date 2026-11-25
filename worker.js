@@ -1,4 +1,4 @@
-const VERSION = 'V16.0.0';
+const VERSION = 'V17.0.0';
 
 const reply = (data, status = 200) =>
   Response.json(data, {
@@ -645,6 +645,9 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
     <p>每行填写 Variant ID,数量（最多20种商品）。查询库存汇总与基础标价，不代表渠道可售库存或最终结账金额。</p>
     <textarea id="cartInput" rows="5" aria-label="商品规格与数量" placeholder="123456789,1"></textarea>
     <button id="cartCheck">核验商品与数量</button>
+    <button id="previewCheck">生成动态订单预演</button>
+    <p>使用上方商品输入与实时基础标价，仅供内部核对，不是结账报价。</p>
+    <pre id="previewOut" hidden></pre>
     <pre id="cartOut" hidden></pre>
     <h2>模拟支付与订单预演</h2>
     <p>固定 USD 测试数据，不访问支付接口、不创建订单。重复事件仅在单次测试内模拟。</p>
@@ -1075,6 +1078,9 @@ function logout() {
   $('paymentOut').textContent = '';
   $('paymentOut').hidden = true;
   $('paymentCheck').disabled = false;
+  $('previewOut').textContent = '';
+  $('previewOut').hidden = true;
+  $('previewCheck').disabled = false;
   $('cartInput').value = '';
   $('cartOut').textContent = '';
   $('cartOut').hidden = true;
@@ -1145,6 +1151,23 @@ $('cartCheck').onclick = async () => {
     if (!lines.length || lines.length > 20 || lines.some(x=>!/^\\d{1,20},[1-9]\\d{0,2}$/.test(x))) throw Error('格式错误：每行 Variant ID,数量（1-999）');
     out.textContent = '查询中…';
     const r = await api('/admin/cart-diagnostic?id='+encodeURIComponent(id)+'&items='+encodeURIComponent(lines.join(';')),token);
+    if (g === generation) out.textContent = JSON.stringify(r,null,2);
+  } catch(e) { if (g === generation) out.textContent = e.message; }
+  finally { if (g === generation) button.disabled = false; }
+};
+$('previewCheck').onclick = async () => {
+  const g = generation;
+  const id = $('healthStore').value;
+  const out = $('previewOut');
+  const button = $('previewCheck');
+  out.hidden = false;
+  button.disabled = true;
+  try {
+    if (!id) throw Error('请选择店铺');
+    const lines = $('cartInput').value.trim().split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+    if (!lines.length || lines.length > 20 || lines.some(x=>!/^\\d{1,20},[1-9]\\d{0,2}$/.test(x))) throw Error('格式错误：每行 Variant ID,数量（1-999）');
+    out.textContent = '查询中…';
+    const r = await api('/admin/order-preview?id='+encodeURIComponent(id)+'&items='+encodeURIComponent(lines.join(';')),token);
     if (g === generation) out.textContent = JSON.stringify(r,null,2);
   } catch(e) { if (g === generation) out.textContent = e.message; }
   finally { if (g === generation) button.disabled = false; }
@@ -2277,7 +2300,7 @@ export default {
       } catch { return reply({error:'Payment diagnostic failed'},502); }
     }
 
-    if (u.pathname === '/admin/cart-diagnostic') {
+    if (u.pathname === '/admin/cart-diagnostic' || u.pathname === '/admin/order-preview') {
       const id = u.searchParams.get('id');
       if (!own(c.stores,id) || !c.stores[id].enabled) return reply({error:'Unknown or disabled store'},404);
       const raw = u.searchParams.get('items') || '';
@@ -2326,6 +2349,15 @@ export default {
             return acc + (BigInt(whole)*factor + BigInt(frac.padEnd(scale,'0') || '0'))*BigInt(x.quantity);
           },0n);
           subtotal = String(sum/factor) + (scale ? '.' + String(sum%factor).padStart(scale,'0') : '');
+        }
+        if (u.pathname === '/admin/order-preview') {
+          const blockers = ['final_checkout_amount_unverified','payment_authorization_unverified','persistent_deduplication_unavailable'];
+          if (subtotal === null) blockers.push('invalid_or_missing_price');
+          if (rows.some(x=>!x.found || x.product_status !== 'ACTIVE')) blockers.push('missing_or_inactive_variant');
+          if (rows.some(x=>x.stock_status !== 'aggregate_sufficient')) blockers.push('aggregate_stock_not_confirmed');
+          const profile = c.whops[p.whop_profile];
+          if (!profile?.enabled) blockers.push('whop_profile_disabled');
+          return reply({version:VERSION,store:id,read_only:true,preview_only:true,source:'shopify_admin_variant_snapshot',whop_profile:p.whop_profile,binding_enabled:profile?.enabled===true,account_ownership_verified:false,currency:j.data.shop.currencyCode,base_subtotal:subtotal,discount:null,shipping:null,tax:null,final_total:null,items:rows,blockers,inventory_verified:false,final_amount_verified:false,order_created:false,payment_enabled:false,automatic_order_sync:false,deduplication:false});
         }
         return reply({version:VERSION,store:id,read_only:true,base_subtotal:subtotal,inventory_snapshot_available:rows.every(x=>x.found && x.inventory_quantity!==null),inventory_scope:'aggregate_only_not_channel_availability',discount_verified:false,shipping_verified:false,tax_verified:false,all_variants_found:rows.every(x=>x.found),shop_currency:j.data.shop.currencyCode,items:rows,quantity_input_valid:true,inventory_verified:false,final_amount_verified:false,payment_enabled:false,automatic_order_sync:false});
       } catch { return reply({error:'Shopify diagnostic failed'},502); }
