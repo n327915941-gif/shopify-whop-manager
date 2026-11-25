@@ -1,16 +1,33 @@
 
-name: Shopify CLI Cloud Check
+name: Shopify Extension Cloud Deploy
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Select operation mode'
+        required: true
+        default: 'check'
+        type: choice
+        options:
+          - check
+          - deploy-draft
 
 permissions:
   contents: read
 
+concurrency:
+  group: shopify-extension-deployment
+  cancel-in-progress: false
+
 jobs:
-  shopify-check:
+  shopify-deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+
+    env:
+      SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
+      SHOPIFY_CLI_NO_ANALYTICS: '1'
 
     steps:
       - name: Checkout source code
@@ -43,9 +60,6 @@ jobs:
           echo "Extension files check passed"
 
       - name: Check Shopify authentication
-        env:
-          SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
-          SHOPIFY_CLI_NO_ANALYTICS: '1'
         run: |
           if [ -z "$SHOPIFY_SERVICE_ACCOUNT_TOKEN" ]; then
             echo "ERROR: Shopify service account token is missing"
@@ -54,7 +68,8 @@ jobs:
           npx shopify organization list
 
       - name: Build Shopify Theme App Extension
-        env:
-          SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
-          SHOPIFY_CLI_NO_ANALYTICS: '1'
         run: npm run shopify:build
+
+      - name: Deploy unpublished Shopify app version
+        if: ${{ inputs.mode == 'deploy-draft' }}
+        run: npx shopify app deploy --no-release
