@@ -1,4 +1,4 @@
-const VERSION = 'V12.2.0';
+const VERSION = 'V13.0.0';
 
 const reply = (data, status = 200) =>
   Response.json(data, {
@@ -640,6 +640,11 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
     <button id="healthCheck">开始综合检测</button>
     <div id="healthStatus" role="status"></div>
     <pre id="healthOut" hidden></pre>
+    <h2>商品与购物车只读诊断</h2>
+    <p>每行填写 Variant ID,数量（最多20种商品）。仅核算店铺基础标价，不是结账金额。</p>
+    <textarea id="cartInput" rows="5" aria-label="商品规格与数量" placeholder="123456789,1"></textarea>
+    <button id="cartCheck">核验商品与数量</button>
+    <pre id="cartOut" hidden></pre>
   </section>
 
   <p>
@@ -1053,6 +1058,10 @@ function logout() {
 
   generation++;
 
+  $('cartInput').value = '';
+  $('cartOut').textContent = '';
+  $('cartOut').hidden = true;
+  $('cartCheck').disabled = false;
   $('healthStore').replaceChildren();
   $('healthStore').disabled = false;
   $('healthCheck').disabled = true;
@@ -1082,6 +1091,23 @@ function logout() {
 }
 
 $('logout').onclick = logout;
+$('cartCheck').onclick = async () => {
+  const g = generation;
+  const id = $('healthStore').value;
+  const out = $('cartOut');
+  const button = $('cartCheck');
+  out.hidden = false;
+  button.disabled = true;
+  try {
+    if (!id) throw Error('请选择店铺');
+    const lines = $('cartInput').value.trim().split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+    if (!lines.length || lines.length > 20 || lines.some(x=>!/^\\d{1,20},[1-9]\\d{0,2}$/.test(x))) throw Error('格式错误：每行 Variant ID,数量（1-999）');
+    out.textContent = '查询中…';
+    const r = await api('/admin/cart-diagnostic?id='+encodeURIComponent(id)+'&items='+encodeURIComponent(lines.join(';')),token);
+    if (g === generation) out.textContent = JSON.stringify(r,null,2);
+  } catch(e) { if (g === generation) out.textContent = e.message; }
+  finally { if (g === generation) button.disabled = false; }
+};
 $('healthCheck').onclick = async () => {
   const g = generation;
   const id = $('healthStore').value;
@@ -2152,6 +2178,46 @@ export default {
             enabled: w.enabled
           }))
       });
+    }
+
+    if (u.pathname === '/admin/cart-diagnostic') {
+      const id = u.searchParams.get('id');
+      if (!own(c.stores,id) || !c.stores[id].enabled) return reply({error:'Unknown or disabled store'},404);
+      const raw = u.searchParams.get('items') || '';
+      if (raw.length > 600) return reply({error:'Input too long'},400);
+      const lines = raw.split(';');
+      if (lines.length > 20 || lines.some(x=>!/^\d{1,20},[1-9]\d{0,2}$/.test(x))) return reply({error:'Invalid items'},400);
+      const items = new Map();
+      for (const line of lines) {
+        const [variant,q] = line.split(',');
+        const gid = 'gid://shopify/ProductVariant/'+variant;
+        const n = (items.get(gid)||0)+Number(q);
+        if (n>999) return reply({error:'Quantity exceeds limit'},400);
+        items.set(gid,n);
+      }
+      const p = c.stores[id];
+      try {
+        const r = await fetch('https://'+p.domain+'/admin/oauth/access_token',{
+          method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({grant_type:'client_credentials',client_id:p.client_id,client_secret:p.client_secret})
+        });
+        if (!r.ok) return reply({error:'Shopify token request failed',http_status:r.status},502);
+        const t = await r.json();
+        if (typeof t.access_token !== 'string' || !t.access_token) return reply({error:'Missing token'},502);
+        const g = await fetch('https://'+p.domain+'/admin/api/2026-10/graphql.json',{
+          method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json','X-Shopify-Access-Token':t.access_token},
+          body:JSON.stringify({query:'query($ids:[ID!]!){shop{currencyCode} nodes(ids:$ids){... on ProductVariant{id title price product{title status}}}}',variables:{ids:[...items.keys()]}})
+        });
+        if (!g.ok) return reply({error:'Shopify query failed',http_status:g.status},502);
+        const j = await g.json();
+        if (j.errors?.length || !Array.isArray(j.data?.nodes) || !j.data?.shop?.currencyCode) return reply({error:'Invalid Shopify query response'},502);
+        const nodes = new Map(j.data.nodes.filter(n=>n?.id).map(n=>[n.id,n]));
+        const rows = [...items].map(([gid,quantity])=>{
+          const n = nodes.get(gid);
+          return {variant_id:gid,quantity,found:!!n,product:n?.product?.title??null,variant:n?.title??null,product_status:n?.product?.status??null,base_unit_price:n?.price??null};
+        });
+        return reply({version:VERSION,store:id,read_only:true,all_variants_found:rows.every(x=>x.found),shop_currency:j.data.shop.currencyCode,items:rows,quantity_input_valid:true,inventory_verified:false,final_amount_verified:false,payment_enabled:false,automatic_order_sync:false});
+      } catch { return reply({error:'Shopify diagnostic failed'},502); }
     }
 
     if (u.pathname === '/admin/health') {
