@@ -83,7 +83,7 @@ let browser;
 try{
   browser=await chromium.launch({headless:true});
   const page=await browser.newPage({viewport:{width:1440,height:900}});
-  page.on('pageerror',e=>console.log('[BROWSER ERROR]',e.message));
+  page.on('pageerror',e=>console.log('[BROWSER ERROR]',e.stack));
   page.on('console',msg=>console.log('[BROWSER CONSOLE]',msg.type(),msg.text()));
   await page.goto('http://127.0.0.1:'+server.address().port+url,{waitUntil:'networkidle'});
   assert.equal(await page.locator('input[placeholder="Email"]').isEnabled(),true);
@@ -104,7 +104,7 @@ try{
       shipping:document.querySelector('#v26-shipping')?.textContent,
       status:document.querySelector('#v26-shipping')?.nextElementSibling?.textContent,
       apply:document.querySelector('#v26-apply')?.outerHTML,
-      scripts:[...document.scripts].map(x=>x.textContent.slice(0,120))
+      scripts:[...document.scripts].map(x=>({length:x.textContent.length,first:x.textContent.slice(0,120),last:x.textContent.slice(-700)})),\n      syntax:(()=>{try{new Function(document.scripts[0]?.textContent||'');return 'ok';}catch(e){return String(e.stack)}})()
     })));
     throw e;
   }
