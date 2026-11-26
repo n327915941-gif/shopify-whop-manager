@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {routeWhopPaymentEvent,processWhopPaymentEvent} from '../whop-order-webhook-gate.js';
 const payment='pay_SandboxDemo123',profile='whop_01';
-const whops={whop_01:{enabled:true}};
+const whops={whop_01:{enabled:true,account_id:'biz_TestOne'}};
 const stores={store_01:{enabled:true,whop_profile:profile,
  enable_webhook_order_sync:true,enable_order_import:true}};
 const config={whops,stores};
-const event={type:'payment.succeeded',data:{id:payment}};
+const event={type:'payment.succeeded',account_id:'biz_TestOne',data:{id:payment}};
 const env={WHOP_AUTO_ORDER_SYNC_ENABLED:'true'};
 let r=routeWhopPaymentEvent(event,profile,config,{});
 assert.equal(r.eligible,false);assert.equal(r.reason,'webhook_order_sync_disabled');
@@ -59,3 +59,5 @@ assert.equal(notFinal.order_created,true);
 assert.equal(notFinal.manual_reconciliation_required,true);
 assert.equal(notFinal.reason,'created_lock_not_finalized');
 assert.equal(notFinal.automatic_retry_allowed,false);
+
+assert.equal(routeWhopPaymentEvent({...event,account_id:'biz_Wrong'},profile,config,env).reason,'whop_event_account_mismatch');
