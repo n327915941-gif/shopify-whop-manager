@@ -320,6 +320,101 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    }).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
  }
  if(!$('accounts').hidden)refreshBindings();
+
+ // Explicit sandbox-only paid test: user supplies a real sandbox pay_ receipt
+ // after completing Whop official embedded test checkout.
+ const lab=document.createElement('section');
+ lab.id='v100sandboxLab';
+ lab.style.cssText='border:1px solid #dce3ed;padding:16px;border-radius:12px;background:#fff;margin:12px 0';
+ lab.innerHTML='<h2>Whop Sandbox → Shopify 测试订单</h2>'+
+   '<p>先通过 Shopify 购物车完成 Whop Sandbox 测试付款，再粘贴 Whop 的 pay_ 支付 ID。'+
+   '创建前会重新验证 Whop 支付、Shopify 金额和重复订单。真实 Whop 账户不可在此测试。</p>'+
+   '<label>测试店铺 <select id="v100store"></select></label> '+
+   '<label>Sandbox 支付 ID <input id="v100payment" placeholder="pay_..." autocomplete="off"></label> '+
+   '<button type="button" id="v100preview">检查测试支付</button> '+
+   '<button type="button" id="v100create" disabled>创建 Shopify 测试订单</button>'+
+   '<div id="v100result" role="status" style="white-space:pre-wrap;margin:12px 0"></div>';
+ $('accounts').insertBefore(lab,associations);
+ const storePick=$('v100store'),paymentInput=$('v100payment'),
+   createBtn=$('v100create'),resultBox=$('v100result');
+ let allowedPayment='';
+ const revoke=()=>{allowedPayment='';createBtn.disabled=true;};
+ paymentInput.addEventListener('input',revoke);
+ storePick.addEventListener('change',revoke);
+ async function loadSandboxStores(){
+   if($('accounts').hidden)return;
+   revoke();
+   storePick.replaceChildren();
+   try{
+     const res=await fetch('/admin/config',{
+       headers:{Authorization:'Bearer '+getToken()},cache:'no-store'});
+     if(!res.ok)throw Error();
+     const data=await res.json();
+     const sandbox=new Set((data.whops||[]).filter(w=>w.sandbox===true).map(w=>w.id));
+     for(const s of data.stores||[]){
+       if(s.enabled!==true || !sandbox.has(s.whop_profile))continue;
+       const opt=document.createElement('option');
+       opt.value=s.id;opt.textContent=(s.name||s.id)+' · '+s.domain;
+       storePick.append(opt);
+     }
+     resultBox.textContent=storePick.options.length?
+       '请选择已在 Sandbox 中完成的付款。不会进行真实扣款。':
+       '没有启用 Sandbox 的 Whop 关联店铺；请先在密钥管理中配置 Sandbox 账户。';
+   }catch{resultBox.textContent='读取测试店铺失败，请登录后台';}
+ }
+ async function importRequest(action,confirmation){
+   const payment=paymentInput.value.trim();
+   if(!storePick.value||!/^pay_[A-Za-z0-9]{1,100}$/.test(payment))
+     throw Error('请选择 Sandbox 店铺并输入有效 pay_ 支付 ID');
+   const resp=await fetch('/admin/external-import',{
+     method:'POST',headers:{Authorization:'Bearer '+getToken(),
+       'Content-Type':'application/json'},
+     body:JSON.stringify({id:storePick.value,payment_id:payment,
+       action,confirm:confirmation||null})
+   });
+   return {http_status:resp.status,...await resp.json()};
+ }
+ $('v100preview').addEventListener('click',async()=>{
+   revoke();resultBox.textContent='正在核实 Sandbox 付款与 Shopify 建单条件…';
+   try{
+     const data=await importRequest('preview');
+     if(data.http_status===200 && data.sandbox_payment===true &&
+       data.shopify_test_order===true && data.order_import_ready===true &&
+       Array.isArray(data.blockers)&&data.blockers.length===0){
+       allowedPayment=paymentInput.value.trim();
+       createBtn.disabled=false;
+       resultBox.textContent='核对通过：可创建 Shopify TEST 订单。请确保付款金额、商品、地址与订单预览一致。';
+     }else{
+       resultBox.textContent='测试订单暂不可创建：'+
+         JSON.stringify({reason:data.error||data.blockers||'条件未满足',
+         sandbox:data.sandbox_payment,ready:data.order_import_ready});
+     }
+   }catch(e){resultBox.textContent=e.message||'检查失败';}
+ });
+ createBtn.addEventListener('click',async()=>{
+   const id=paymentInput.value.trim();
+   if(!allowedPayment||id!==allowedPayment)return;
+   if(!confirm('确认使用 Whop Sandbox 支付 '+id+' 创建一笔 Shopify TEST 订单？'))return;
+   createBtn.disabled=true;
+   resultBox.textContent='正在提交一次 Shopify TEST 订单，请勿重复点击…';
+   try{
+     const data=await importRequest('create',id);
+     resultBox.textContent=JSON.stringify({
+       created:data.order_created===true,
+       order_id:data.order_id||null,
+       lock_finalized:data.lock_finalized===true,
+       manual_reconciliation_required:data.manual_reconciliation_required===true,
+       error:data.error||null,http_status:data.http_status
+     },null,2);
+   }catch{
+     resultBox.textContent='状态不确定：请到 Shopify 后台核对订单，切勿重复提交。';
+   }finally{allowedPayment='';}
+ });
+ if(loginSection)new MutationObserver(()=>{
+   if(!$('accounts').hidden)loadSandboxStores();
+   else {revoke();storePick.replaceChildren();resultBox.textContent='';}
+ }).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
+ if(!$('accounts').hidden)loadSandboxStores();
 })();
 </script>`;
 export function enhanceAdminHtml(html) {
