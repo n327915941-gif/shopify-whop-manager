@@ -41,14 +41,18 @@ assert.match(await previewOnly.text(),/Payment and order creation are disabled/)
 assert.equal((await (await previewWorker.fetch(new Request('https://preview.test/health'))).json()).payment_enabled,false);
 assert.equal((await previewWorker.fetch(new Request('https://preview.test/admin/config'))).status,404);
 // Isolated Whop embed: enabled only with a configured plan, never linked to sample totals.
-const unconfiguredEmbed=await previewWorker.fetch(new Request('https://preview.test/whop-embed-test'));
-assert.equal(unconfiguredEmbed.status,503);
-const liveEmbed=await previewWorker.fetch(new Request('https://preview.test/whop-embed-test'),{WHOP_TEST_PLAN_ID:'plan_Test123'});
+const unconfiguredEmbed=await previewWorker.fetch(new Request('https://preview.test/whop-embed-test?store=store_01'));
+assert.equal(unconfiguredEmbed.status,404);
+const disabledEmbed=await previewWorker.fetch(new Request('https://preview.test/whop-embed-test?store=store_01'),{SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:whop})});
+assert.equal(disabledEmbed.status,503);
+
+const liveEmbed=await previewWorker.fetch(new Request('https://preview.test/whop-embed-test?store=store_01'),{SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:{...whop,test_plan_id:'plan_Test123'}})});
 assert.equal(liveEmbed.status,200);
 const liveHtml=await liveEmbed.text();
 assert.match(liveHtml,/https:\/\/js\.whop\.com\/static\/checkout\/loader\.js/);
 assert.match(liveHtml,/data-whop-checkout-plan-id="plan_Test123"/);
 assert.match(liveHtml,/NOT connected to the sample Shopify cart/);
+assert.match(liveHtml,/store_01 \/ whop_01/);
 assert.doesNotMatch(liveHtml,/type="button" class="pay" disabled/);
 const health=await worker.fetch(new Request('https://worker.test/health'),env);
 assert.equal(health.status,200);
