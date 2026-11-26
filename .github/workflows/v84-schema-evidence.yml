@@ -1,0 +1,20 @@
+name: V84 Read-only Live Schema Evidence Gate
+on:
+  pull_request:
+    paths:
+      - 'sandbox/v84-schema-evidence-gate.js'
+      - 'tests/v84-live-schema-evidence.test.js'
+      - '.github/workflows/v84-schema-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/v84-schema-evidence-gate.js
+      - run: node --test tests/v84-live-schema-evidence.test.js
