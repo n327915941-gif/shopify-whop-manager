@@ -2217,6 +2217,50 @@ export default {
         error: 'Method not allowed'
       },405);
     }
+    // Read-only inspection of Shopify scopes granted to the installed app.
+    // TOML scopes alone are not proof of installed permissions.
+    if(u.pathname==='/admin/shopify-scope-diagnostic' && req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      let payload;
+      try{
+        const raw=await req.text();
+        if(raw.length>512)throw Error('too large');
+        payload=JSON.parse(raw);
+      }catch{return reply({error:'Invalid request'},400);}
+      const id=String(payload?.store_id||'');
+      const cfg=config(env),shop=cfg.stores[id];
+      if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)||!shop?.enabled)
+        return reply({error:'Unknown or disabled store'},404);
+      try{
+        const tr=await fetch('https://'+shop.domain+'/admin/oauth/access_token',{
+          method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({grant_type:'client_credentials',
+            client_id:shop.client_id,client_secret:shop.client_secret})
+        });
+        if(!tr.ok)return reply({ok:false,reason:'SHOPIFY_TOKEN_HTTP_'+tr.status},502);
+        const token=(await tr.json()).access_token;
+        if(!token)return reply({ok:false,reason:'SHOPIFY_TOKEN_EMPTY'},502);
+        const qr=await fetch('https://'+shop.domain+'/admin/api/2026-10/graphql.json',{
+          method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+          headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+          body:JSON.stringify({query:'query{currentAppInstallation{accessScopes{handle}}}'})
+        });
+        if(!qr.ok)return reply({ok:false,reason:'SHOPIFY_SCOPES_HTTP_'+qr.status},502);
+        const data=await qr.json();
+        if(data.errors?.length||!Array.isArray(data.data?.currentAppInstallation?.accessScopes))
+          return reply({ok:false,reason:'SHOPIFY_SCOPES_QUERY_FAILED'},502);
+        const granted=data.data.currentAppInstallation.accessScopes
+          .map(x=>x.handle).filter(x=>typeof x==='string').sort();
+        const required=['write_draft_orders','write_orders','read_orders','read_products'];
+        const missing=required.filter(x=>!granted.includes(x));
+        return reply({ok:true,store:id,domain:shop.domain,
+          granted_scopes:granted,required_for_current_workflow:required,
+          missing_scopes:missing,draft_calculation_scope_granted:granted.includes('write_draft_orders'),
+          dynamic_whop_checkout_enabled:false,order_created:false,
+          note:missing.length?'SHOPIFY_APP_SCOPE_APPROVAL_REQUIRED':'REQUIRED_SCOPES_GRANTED_RECHECK_DRAFT_CALCULATION'});
+      }catch{return reply({ok:false,reason:'SHOPIFY_SCOPE_INSPECTION_UNAVAILABLE'},502);}
+    }
     // No D1/KV: shop-owned metafields persist a CAS-guarded checkout intent.
     if(u.pathname==='/admin/checkout-pipeline-status' && req.method==='GET'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
