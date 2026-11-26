@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {v47ReconciliationState} from '../v47-reconciliation-state.js';
 const good=()=>({
   quote_signature_verified:true,metadata_reference_matched:true,
-  payment_quote_checks_passed:true,shopify_lock_checked:true,
+  payment_identity_verified:true,payment_quote_checks_passed:true,shopify_lock_checked:true,
   shopify_lock_present:false,existing_order_in_recent_sample:false,
   checkout_snapshot_verified:true,blockers:['safe_order_recovery_not_implemented']
 });
