@@ -166,4 +166,30 @@ const tokenless=await v26ShopifyQuote(store,quoteCart,user,shopifyQuoteMock);
 assert.equal(tokenless.discount.status,'applied');
 assert.equal(tokenless.shipping_groups[0].options.length,2);
 
+// Address-free official payment methods are allowed ONLY as an explicitly
+// labelled, separately priced Whop Sandbox test, not as Shopify cart payment.
+const sandboxStore={...store,whop_embed_test_enabled:true,whop_embed_test_plan_id:'plan_Test123'};
+const sandboxProfile={...whop,sandbox:true,embed_test_plan_id:'plan_Test123'};
+const sandboxEnv={...env,
+  SHOPIFY_STORES:JSON.stringify({store_01:sandboxStore}),
+  WHOP_ACCOUNTS:JSON.stringify({whop_01:sandboxProfile})};
+const beforeSandbox=upstreamCalls;
+const earlyCheckout=await worker.fetch(new Request(await proxyUrl('',1)),sandboxEnv);
+assert.equal(earlyCheckout.status,200);
+const earlyHtml=await earlyCheckout.text();
+assert.match(earlyHtml,/<div class="embed" data-provider-mounted="true" data-initial-sandbox-preview="true"/);
+assert.match(earlyHtml,/data-whop-checkout-environment="sandbox"/);
+assert.match(earlyHtml,/data-whop-checkout-plan-id="plan_Test123"/);
+assert.match(earlyHtml,/WHOP SANDBOX TEST/);
+assert.match(earlyHtml,/NOT payment for the Shopify cart/);
+assert.match(earlyHtml,/USD 59\.98/);
+assert.equal(upstreamCalls-beforeSandbox,3);
+const liveProfileEnv={...sandboxEnv,
+  WHOP_ACCOUNTS:JSON.stringify({whop_01:{...sandboxProfile,sandbox:false}})};
+const noLiveEmbed=await worker.fetch(new Request(await proxyUrl('',1)),liveProfileEnv);
+assert.doesNotMatch(await noLiveEmbed.text(),/<div class="embed" data-provider-mounted="true" data-initial-sandbox-preview="true"/);
+planAccount='biz_OtherAccount';
+const wrongOwner=await worker.fetch(new Request(await proxyUrl('',1)),sandboxEnv);
+assert.doesNotMatch(await wrongOwner.text(),/<div class="embed" data-provider-mounted="true" data-initial-sandbox-preview="true"/);
+planAccount='biz_Test123';
 console.log('PASS: /health, /checkout-preview, rejected invalid proxy signature, signed Shopify cart, authoritative variant prices, disabled payments');
