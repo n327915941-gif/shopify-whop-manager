@@ -21,6 +21,7 @@ export const DYNAMIC_CHECKOUT_ADMIN_UI = String.raw`<script id="dynamic-checkout
   result.setAttribute('role','status');
   result.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px';
   panel.append(summary,hint,input,button,result);
+  result.style.cssText+=';display:block;min-height:24px;padding:8px 0;color:#1d4f78';
   lab.append(panel);
   const scopesPanel=document.createElement('div');
   scopesPanel.style.cssText='margin:10px 0;padding:10px;border-top:1px solid #dce3ed';
@@ -58,22 +59,26 @@ export const DYNAMIC_CHECKOUT_ADMIN_UI = String.raw`<script id="dynamic-checkout
     if(!/^ci_[a-f0-9]{56}$/.test(input.value.trim())||!stores.value){
       result.textContent='请选择 Sandbox 店铺并填写有效的 ci_ 意图。';return;
     }
-    button.disabled=true;result.textContent='正在从 Shopify 核对意图…';
+    button.disabled=true;result.textContent='正在从 Shopify 核对意图，请勿重复点击…';
     try{
       const token=sessionStorage.getItem('shopify-whop-admin-session')||'';
-      const response=await fetch('/admin/dynamic-checkout-preflight',{
-        method:'POST',cache:'no-store',headers:{
+      const controller=new AbortController();
+      const timeout=setTimeout(()=>controller.abort(),20000);
+      let response;
+      try{response=await fetch('/admin/dynamic-checkout-preflight',{
+        method:'POST',cache:'no-store',signal:controller.signal,headers:{
           Authorization:'Bearer '+token,'Content-Type':'application/json'
         },body:JSON.stringify({store_id:stores.value,intent_id:input.value.trim()})
-      });
-      const data=await response.json();
+      });}finally{clearTimeout(timeout);}
+      const data=await response.json().catch(()=>({reason:'非 JSON 响应，请检查 Worker 部署'}));
       result.textContent=response.ok&&data.ok?
         'Shopify 已验证：$'+(data.amount_cents/100).toFixed(2)+' '+
         data.currency+'；商品行数 '+data.items+
         '；Whop 配置可预览，尚未创建也未付款。':
         '预检未通过：'+String(data.reason||data.error||response.status);
-    }catch{
-      result.textContent='网络异常，无法确认预检状态。';
+    }catch(error){
+      result.textContent=error?.name==='AbortError'?'预检超时（20 秒），请检查 Shopify API 连接。':
+        '网络异常：'+String(error?.message||'无法确认预检状态');
     }finally{button.disabled=false;}
   });
 })();
