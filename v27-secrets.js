@@ -98,6 +98,13 @@ export async function deleteCredentialProfile(env,body,requestFetch=fetch) {
   const next={...profiles};
   delete next[id];
   const secret=SAFE_KIND[kind];
+  if(kind==='shopify'){
+    const updated=await writeShopifyPlainText(env,env.SHOPIFY_STORES,
+      JSON.stringify(next),requestFetch);
+    return updated.ok?
+      {status:200,result:{...updated.result,deleted:true,id,kind}}:
+      {status:updated.status,result:updated.result};
+  }
   let response;
   try{
     response=await requestFetch('https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+
