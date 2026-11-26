@@ -9,13 +9,16 @@ const checkoutId='6e6b0e79-6b11-4716-9d81-fccde30ab7a9';
 const orderId='gid://shopify/Order/988';
 const evidence={whop_paid_verified:true,signed_shopify_quote_verified:true,
  encrypted_shopify_snapshot_verified:true};
-const orderEvidence={shopify_order_verified:true,payment_id_matched:true,
- checkout_id_matched:true};
 function shop(){
  let record=null,digestCounter=0;
  const calls=[];
  const graphql=async(query,vars)=>{
   calls.push({query,vars});
+  if(query.includes('node(id:$id)')){
+   return {node:{id:orderId,displayFinancialStatus:'PAID',currencyCode:'USD',
+     currentTotalPriceSet:{shopMoney:{amount:'1.00',currencyCode:'USD'}},
+     payment:{value:paymentId},checkout:{value:checkoutId}}};
+  }
   if(query.startsWith('query(')){
    return {shop:{id:shopId,metafield:record&&{...record}}};
   }
@@ -76,7 +79,7 @@ test('finalization requires confirmed matching Shopify order and original digest
  const db=shop(),lock=await v51ReservePayment(reservation(db.graphql));
  const done=await v51FinalizeReservation({
   shopId,paymentId,checkoutId,orderId,
-  compareDigest:lock.compare_digest,orderEvidence,graphql:db.graphql
+  compareDigest:lock.compare_digest,expectedCents:100,graphql:db.graphql
  });
  assert.equal(done.ok,true);
  assert.equal(done.state,'committed');
@@ -86,22 +89,22 @@ test('finalization requires confirmed matching Shopify order and original digest
  assert.equal(state.shopify_order_id,orderId);
  assert.equal(state.automatic_retry_allowed,false);
 });
-test('unverified Shopify order cannot finalize or modify reservation',async()=>{
+test('Shopify amount mismatch cannot finalize or modify reservation',async()=>{
  const db=shop(),lock=await v51ReservePayment(reservation(db.graphql));
- const before=db.calls.length;
+ const before=db.calls.filter(x=>x.query.includes('metafieldsSet')).length;
  const out=await v51FinalizeReservation({
   shopId,paymentId,checkoutId,orderId,compareDigest:lock.compare_digest,
-  orderEvidence:{...orderEvidence,payment_id_matched:false},graphql:db.graphql
+  expectedCents:200,graphql:db.graphql
  });
  assert.equal(out.ok,false);
- assert.equal(db.calls.length,before);
+ assert.equal(db.calls.filter(x=>x.query.includes('metafieldsSet')).length,before);
  assert.equal(JSON.parse(db.record().value).state,'reserved');
 });
 test('wrong or stale compareDigest refuses order finalization',async()=>{
  const db=shop();await v51ReservePayment(reservation(db.graphql));
  const out=await v51FinalizeReservation({
   shopId,paymentId,checkoutId,orderId,
-  compareDigest:'stale-digest',orderEvidence,graphql:db.graphql
+  compareDigest:'stale-digest',expectedCents:100,graphql:db.graphql
  });
  assert.equal(out.ok,false);
  assert.equal(JSON.parse(db.record().value).state,'reserved');
