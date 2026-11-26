@@ -18,6 +18,19 @@ main{max-width:1160px!important;margin:24px auto!important}
 #v27secrets small{display:block;margin:8px 0}
 #v27secrets button{font-size:13px}
 #v27keyvalue{max-width:100%}
+#v108AccountRegistry details{margin-top:16px;border:1px solid #e0e6ee;border-radius:10px;padding:16px}
+#v108AccountRegistry details summary{list-style-position:inside}
+#v108AccountRegistry .v27row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px;margin:16px 0}
+#v108AccountRegistry .v27row label{display:flex;flex-direction:column;align-items:stretch;min-width:0;width:100%;gap:7px;font-size:13px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+#v108AccountRegistry .v27row input,
+#v108AccountRegistry .v27row select{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;height:43px;margin:0;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#172333;font:inherit;font-weight:400}
+#v108AccountRegistry .v27row input:focus,
+#v108AccountRegistry .v27row select:focus{outline:2px solid #3778b5;outline-offset:1px}
+#v108AccountRegistry #v108Inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#v108AccountRegistry #v108Inputs label{min-width:0!important}
+#v108AccountRegistry #v108Add{margin-top:8px}
+@media(max-width:700px){#v108AccountRegistry .v27row,#v108AccountRegistry #v108Inputs{grid-template-columns:minmax(0,1fr)}}
+
 #v27secrets [data-sensitive]{font-variant-numeric:tabular-nums}
 #v28associations{border:1px solid #dce3ed;background:#fff;border-radius:12px;padding:14px;margin:12px 0}
 #v28associations .v28bindingRow{display:grid;grid-template-columns:minmax(200px,1fr) minmax(130px,1fr) auto;gap:10px;align-items:center}
@@ -328,7 +341,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    const root=$('v108Inputs');root.replaceChildren();
    for(const [key,title] of v108Fields[$('v108Kind').value]){
      const label=document.createElement('label');
-     label.textContent=title;label.style.minWidth='190px';
+     label.textContent=title;
      const input=document.createElement('input');
      input.dataset.field=key;
      input.type=/secret|key|client_id/.test(key)?'password':'text';
