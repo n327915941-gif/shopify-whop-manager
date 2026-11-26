@@ -2,6 +2,7 @@ import {enhanceAdminHtml} from './admin-v27.js';
 import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
+import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 const VERSION = 'V26.1.0';
 const reply = (data, status = 200) =>
@@ -1999,7 +2000,21 @@ export default {
         const store=cfg.stores[meta.store];
         if(!store?.enabled) return reply({error:'Shopify store unavailable'},404);
         const cart=v26ParseCart(u.searchParams.get('data'));
-        const result=await v26ShopifyQuote(store,cart,body);
+        let result=await v26ShopifyQuote(store,cart,body);
+        // A Storefront cart can remain estimated even after shipping selection.
+        // Only genuine Whop sandbox profiles may try an independent Shopify Admin
+        // draft calculation. A scope failure or mismatch MUST NOT enable payment.
+        const sandboxProfile=cfg.whops[store.whop_profile];
+        if(result.total_estimated===true && result.shipping_complete===true &&
+           store.whop_embed_test_enabled===true && sandboxProfile?.sandbox===true) {
+          try {
+            result=await v103DraftQuote(store,cart,body,result);
+          } catch(error) {
+            const code=String(error.message||'DRAFT_CALCULATION_UNAVAILABLE');
+            result.quote_blockers=[...new Set([...(result.quote_blockers||[]),code])];
+            result.draft_quote_status=code;
+          }
+        }
         // Live Whop test is opt-in per bound merchant and only after a non-estimated
         // Shopify quote including selected shipping and an applicable discount.
         let whop_test=null;
