@@ -45,6 +45,11 @@ assert.equal(credentialWriteReady(secure),true);
 let request;
 const mock=async (url,options)=>{
   request={url,options};
+  if(options.method==='GET')return Response.json({success:true,result:{bindings:[
+    {name:'SHOPIFY_STORES',type:'plain_text',text:secure.SHOPIFY_STORES},
+    {name:'WHOP_ACCOUNTS',type:'secret_text'},
+    {name:'ADMIN_TOKEN',type:'secret_text'}
+  ]}});
   return Response.json({success:true,result:{id:'new'}});
 };
 const correct=await updateCredential(secure,{
@@ -53,14 +58,16 @@ const correct=await updateCredential(secure,{
 },mock);
 assert.equal(correct.status,200);
 assert.deepEqual(correct.result.fields_updated,['whop_embed_test_enabled']);
-assert.equal(request.options.method,'PUT');
-assert.match(request.url,/\/workers\/scripts\/whop-to-shopify\/secrets$/);
+assert.equal(request.options.method,'PATCH');
+assert.match(request.url,/\/workers\/scripts\/whop-to-shopify\/settings$/);
 assert.equal(request.options.headers.Authorization,'Bearer '+secure.CLOUDFLARE_MANAGEMENT_TOKEN);
-const sent=JSON.parse(request.options.body);
-assert.equal(sent.name,'SHOPIFY_STORES');
-assert.equal(sent.type,'secret_text');
-assert.equal(JSON.parse(sent.text).store_01.client_secret,'secret123');
-assert.equal(JSON.parse(sent.text).store_01.whop_embed_test_enabled,true);
+const sent=JSON.parse(await request.options.body.get('settings').text());
+assert.equal(sent.bindings.length,3);
+const plain=sent.bindings.find(x=>x.name==='SHOPIFY_STORES');
+assert.equal(plain.type,'plain_text');
+assert.equal(JSON.parse(plain.text).store_01.client_secret,'secret123');
+assert.equal(JSON.parse(plain.text).store_01.whop_embed_test_enabled,true);
+assert.equal(sent.bindings.find(x=>x.name==='WHOP_ACCOUNTS').type,'inherit');
 assert.doesNotMatch(JSON.stringify(correct),/secret123|secure-cloudflare-writer-token/);
 const bad=await updateCredential(secure,{kind:'whop',id:'whop_01',confirm:'wrong',patch:{api_key:'whatever'}},mock);
 assert.equal(bad.status,400);

@@ -17,7 +17,26 @@ const env={
   api_key:'secretOldKey',webhook_secret:'secretOldWebhook',enabled:true}})
 };
 let saved;
+let preservedBindings=[];
 const mock=async(_url,options)=>{
+ if(options.method==='GET')return Response.json({success:true,result:{bindings:[
+  {name:'SHOPIFY_STORES',type:'plain_text',text:env.SHOPIFY_STORES},
+  {name:'WHOP_ACCOUNTS',type:'secret_text'},
+  {name:'ADMIN_TOKEN',type:'secret_text'},
+  {name:'CLOUDFLARE_MANAGEMENT_TOKEN',type:'secret_text'},
+  {name:'CLOUDFLARE_ACCOUNT_ID',type:'secret_text'}
+ ]}});
+ if(options.method==='PATCH'){
+  const settings=JSON.parse(await options.body.get('settings').text());
+  preservedBindings=settings.bindings;
+  assert.equal(settings.bindings.length,5);
+  assert.equal(settings.bindings.find(x=>x.name==='WHOP_ACCOUNTS').type,'inherit');
+  assert.equal(settings.bindings.find(x=>x.name==='ADMIN_TOKEN').type,'inherit');
+  const shopify=settings.bindings.find(x=>x.name==='SHOPIFY_STORES');
+  assert.equal(shopify.type,'plain_text');
+  saved=JSON.parse(shopify.text);
+  return Response.json({success:true,result:{bindings:settings.bindings}});
+ }
  const content=JSON.parse(options.body);
  saved=JSON.parse(content.text);
  return Response.json({success:true});
@@ -45,6 +64,7 @@ r=await add('shopify','store_02',{name:'Store B',note:'Test merchant',enabled:fa
 assert.equal(r.status,200);
 assert.equal(saved.store_01.client_secret,'oldSecret');
 assert.equal(saved.store_02.note,'Test merchant');
+assert.equal(preservedBindings.length,5);
 r=await add('shopify','store_03',{name:'Broken',enabled:true,
  domain:'bad.myshopify.com',client_id:'clientB',client_secret:'secretB',
  whop_profile:'whop_01'});
@@ -56,6 +76,26 @@ assert.equal(r.status,400);
 const denied=await updateCredential(env,{
  kind:'shopify',id:'store_01',confirm:'store_01',patch:{whop_profile:'whop_01'}
 },async()=>Response.json({success:false,errors:[{code:10000,message:'sensitive credentials here'}]},{status:401}));
+const stale=await updateCredential(env,{
+ kind:'shopify',id:'store_01',confirm:'store_01',patch:{whop_profile:'whop_01'}
+},async(_url,options)=> {
+ if(options.method==='GET')return Response.json({success:true,result:{bindings:[
+  {name:'SHOPIFY_STORES',type:'plain_text',text:'{"store_01":{"name":"Someone else changed"}}'},
+  {name:'WHOP_ACCOUNTS',type:'secret_text'}
+ ]}});
+ throw Error('Must not PATCH stale Shopify config');
+});
+assert.equal(stale.status,409);
+const typeMismatch=await updateCredential(env,{
+ kind:'shopify',id:'store_01',confirm:'store_01',patch:{whop_profile:'whop_01'}
+},async(_url,options)=> {
+ if(options.method==='GET')return Response.json({success:true,result:{bindings:[
+  {name:'SHOPIFY_STORES',type:'secret_text'},
+  {name:'WHOP_ACCOUNTS',type:'secret_text'}
+ ]}});
+ throw Error('Must not PATCH wrong binding type');
+});
+assert.equal(typeMismatch.status,409);
 assert.equal(denied.status,502);
 assert.equal(denied.result.reason,'CLOUDFLARE_TOKEN_AUTH_FAILED');
 assert.equal(denied.result.cloudflare_http_status,401);

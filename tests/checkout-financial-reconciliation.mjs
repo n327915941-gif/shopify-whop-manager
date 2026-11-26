@@ -76,7 +76,14 @@ const patch=x=>({kind:'shopify',id:'store_01',confirm:'store_01',
  patch:{variant_mapping:x}});
 let captured;
 const fetcher=async(url,opts)=>{
- captured=JSON.parse(opts.body);
+ if(opts.method==='GET')return Response.json({success:true,result:{bindings:[
+  {name:'SHOPIFY_STORES',type:'plain_text',text:env.SHOPIFY_STORES},
+  {name:'WHOP_ACCOUNTS',type:'secret_text'},
+  {name:'ADMIN_TOKEN',type:'secret_text'}
+ ]}});
+ const form=JSON.parse(await opts.body.get('settings').text());
+ assert.equal(form.bindings.find(x=>x.name==='WHOP_ACCOUNTS').type,'inherit');
+ captured={text:form.bindings.find(x=>x.name==='SHOPIFY_STORES').text};
  return Response.json({success:true});
 };
 let result=await updateCredential(env,patch({
