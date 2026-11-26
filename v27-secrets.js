@@ -3,7 +3,7 @@
 const SAFE_KIND = {shopify:'SHOPIFY_STORES',whop:'WHOP_ACCOUNTS'};
 const FIELDS = {
   shopify:['name','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync','variant_mapping'],
-  whop:['name','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id']
+  whop:['name','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id','sandbox']
 };
 const SENSITIVE=new Set(['client_secret','api_key','webhook_secret','client_id','storefront_access_token']);
 function objectValue(v) {return v !== null && typeof v === 'object' && !Array.isArray(v);}
@@ -56,6 +56,8 @@ export async function updateCredential(env,body,requestFetch=fetch) {
       return {ok:false,status:400,result:{error:'Shopify domain already in use'}};
   } else {
     const w=next[id];
+    if(Object.hasOwn(w,'sandbox')&&typeof w.sandbox!=='boolean')
+      return {ok:false,status:400,result:{error:'Whop sandbox flag must be boolean'}};
     if(!/^biz_[A-Za-z0-9]+$/.test(w.account_id||'')||
       !/^prod_[A-Za-z0-9]+$/.test(w.product_id||'')||
       !validString(w.api_key)||!validString(w.webhook_secret)||typeof w.enabled!=='boolean')
