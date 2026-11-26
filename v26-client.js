@@ -57,6 +57,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         radio.value = option.handle;
         radio.checked = group.selected_handle === option.handle;
         radio.addEventListener('change', () => {
+          invalidateQuote();
           methods.set(group.group_index, option.handle);
           const ordered = groups.map(g => methods.get(g.group_index) || '');
           if (ordered.every(Boolean)) {
