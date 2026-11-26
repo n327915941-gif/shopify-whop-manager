@@ -18,6 +18,7 @@ function fakeFetch({productStatus=200,planStatus=200}={}){
     const type=url.pathname.split('/').pop();
     assert.equal(url.host,'sandbox-api.whop.com');
     assert.equal(url.searchParams.get('company_id'),'biz_test123');
+    assert.equal(url.searchParams.has('account_id'),false);
     assert.equal(options.method,'GET');
     assert.equal(options.headers.Authorization,'Bearer test-only-sandbox-api-key');
     if(type==='products'&&productStatus!==200)return {ok:false,status:productStatus};
@@ -100,4 +101,14 @@ test('catalog response with no items is not fabricated',()=>{
     result:{ok:true,body:{data:[],page_info:{has_next_page:false}}},
     status:200,companyId:'biz_test123'});
   assert.deepEqual(result.items,[]);
+});
+
+test('HTTP 400 is labeled invalid query and never interpreted as missing permissions',async()=>{
+  const m=fakeFetch({productStatus:400,planStatus:400});
+  const body=await (await createSandboxHandler(m.fn)(request('/catalog'),env)).json();
+  for(const group of [body.products,body.plans]){
+    assert.equal(group.ok,false);
+    assert.equal(group.http_status,400);
+    assert.equal(group.reason,'invalid_query_or_api_version');
+  }
 });
