@@ -9,8 +9,10 @@ Durable Objects or a new database as a prerequisite without permission.**
 - The existing signed Shopify App Proxy protects checkout quote and prepare requests.
 - `prepare_intent:true` requests always recompute the quote on the server and
   require a fully reconciled USD total and zero duty.
-- A shop-scoped `whop_checkout` JSON metafield, keyed by SHA-256 of the verified
-  quote, stores no customer name, email, address or card details.
+- A shop-scoped `whop_checkout` JSON metafield records verified item variants,
+  quantities, chosen delivery amounts, total and an encrypted customer delivery
+  envelope. No name, email, postal address or card details are stored in plaintext.
+  The intent fingerprint is HMAC-bound to buyer fields to prevent cross-customer reuse.
 - `metafieldsSet(compareDigest:null)` prevents a concurrent first write for the
   same intent key. Retries can read the same record.
 - No external payment or Shopify order is created by this step.
@@ -35,8 +37,11 @@ Durable Objects or a new database as a prerequisite without permission.**
   per-cart amount still must be created and linked to the intent.
 - The Whop checkout should carry the intent ID and Shopify line snapshot;
   these need to be verified independently on the payment webhook.
-- Shipping/contact data must be securely retained or safely re-fetched for
-  order creation (the current intent deliberately stores no PII).
+- Shipping/contact data is now AES-GCM encrypted in the Shopify shop metafield;
+  future order code must decrypt it only server-side after independently verifying
+  the exact Whop checkout/payment/quote identifiers.
+  Rotating ADMIN_TOKEN before completing or reconciling pending orders makes
+  existing encrypted envelopes unreadable, so rotate only after reconciliation.
 - Before OrderCreate, compare exact customer, item variants/quantities,
   shipping/tax/discount and total to the re-fetched Whop payment.
 - Compare-and-set on the Shopify shop metafield can guard one logical checkout
@@ -46,3 +51,14 @@ Durable Objects or a new database as a prerequisite without permission.**
   from net proceeds after Whop fees.
 
 Production payments and automatic Shopify order synchronization must remain off.
+
+## Current development additions (not yet charging)
+
+- `whop-dynamic-checkout.js` builds a Sandbox inline-plan checkout configuration
+  from trusted Shopify totals and metadata; it validates the response's checkout
+  ID, plan ID, exact price and intent metadata. It is not yet invoked to charge.
+- `POST /admin/dynamic-checkout-preflight` is an authenticated read-only endpoint
+  for a preexisting `ci_...` intent and Shopify store ID; it validates the
+  persisted record and returns a safe Whop request preview without a payment.
+- A successful earlier $1 Sandbox test does not authorize creating a paid
+  Shopify order for a different amount or customer.
