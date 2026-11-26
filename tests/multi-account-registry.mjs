@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
+import {Script} from 'node:vm';
+import {updateCredential} from '../v27-secrets.js';
+import {enhanceAdminHtml} from '../admin-v27.js';
+import worker from '../worker.js';
+globalThis.crypto??=webcrypto;
+const env={
+ ADMIN_TOKEN:'verified-admin-token-1234567890123456789',
+ CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),
+ CLOUDFLARE_MANAGEMENT_TOKEN:'x'.repeat(50),
+ SHOPIFY_STORES:JSON.stringify({store_01:{
+  name:'Existing Store',domain:'existing.myshopify.com',client_id:'oldClient',
+  client_secret:'oldSecret',whop_profile:'whop_01',enabled:true}}),
+ WHOP_ACCOUNTS:JSON.stringify({whop_01:{
+  name:'Existing Whop',account_id:'biz_Existing',product_id:'prod_Existing',
+  api_key:'secretOldKey',webhook_secret:'secretOldWebhook',enabled:true}})
+};
+let saved;
+const mock=async(_url,options)=>{
+ const content=JSON.parse(options.body);
+ saved=JSON.parse(content.text);
+ return Response.json({success:true});
+};
+const add=async(kind,id,patch,create=true)=>updateCredential(env,{
+ kind,id,confirm:id,create,patch
+},mock);
+let r=await add('whop','whop_sandbox_02',{
+ name:'Whop Sandbox',note:'Testing Shopify A',account_id:'biz_New',
+ product_id:'prod_New',api_key:'newSecretKey',webhook_secret:'newSecretHook',
+ sandbox:true,enabled:false
+});
+assert.equal(r.status,200);
+assert.equal(saved.whop_01.api_key,'secretOldKey');
+assert.equal(saved.whop_sandbox_02.note,'Testing Shopify A');
+assert.equal(saved.whop_sandbox_02.sandbox,true);
+assert.equal(saved.whop_sandbox_02.enabled,false);
+r=await add('whop','whop_01',{name:'Would Overwrite',enabled:false,
+ sandbox:true,account_id:'biz_Other',product_id:'prod_Other',
+ api_key:'bad',webhook_secret:'bad'});
+assert.equal(r.status,409);
+r=await add('shopify','store_02',{name:'Store B',note:'Test merchant',enabled:false,
+ domain:'test-two.myshopify.com',client_id:'clientB',client_secret:'secretB',
+ whop_profile:'whop_01'});
+assert.equal(r.status,200);
+assert.equal(saved.store_01.client_secret,'oldSecret');
+assert.equal(saved.store_02.note,'Test merchant');
+r=await add('shopify','store_03',{name:'Broken',enabled:true,
+ domain:'bad.myshopify.com',client_id:'clientB',client_secret:'secretB',
+ whop_profile:'whop_01'});
+assert.equal(r.status,400);
+r=await add('shopify','store_03',{name:'Broken',enabled:false,
+ domain:'bad.myshopify.com',client_id:'clientB',client_secret:'secretB',
+ whop_profile:'missing'});
+assert.equal(r.status,400);
+const config=await worker.fetch(new Request('https://worker.test/admin/config',{
+ headers:{Authorization:'Bearer '+env.ADMIN_TOKEN}}),env);
+assert.equal(config.status,200);
+const d=await config.json();
+assert.equal(d.whops[0].account_id,'biz_Existing');
+assert.equal(d.stores[0].domain,'existing.myshopify.com');
+const inv=await worker.fetch(new Request('https://worker.test/admin/credentials/inventory',{
+ headers:{Authorization:'Bearer '+env.ADMIN_TOKEN}}),env);
+assert.equal(inv.status,200);
+const info=await inv.json();
+assert.equal(info.whops[0].fields.account_id.value,'biz_Existing');
+assert.equal(info.credential_values_exposed,false);
+assert.doesNotMatch(JSON.stringify(info),/secretOldKey|oldSecret/);
+const enhanced=enhanceAdminHtml('<html><head></head><body><main></main></body></html>');
+const js=enhanced.match(/<script id="v27-admin">([\s\S]*?)<\/script>/)?.[1];
+assert.ok(js);
+new Script(js);
+assert.match(js,/v108AccountRegistry/);
+assert.match(js,/create:true,patch/);
+assert.match(js,/修改备注/);
+assert.match(js,/Whop 官方 Account ID/);
+console.log('PASS: multi-account create, notes, binding, secret isolation and admin UI');
