@@ -2,6 +2,7 @@ import {enhanceAdminHtml} from './admin-v27.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v38IssueQuoteProof} from './v38-shopify-quote-proof.js';
+import {v39PaymentAudit} from './v39-payment-audit.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 const VERSION = 'V26.1.0';
 const reply = (data, status = 200) =>
@@ -1902,6 +1903,34 @@ export default {
       );
     }
     // 其他接口仅允许 GET
+    // V39: server-side, ADMIN-ONLY diagnostic. Never creates orders or charges.
+    if (u.pathname === '/admin/reconciliation-preview' && req.method === 'POST') {
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+        return reply({error:'JSON required'},415);
+      let body;
+      try{
+        if(Number(req.headers.get('content-length')||0)>7200)
+          return reply({error:'Body too large'},413);
+        const raw=await req.text();
+        if(raw.length>7200) return reply({error:'Body too large'},413);
+        body=JSON.parse(raw);
+      }catch{return reply({error:'Invalid JSON'},400);}
+      if(typeof body?.payment_id!=='string'||body.payment_id.length>110||
+         typeof body.checkout_reference!=='string'||body.checkout_reference.length>6000)
+        return reply({error:'Valid payment_id and checkout_reference required'},400);
+      if(typeof env.CHECKOUT_CORRELATION_SECRET!=='string'||
+         env.CHECKOUT_CORRELATION_SECRET.length<32)
+        return reply({error:'Checkout correlation signing unavailable'},503);
+      try{
+        const cfg=config(env);
+        return reply(await v39PaymentAudit({
+          secret:env.CHECKOUT_CORRELATION_SECRET,
+          reference:body.checkout_reference,
+          paymentId:body.payment_id,stores:cfg.stores,whops:cfg.whops
+        }));
+      }catch{return reply({error:'Read-only reconciliation unavailable'},503);}
+    }
     if (u.pathname === '/admin/external-import' && req.method === 'POST') {
       if (!await authorized(req,env)) return reply({error:'Unauthorized'},401);
       try { return await v25Import(req,config(env),env); } catch { return reply({error:'Invalid configuration'},400); }
