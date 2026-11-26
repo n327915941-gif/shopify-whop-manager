@@ -1,0 +1,25 @@
+name: V50 Historical Whop Paid Reconciliation
+on:
+  pull_request:
+    paths:
+      - 'worker.js'
+      - 'v38-shopify-quote-proof.js'
+      - 'v39-payment-audit.js'
+      - 'v41-shopify-snapshot.js'
+      - 'v43-payment-snapshot-audit.js'
+      - 'tests/v50-historical-audit.test.js'
+      - '.github/workflows/v50-historical.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.js
+      - run: node --check v38-shopify-quote-proof.js
+      - run: node --test tests/v38-shopify-quote-proof.test.js tests/v39-payment-audit.test.js tests/v41-snapshot.test.js tests/v43-payment-snapshot-audit.test.js tests/v47-reconciliation-state.test.js tests/v48-payment-lock.test.js tests/v49-payment-time-window.test.js tests/v50-historical-audit.test.js
