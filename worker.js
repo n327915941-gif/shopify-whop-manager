@@ -2083,14 +2083,29 @@ export default {
         // the unverified Shopify cart. Never expose production plans here.
         let whopEmbed=null;
         const previewProfile=c.whops[s.whop_profile];
-        if(s.whop_embed_test_enabled===true && previewProfile?.enabled===true &&
-           previewProfile.sandbox===true) {
+        let whopStartStatus='WHOP_SANDBOX_READY';
+        if(s.whop_embed_test_enabled!==true) {
+          whopStartStatus='STORE_EMBED_TEST_DISABLED';
+        } else if(!previewProfile?.enabled) {
+          whopStartStatus='WHOP_ACCOUNT_DISABLED';
+        } else if(previewProfile.sandbox!==true) {
+          whopStartStatus='WHOP_SANDBOX_NOT_CONFIGURED';
+        } else if(!/^plan_[A-Za-z0-9]+$/.test(
+          String(s.whop_embed_test_plan_id||previewProfile.embed_test_plan_id||''))) {
+          whopStartStatus='WHOP_SANDBOX_PLAN_MISSING';
+        } else {
           try {
             whopEmbed=await v26VerifyWhopEmbedPlan(
               previewProfile,null,s.whop_profile,s.whop_embed_test_plan_id);
-          } catch { /* Display safe placeholder; no unverified plan mounted. */ }
+          } catch(error) {
+            const message=String(error?.message||'');
+            whopStartStatus=message==='Whop plan lookup failed'?
+              'WHOP_SANDBOX_PLAN_API_REJECTED':
+              message.includes('ownership, currency, billing or subtotal')?
+              'WHOP_SANDBOX_PLAN_MISMATCH':'WHOP_SANDBOX_PLAN_CHECK_FAILED';
+          }
         }
-        return new Response(v26RenderCartPreview(verified,whopEmbed),{
+        return new Response(v26RenderCartPreview(verified,whopEmbed,whopStartStatus),{
           headers:{
             'Content-Type':'text/html; charset=utf-8',
             'Cache-Control':'no-store',
@@ -2839,7 +2854,7 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
   return {plan,profile:profileId,price:Number(result.initial_price)};
 }
 
-function v26RenderCartPreview(cart, whop = null) {
+function v26RenderCartPreview(cart, whop = null, whopStartStatus = null) {
   const money=c=>'$'+(c/100).toFixed(2);
   const items=cart.items.map(x=>{
     const img=typeof x.image==='string'&&/^https:\/\//.test(x.image)
@@ -2990,6 +3005,28 @@ body{color:var(--checkout-ink)}
         'USD '+Number(whop.price).toFixed(2)+
         '). This is NOT payment for the Shopify cart. Completing a test will NOT create a Shopify order.</p>')
       .replace('</style>', '.v106-sandbox-warning{padding:12px 14px;border-radius:9px;background:#fff6dd;color:#79531a;font-size:12px;line-height:1.6;margin:12px 0}</style>');
+  }
+  // Show a safe startup diagnostic rather than hiding every Whop integration
+  // failure behind a generic placeholder. No credentials or customer data.
+  if(!whop?.plan && whopStartStatus) {
+    const messages={
+      STORE_EMBED_TEST_DISABLED:'Sandbox checkout is disabled for this Shopify store. Enable Whop embed testing in /dashboard.',
+      WHOP_ACCOUNT_DISABLED:'The linked Whop account is disabled. Check /dashboard.',
+      WHOP_SANDBOX_NOT_CONFIGURED:'The linked Whop profile is not a verified Sandbox account. Configure a separate Sandbox Whop account in /dashboard.',
+      WHOP_SANDBOX_PLAN_MISSING:'No valid Sandbox Plan ID (plan_...) is configured for this store.',
+      WHOP_SANDBOX_PLAN_API_REJECTED:'Whop Sandbox rejected the configured Plan lookup. Check the Sandbox API key and Plan ID in /dashboard.',
+      WHOP_SANDBOX_PLAN_MISMATCH:'The Sandbox Plan does not match the linked Whop account, product, currency or one-time billing requirements.',
+      WHOP_SANDBOX_PLAN_CHECK_FAILED:'Whop Sandbox Plan verification failed. Review the profile and retry.'
+    };
+    const label=messages[whopStartStatus]||'Whop checkout startup is unavailable.';
+    rendered=rendered.replace(
+      '<div class="payment-slot">',
+      '<p class="v107-startup-error" role="alert" data-whop-start-status="'+
+      v26Escape(whopStartStatus)+'">'+v26Escape(label)+'</p>'+
+      '<div class="payment-slot">'
+    ).replace('</style>',
+      '.v107-startup-error{background:#fff4e7;border:1px solid #e8c9a3;color:#765022;'+
+      'padding:12px 14px;border-radius:9px;font-size:12px;line-height:1.55;margin:12px 0}</style>');
   }
   rendered=rendered
     .replace('<section class="express">','<section class="express" hidden>')
