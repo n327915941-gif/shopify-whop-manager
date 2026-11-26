@@ -176,10 +176,30 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
     subtotal_cents+shipping_cents+tax_cents+duty_cents-discounts_cents===total_cents;
   const monetaryBreakdownVerified=!estimate && shipping_complete &&
     equationValid && discount.status!=='invalid_or_inapplicable';
+  // Shopify CartCost represents an estimate until Shopify explicitly says otherwise.
+  // Report independent blockers so a merchant can diagnose why an otherwise
+  // plausible total cannot safely be used as the Whop charge amount.
+  const quote_blockers=[];
+  if(!shipping_complete) quote_blockers.push('SHIPPING_SELECTION_UNCONFIRMED');
+  if(estimate) quote_blockers.push('SHOPIFY_TOTAL_ESTIMATED');
+  if(!tax_known) quote_blockers.push('SHOPIFY_TAX_UNVERIFIED');
+  if(!duties_known) quote_blockers.push('SHOPIFY_DUTIES_UNVERIFIED');
+  if(!allAllocationsKnown) quote_blockers.push('SHOPIFY_DISCOUNTS_UNVERIFIED');
+  if(discount.status==='invalid_or_inapplicable') quote_blockers.push('DISCOUNT_NOT_APPLICABLE');
+  if(!equationValid && shipping_complete && tax_known && duties_known && allAllocationsKnown)
+    quote_blockers.push('CART_AMOUNT_EQUATION_MISMATCH');
   return {
     ready:shipping_complete && !estimate && discount.status!=='invalid_or_inapplicable',
     currency:'USD',subtotal_cents,total_cents,shipping_cents,
     total_estimated:estimate,shipping_complete,
+    quote_blockers,quote_diagnostics:{
+      shipping_selected:shipping_complete,
+      shopify_total_estimated:estimate,
+      tax_verified:tax_known,
+      duty_verified:duties_known,
+      discounts_verified:allAllocationsKnown,
+      equation_verified:equationValid
+    },
     discount,shipping_groups,
     tax_cents,discount_cents:discounts_cents,duty_cents,
     tax_amount_verified:tax_known && !estimate,

@@ -8,7 +8,7 @@ const user={email:'user@example.org',firstName:'Example',lastName:'Buyer',
  provinceCode:'CA',zip:'90001',phone:'',discountCode:'SAVE10',
  shippingHandles:['standard']};
 function mockShopify({tax='3.00',duty='0.00',discount='2.00',selected='standard',
- missingAllocations=false,total='16.00'}={}){
+ missingAllocations=false,total='16.00',estimated=false}={}){
  return async(url,req)=>{
   const {query}=JSON.parse(req.body);
   const group={id:'gid://shopify/CartDeliveryGroup/123',
@@ -23,7 +23,7 @@ function mockShopify({tax='3.00',duty='0.00',discount='2.00',selected='standard'
    discountCodes:[{code:'SAVE10',applicable:true}],
    cost:{subtotalAmount:{amount:'10.00',currencyCode:'USD'},
     totalAmount:{amount:total,currencyCode:'USD'},
-    totalAmountEstimated:false,
+    totalAmountEstimated:estimated,
     totalTaxAmount:tax===null?null:{amount:tax,currencyCode:'USD'},
     totalTaxAmountEstimated:tax===null,
     totalDutyAmount:{amount:duty,currencyCode:'USD'},
@@ -42,16 +42,27 @@ assert.equal(verified.discount_cents,200);
 assert.equal(verified.duty_cents,0);
 assert.equal(verified.amount_equation_verified,true);
 assert.equal(verified.payment_reconciliation_ready,true);
+assert.deepEqual(verified.quote_blockers,[]);
+const estimateOnly=await v26ShopifyQuote(store,cart,user,mockShopify({estimated:true}));
+assert.equal(estimateOnly.total_estimated,true);
+assert.equal(estimateOnly.payment_reconciliation_ready,false);
+assert.deepEqual(estimateOnly.quote_blockers,['SHOPIFY_TOTAL_ESTIMATED']);
+assert.equal(estimateOnly.quote_diagnostics.shipping_selected,true);
+assert.equal(estimateOnly.quote_diagnostics.tax_verified,true);
+assert.equal(estimateOnly.quote_diagnostics.equation_verified,true);
 const unknownTax=await v26ShopifyQuote(store,cart,user,mockShopify({tax:null}));
 assert.equal(unknownTax.payment_reconciliation_ready,false);
 assert.equal(unknownTax.tax_amount_verified,false);
+assert.ok(unknownTax.quote_blockers.includes('SHOPIFY_TAX_UNVERIFIED'));
 const missing=await v26ShopifyQuote(store,cart,user,
  mockShopify({missingAllocations:true}));
 assert.equal(missing.payment_reconciliation_ready,false);
 assert.equal(missing.discount_amount_verified,false);
+assert.ok(missing.quote_blockers.includes('SHOPIFY_DISCOUNTS_UNVERIFIED'));
 const mismatch=await v26ShopifyQuote(store,cart,user,mockShopify({total:'19.00'}));
 assert.equal(mismatch.payment_reconciliation_ready,false);
 assert.equal(mismatch.amount_equation_verified,false);
+assert.ok(mismatch.quote_blockers.includes('CART_AMOUNT_EQUATION_MISMATCH'));
 const badCents=await v26ShopifyQuote(store,cart,user,mockShopify({discount:'3.00'}));
 assert.equal(badCents.payment_reconciliation_ready,false);
 const env={CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),

@@ -239,8 +239,19 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       mountWhop(data);
     else {
       clearWhop();
-      if (data.total_estimated)
-        status.textContent='Shopify still reports an estimated total; payment is unavailable until the final amount is confirmed.';
+      if (data.total_estimated) {
+        const reasons=Array.isArray(data.quote_blockers) ? data.quote_blockers : [];
+        const details=[
+          reasons.includes('SHIPPING_SELECTION_UNCONFIRMED') ? 'shipping is not confirmed' : '',
+          reasons.includes('SHOPIFY_TAX_UNVERIFIED') ? 'tax is unverified' : '',
+          reasons.includes('SHOPIFY_DUTIES_UNVERIFIED') ? 'duties are unverified' : '',
+          reasons.includes('SHOPIFY_DISCOUNTS_UNVERIFIED') ? 'discount breakdown is unverified' : '',
+          reasons.includes('CART_AMOUNT_EQUATION_MISMATCH') ? 'amounts do not reconcile' : ''
+        ].filter(Boolean);
+        status.textContent='Shopify still marks the total as estimated' +
+          (details.length ? ' ('+details.join('; ')+')' : '') +
+          '. Whop payment stays disabled until Shopify confirms the final amount.';
+      }
       else if (!data.payment_reconciliation_ready)
         status.textContent='Shopify shipping, tax, duties or discounts have not reconciled; payment remains unavailable.';
       else if(data.whop_test_reason==='TEST_ONLY_REQUIRES_WHOP_SANDBOX_ACCOUNT')
@@ -251,7 +262,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         status.textContent='Whop checkout locked: shipping, tax or discounts do not yet reconcile.';
       else if(data.ready)
         status.textContent='Whop checkout waiting for a matching configured plan.';
-      setPaymentHint(data.total_estimated ? 'Final total pending Shopify verification. Whop will not be loaded for an estimated amount.' :
+      setPaymentHint(data.total_estimated ?
+        'Waiting for a non-estimated Shopify total. Verify shipping, tax and discounts in your Shopify store if this persists.' :
         !data.payment_reconciliation_ready ? 'Shipping, tax, duty and discount totals must reconcile before payment.' :
         data.ready ? 'Whop payment requires a verified Sandbox account and a plan matching the final total.' :
         'Choose a shipping method and calculate a verified final total.');
