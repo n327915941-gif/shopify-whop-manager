@@ -1,0 +1,25 @@
+name: V54 Shopify Metafield Key Length
+on:
+  pull_request:
+    paths:
+      - 'v41-shopify-snapshot.js'
+      - 'v51-payment-reservation.js'
+      - 'v39-payment-audit.js'
+      - 'worker.js'
+      - 'sandbox/shopify-encrypted-snapshot-test-worker.js'
+      - 'tests/v54-key-length.test.js'
+      - '.github/workflows/v54-key-length.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.js
+      - run: node --check sandbox/shopify-encrypted-snapshot-test-worker.js
+      - run: node --test tests/v41-snapshot.test.js tests/v51-payment-reservation.test.js tests/v52-privacy-cleanup.test.js tests/v53-encrypted-snapshot-worker.test.js tests/v54-key-length.test.js

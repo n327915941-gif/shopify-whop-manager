@@ -179,7 +179,7 @@ async function aesKey(secret){
 async function v41SnapshotKey(checkoutId){
   if(!uuid(checkoutId))throw Error('Checkout ID invalid');
   const d=await crypto.subtle.digest('SHA-256',te.encode(checkoutId));
-  return 'c_'+hex(d);
+  return 'c_'+hex(d).slice(0,62);
 }
 function validateSnapshot(s,now) {
   if(!s||!uuid(s.checkout_id)||!storeId(s.store_id)||
@@ -257,7 +257,7 @@ async function v41WriteShopifySnapshot({
  shop,accessToken,shopId,record,requestFetch=fetch
 }){
  if(!shopGid(shopId)||record?.namespace!==NS||
-   record?.type!=='multi_line_text_field'||!/^c_[a-f0-9]{64}$/.test(record.key||'')||
+   record?.type!=='multi_line_text_field'||!/^c_[a-f0-9]{62}$/.test(record.key||'')||
    typeof record.value!=='string'||record.value.length>40000)
    return {written:false,reason:'snapshot_record_invalid'};
  try {
@@ -566,7 +566,7 @@ async function authorized(request,env){
 export async function createStandaloneHandler(request,env,requestFetch=fetch){
  const url=new URL(request.url);
  if(url.pathname==='/health'&&request.method==='GET')
-  return json({mode:'shopify_storage_isolated',build:'v53-synthetic-encrypted-snapshot-test',
+  return json({mode:'shopify_storage_isolated',build:'v54-encrypted-snapshot-key-fix',
    read_only_default:true,no_whop_access:true,automatic_order_sync:false,
    database_required:false,shopify_order_creation:false,
    configured:!!(env.SHOPIFY_TEST_DOMAIN&&env.SHOPIFY_TEST_CLIENT_ID&&
