@@ -1,0 +1,20 @@
+name: V88 Future Production Shopify Shop Guard
+on:
+  pull_request:
+    paths:
+      - 'sandbox/v88-future-production-shop-guard.js'
+      - 'tests/v88-future-production-shop-guard.test.js'
+      - '.github/workflows/v88-shop-guard.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/v88-future-production-shop-guard.js
+      - run: node --test tests/v88-future-production-shop-guard.test.js
