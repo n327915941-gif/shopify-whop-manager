@@ -4,6 +4,7 @@ import {credentialWriteReady,updateCredential,deleteCredentialProfile} from './v
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
+import {prepareSandboxCheckoutIntent} from './checkout-intents.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
 const VERSION = 'V26.1.0';
 const reply = (data, status = 200) =>
@@ -2138,6 +2139,16 @@ export default {
             result.quote_blockers=[...new Set([...(result.quote_blockers||[]),code])];
             result.draft_quote_status=code;
           }
+        }
+        // Explicit prepare action persists an exact Shopify-verified quote.
+        // No Whop payment config is created and no Shopify order is written.
+        // Never trust a browser-provided amount: only the server quote above.
+        if(body?.prepare_intent===true){
+          const p=cfg.whops[store.whop_profile];
+          const outcome=await prepareSandboxCheckoutIntent(env,{
+            storeId:meta.store,store,profile:p,cart,quote:result,form:body
+          });
+          return reply(outcome,outcome.status);
         }
         // Live Whop test is opt-in per bound merchant and only after a non-estimated
         // Shopify quote including selected shipping and an applicable discount.
