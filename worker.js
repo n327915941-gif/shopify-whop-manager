@@ -1,5 +1,5 @@
 import {enhanceAdminHtml} from './admin-v27.js';
-import {processWhopPaymentEvent} from './whop-order-webhook-gate.js';
+import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
@@ -1787,24 +1787,27 @@ async function webhookDiagnostic(req,env,id) {
     console.log('[' + VERSION + '] Webhook verified', {
       profile:id,event:event.type
     });
-    const sync=await processWhopPaymentEvent(event,id,c,env,async payload=>{
-      // Only the shared v25Import Shopify/Whop revalidation and CAS lock code
-      // may write. Never accept order input or totals from the webhook body.
-      const internal=new Request('https://internal.invalid/admin/external-import',{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify(payload)
-      });
-      const response=await v25Import(internal,c,env);
-      return response.json();
-    });
-    return reply({
+    const route=routeWhopPaymentEvent(event,id,c,env);
+    if(!route.eligible)return reply({
       success:true,verified:true,version:VERSION,profile:id,
-      event:event.type,order_sync:sync.reason,
-      order_created:sync.order_created===true,
-      manual_reconciliation_required:sync.manual_reconciliation_required===true,
-      automatic_retry_allowed:false,
-      order_id:sync.order_id||null
+      event:event.type,order_sync:route.reason,order_created:false,
+      automatic_retry_allowed:false
     });
+    // Whop requires webhook ACK in <5 sec. The queue must store the job
+    // durably; do not run Shopify OrderCreate inline in an HTTP request.
+    if(typeof env.WHOP_ORDER_QUEUE?.send!=='function')
+      return reply({error:'order_queue_not_configured',
+        verified:true,order_created:false},503);
+    try{
+      await env.WHOP_ORDER_QUEUE.send({
+        profile:id,payment_id:route.payment,store_id:route.storeId,
+        message_id:wid,kind:'verified_whop_paid_v1'
+      });
+    }catch{return reply({error:'order_queue_unavailable',
+       verified:true,order_created:false},503);}
+    return reply({success:true,verified:true,version:VERSION,
+      profile:id,event:event.type,order_sync:'queued',
+      order_created:false,automatic_retry_allowed:false});
   } catch {
     return reply({
       error: 'Webhook diagnostic failed'
@@ -1899,6 +1902,52 @@ async function v25Import(req,c,env) {
 }
 
 export default {
+  async queue(batch,env) {
+    let cfg;
+    try{cfg=config(env);}catch{
+      for(const message of batch.messages)message.ack();
+      console.error('[Whop sync] configuration unavailable, manual reconciliation needed');
+      return;
+    }
+    for(const message of batch.messages){
+      const payload=message.body;
+      if(payload?.kind!=='verified_whop_paid_v1' ||
+         typeof payload.profile!=='string' ||
+         !/^pay_[A-Za-z0-9]{1,100}$/.test(payload.payment_id||'')){
+        message.ack();continue;
+      }
+      // Revalidate exact account/store association and opt-in at consumption.
+      const event={type:'payment.succeeded',data:{id:payload.payment_id}};
+      const gated=routeWhopPaymentEvent(event,payload.profile,cfg,env);
+      if(!gated.eligible||gated.storeId!==payload.store_id){
+        message.ack();continue;
+      }
+      let result;
+      try{
+        result=await processWhopPaymentEvent(event,payload.profile,cfg,env,
+          async body=>{
+            const req=new Request('https://internal.invalid/admin/external-import',{
+              method:'POST',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify(body)
+            });
+            const resp=await v25Import(req,cfg,env);
+            return resp.json();
+          });
+      }catch{
+        result={reason:'manual_reconciliation_required'};
+      }
+      // Once any write may have happened, queue auto-retry is forbidden.
+      // Every outcome needs independent audit rather than blind re-delivery.
+      message.ack();
+      console.log('[Whop order sync]',{
+        profile:payload.profile,
+        store:payload.store_id,
+        outcome:result.reason||'unknown',
+        created:result.order_created===true,
+        manual_review:result.manual_reconciliation_required===true
+      });
+    }
+  },
   async fetch(req,env) {
     const u = new URL(req.url);
     // Whop Webhook
