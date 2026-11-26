@@ -87,7 +87,7 @@ export async function v39PaymentAudit({
   const token=(await auth.json()).access_token;
   if(typeof token!=='string'||!token)throw Error('shopify_token_invalid');
   const raw=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(paymentId));
-  const key='p_'+hex(raw);
+  const key='p_'+hex(raw).slice(0,62);
   const gql=await requestFetch('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
     method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
