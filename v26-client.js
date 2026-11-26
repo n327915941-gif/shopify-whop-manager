@@ -330,6 +330,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           state.value=data.state;
         zipHint.textContent='ZIP matched: '+data.city+', '+data.state+' (verify street address manually)';
         invalidateQuote();
+        shippingHandles = [];
+        methods.clear();
         quote();
       }
     }catch{zipHint.textContent='ZIP lookup unavailable; enter city/state manually.';}
@@ -356,6 +358,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     if (input.closest('.payment-slot')) continue;
     input.addEventListener('input',() => {
       invalidateQuote();
+      shippingHandles = [];
+      methods.clear();
       if (input !== discountInput && input !== zipInput) scheduleAutoQuote();
     });
   }
