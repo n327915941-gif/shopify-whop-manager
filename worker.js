@@ -2694,7 +2694,7 @@ p{margin:8px 0;line-height:1.5}
 </section>
 <section><h2>Shipping method</h2><div class="ship">Shipping methods are not calculated in this preview.</div></section>
 <section>
-<h2>Payment</h2><p class="desc">All transactions are secure and encrypted.</p>
+<h2>Payment</h2><p class="desc">Secure checkout powered by Whop.</p>
 <div class="payment-slot">
 <div class="payment-choice"><label><input type="radio" checked disabled> Credit card</label><div class="brands">VISA · Mastercard · AMEX</div></div>
 <div class="embed"><div><strong>Whop official payment component</strong><small>Reserved embed region. No card information is collected on this preview.<br>Activation requires a valid Whop plan and verified order total.</small></div></div>
@@ -2841,6 +2841,62 @@ function v26RenderCartPreview(cart, whop = null) {
 .shell .discount input{border-radius:7px}
 .shell #v27-calculate-shipping{width:100%}
 .shell .cartlink{font-weight:600}
+
+/* V102: Checkout visual hierarchy and responsive merchant layout. */
+:root{--checkout-blue:#145e96;--checkout-ink:#1f2937;--checkout-border:#d9e2ea}
+body{color:var(--checkout-ink)}
+.top .brand{font-size:25px;letter-spacing:-.035em}
+.v27-steps{max-width:1040px;margin:auto}
+.live-status{margin:12px auto 0;max-width:990px;box-shadow:0 1px 4px rgba(12,35,60,.04)}
+.shell{grid-template-columns:minmax(0,570px) minmax(0,470px);min-height:calc(100vh - 150px)}
+.shell .left{padding:18px 42px 54px 22px}
+.shell .right{padding:28px 26px 54px 34px;border-color:#e1e7ed;background:#f8fafc}
+.shell h2{font-size:19px;margin:25px 0 13px}
+.shell .field{margin-bottom:13px}
+.shell .field input,.shell .field select{height:49px;border-color:#c5cdd6}
+.shell .field input:focus-visible,.shell .field select:focus-visible{outline:2px solid #206b9b;outline-offset:1px}
+.shell .item{grid-template-columns:66px minmax(0,1fr) auto}
+.shell .itemname{line-height:1.35}
+.shell .price{font-variant-numeric:tabular-nums}
+.shell .discount button{cursor:pointer;background:#f1f5f9;color:#244969}
+.shell .discount button:disabled{cursor:not-allowed;color:#8b99a7}
+.shell .ship{background:#fff;color:#42546a;border-color:var(--checkout-border)}
+.shell .payment-slot{box-shadow:0 1px 4px rgba(15,23,42,.04);border-radius:10px}
+.shell .embed{background:#f8fbff}
+.shell #v27-calculate-shipping{border:0;min-height:48px}
+.shell #v27-calculate-shipping:hover:not(:disabled){background:#0b4978!important}
+.shell #v27-calculate-shipping:focus-visible{outline:3px solid #7fb9e5;outline-offset:2px}
+.shell #v27-calculate-shipping:disabled{opacity:.65;cursor:progress}
+.shell .terms{line-height:1.65;margin-top:15px}
+.shell .footer{border-top:1px solid #e1e7ed;padding-top:18px}
+.shell #v102-checkout-status{padding:10px 12px;border-radius:8px;background:#eff6ff;border:1px solid #d8e9fc;color:#31557c;line-height:1.55}
+.shell #v102-checkout-status[data-state="error"]{background:#fff5f5;border-color:#f5d0d0;color:#9b3232}
+.shell #v102-checkout-status[data-state="verified"]{background:#f0fdf4;border-color:#bbefcf;color:#216844}
+.shell #v102-discount-status{font-size:12px;color:#42546a;min-height:17px}
+.shell #v102-payment-hint{margin:10px 0;border-radius:7px;padding:9px 10px;font-size:12px;background:#eff6ff;color:#36516f}
+.shell #v102-payment-hint[data-state="verified"]{background:#eefbf2;color:#266642}
+@media(max-width:900px){
+ .shell{grid-template-columns:minmax(0,1fr)}
+ .shell .left{padding:20px 22px 44px;max-width:680px}
+ .shell .right{padding:20px 22px 25px}
+ .live-status{margin:10px 18px 0}
+ .top .brand{font-size:23px}
+}
+@media(max-width:520px){
+ .shell .left,.shell .right{padding-left:16px;padding-right:16px}
+ .shell .row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .shell .row-three{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .shell .row-three>.field:first-child{grid-column:1 / -1}
+ .shell .item{grid-template-columns:54px minmax(0,1fr) auto;gap:10px}
+ .shell .thumb{width:54px;height:54px}
+ .shell .itemname,.shell .price{font-size:12px}
+ .shell .grand{font-size:19px}
+ .shell .discount input{width:100%}
+ .top .brand{font-size:21px}
+ .top .brand small{display:block;text-align:center;margin-top:3px}
+ .live-status{padding:12px 14px}
+}
+
 @media(max-width:640px){.v27-steps{gap:12px;font-size:11px;justify-content:space-around}}
 </style>`)
     .replace('<div class="preview">','<div class="v27-steps" aria-label="Checkout steps"><span>1 · Contact</span><span>2 · Delivery</span><span>3 · Payment</span></div><div class="preview">')
