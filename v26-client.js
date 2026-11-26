@@ -16,6 +16,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   calculate.type='button';
   calculate.id='v27-calculate-shipping';
   calculate.textContent='Calculate shipping';
+  calculate.setAttribute('aria-label','Calculate shipping options for the entered address');
   calculate.style.cssText='margin:10px 0;padding:12px 16px;background:#155a91;border-radius:6px;color:white;font-weight:600;cursor:pointer';
   status.before(calculate);
   const zipHint=document.createElement('p');
@@ -190,7 +191,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       const data = await response.json();
       if (requestSequence !== quoteSequence) return; // Avoid outdated payment plans.
       if (!response.ok) {
-        status.textContent = data.error || data.reason || 'Unable to calculate shipping.';
+        status.textContent = data.reason || data.error || 'Unable to calculate shipping.';
         return;
       }
       renderQuote(data);
