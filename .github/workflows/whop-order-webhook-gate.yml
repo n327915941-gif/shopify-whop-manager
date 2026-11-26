@@ -6,6 +6,8 @@ on:
       - 'whop-order-webhook-gate.js'
       - 'tests/whop-order-webhook-gate.mjs'
       - 'tests/whop-queue-ingress.mjs'
+      - 'tests/merchant-payment-status.mjs'
+      - 'admin-v27.js'
       - '.github/workflows/whop-order-webhook-gate.yml'
 permissions:
   contents: read
@@ -22,5 +24,6 @@ jobs:
       - run: node --check whop-order-webhook-gate.js
       - run: node tests/whop-order-webhook-gate.mjs
       - run: node tests/whop-queue-ingress.mjs
+      - run: node tests/merchant-payment-status.mjs
       - run: node tests/v27-smoke.mjs
       - run: node tests/dashboard-binding-flow.mjs
