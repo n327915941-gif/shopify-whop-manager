@@ -1,3 +1,5 @@
+import {v26ShopifyQuote} from './v26-shopify-quote.js';
+import {V26_CLIENT_SCRIPT} from './v26-client.js';
 const VERSION = 'V26.0.0';
 const reply = (data, status = 200) =>
   Response.json(data, {
@@ -1901,6 +1903,49 @@ export default {
       if (!await authorized(req,env)) return reply({error:'Unauthorized'},401);
       try { return await v25Import(req,config(env),env); } catch { return reply({error:'Invalid configuration'},400); }
     }
+    // V26 quote: same signed Shopify App Proxy URL, sensitive address only in POST body.
+    if(u.pathname==='/proxy/checkout' && req.method==='POST') {
+      const proxy=await proxyCheck(u,env);
+      if(!proxy.ok) return proxy;
+      if(Number(req.headers.get('content-length')||0)>8192)
+        return reply({error:'Address request too large'},413);
+      let body;
+      try {
+        const raw=await req.text();
+        if(raw.length>8192) throw Error('Address request too large');
+        body=JSON.parse(raw);
+      } catch {return reply({error:'Invalid quote request'},400);}
+      try {
+        const meta=await proxy.json();
+        const cfg=config(env);
+        const store=cfg.stores[meta.store];
+        if(!store?.enabled) return reply({error:'Shopify store unavailable'},404);
+        const cart=v26ParseCart(u.searchParams.get('data'));
+        const result=await v26ShopifyQuote(store,cart,body);
+        // Live Whop test is opt-in per bound merchant and only after a non-estimated
+        // Shopify quote including selected shipping and an applicable discount.
+        let whop_test=null;
+        let whop_test_reason=null;
+        const profile=cfg.whops[store.whop_profile];
+        if(store.whop_embed_test_enabled===true && profile?.enabled===true && result.ready===true && result.total_estimated===false) {
+          try {
+            whop_test=await v26VerifyWhopEmbedPlan(profile,result.total_cents,store.whop_profile,store.whop_embed_test_plan_id);
+          } catch(err) {
+            whop_test_reason=err.message;
+          }
+        }
+        return reply({
+          version:VERSION,store:meta.store,...result,
+          whop_test_plan_id:whop_test?.plan||null,
+          whop_test_profile:whop_test?.profile||null,
+          whop_test_reason,
+          whop_payment_ready:false,
+          automatic_order_sync:false
+        });
+      } catch(err) {
+        return reply({error:'Shipping/discount quote unavailable',reason:err.message},422);
+      }
+    }
     if (req.method !== 'GET') {
       return reply({
         error: 'Method not allowed'
@@ -1917,13 +1962,16 @@ export default {
         if (!s?.enabled) return reply({error:'Store unavailable'},404);
         const cart = v26ParseCart(u.searchParams.get('data'));
         const verified = await v26CartSnapshot(s,cart);
-        return new Response(v26RenderCartPreview(verified),{
+        // Whop payment is not loaded before a verified shipping+discount quote.
+        // Previously configured test plans remain available in isolated embed tests.
+        const whopEmbed=null;
+        return new Response(v26RenderCartPreview(verified,whopEmbed),{
           headers:{
             'Content-Type':'text/html; charset=utf-8',
             'Cache-Control':'no-store',
             'X-Content-Type-Options':'nosniff',
             'Referrer-Policy':'no-referrer',
-            'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' https://js.whop.com; style-src 'unsafe-inline'; img-src https: data:; frame-src https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
           }
         });
       } catch(e) {
@@ -2312,6 +2360,7 @@ export function checkoutPreviewHtml() {
 body{margin:0;background:#fff}
 .top{height:78px;border-bottom:1px solid #e5e5e5;display:flex;justify-content:center;align-items:center}
 .brand{font-weight:750;letter-spacing:.02em;font-size:30px}
+[hidden]{display:none!important}
 .preview{background:#fff5df;color:#705114;text-align:center;padding:11px 16px;font-size:12px;border-bottom:1px solid #f0dbad}
 .shell{display:grid;grid-template-columns:minmax(0,576px) minmax(0,464px);justify-content:center;min-height:calc(100vh - 118px)}
 .left{padding:28px 48px 46px 18px}
@@ -2374,7 +2423,7 @@ p{margin:8px 0;line-height:1.5}
 </head>
 <body>
 <header class="top"><div class="brand">Your store</div></header>
-<div class="preview"><strong>V26 layout preview only.</strong> Example products and amounts below are not connected to a cart. Payment and order creation are disabled.</div>
+<div class="preview"><strong>V26 layout preview only.</strong> Customer fields can be edited for visual testing; data is not submitted or saved. Payments and orders remain disabled.</div>
 <div class="shell">
 <main class="left">
 <section class="express">
@@ -2384,26 +2433,26 @@ p{margin:8px 0;line-height:1.5}
 </section>
 <section>
 <div class="between"><h2>Contact</h2><a href="#" onclick="return false">Log in</a></div>
-<label class="field"><span>Email</span><input type="email" autocomplete="email" placeholder="Email" disabled></label>
-<label class="check"><input type="checkbox" disabled> Email me with news and offers</label>
+<label class="field"><span>Email</span><input type="email" autocomplete="email" placeholder="Email"></label>
+<label class="check"><input type="checkbox"> Email me with news and offers</label>
 </section>
 <section>
 <h2>Delivery</h2>
-<label class="field"><span>Country/Region</span><select disabled><option>United States</option></select></label>
+<label class="field"><span>Country/Region</span><select><option>United States</option></select></label>
 <div class="row">
-<label class="field"><span>First name (optional)</span><input placeholder="First name" disabled></label>
-<label class="field"><span>Last name</span><input placeholder="Last name" disabled></label>
+<label class="field"><span>First name (optional)</span><input placeholder="First name"></label>
+<label class="field"><span>Last name</span><input placeholder="Last name"></label>
 </div>
-<label class="field"><span>Address</span><input placeholder="Address" disabled></label>
-<label class="field"><span>Apartment, suite, etc. (optional)</span><input placeholder="Apartment, suite, etc." disabled></label>
+<label class="field"><span>Address</span><input placeholder="Address"></label>
+<label class="field"><span>Apartment, suite, etc. (optional)</span><input placeholder="Apartment, suite, etc."></label>
 <div class="row-three">
-<label class="field"><span>City</span><input placeholder="City" disabled></label>
-<label class="field"><span>State</span><select disabled><option>Select</option></select></label>
-<label class="field"><span>ZIP code</span><input placeholder="ZIP code" disabled></label>
+<label class="field"><span>City</span><input placeholder="City"></label>
+<label class="field"><span>State</span><select aria-label="State"><option value="">Select</option><option value="AL">AL</option><option value="AK">AK</option><option value="AZ">AZ</option><option value="AR">AR</option><option value="CA">CA</option><option value="CO">CO</option><option value="CT">CT</option><option value="DE">DE</option><option value="FL">FL</option><option value="GA">GA</option><option value="HI">HI</option><option value="IA">IA</option><option value="ID">ID</option><option value="IL">IL</option><option value="IN">IN</option><option value="KS">KS</option><option value="KY">KY</option><option value="LA">LA</option><option value="MA">MA</option><option value="MD">MD</option><option value="ME">ME</option><option value="MI">MI</option><option value="MN">MN</option><option value="MO">MO</option><option value="MS">MS</option><option value="MT">MT</option><option value="NC">NC</option><option value="ND">ND</option><option value="NE">NE</option><option value="NH">NH</option><option value="NJ">NJ</option><option value="NM">NM</option><option value="NV">NV</option><option value="NY">NY</option><option value="OH">OH</option><option value="OK">OK</option><option value="OR">OR</option><option value="PA">PA</option><option value="RI">RI</option><option value="SC">SC</option><option value="SD">SD</option><option value="TN">TN</option><option value="TX">TX</option><option value="UT">UT</option><option value="VA">VA</option><option value="VT">VT</option><option value="WA">WA</option><option value="WI">WI</option><option value="WV">WV</option><option value="WY">WY</option></select></label>
+<label class="field"><span>ZIP code</span><input placeholder="ZIP code"></label>
 </div>
-<label class="field"><span>Phone</span><input placeholder="+1" disabled></label>
+<label class="field"><span>Phone</span><input placeholder="+1"></label>
 </section>
-<section><h2>Shipping method</h2><div class="ship">Enter a shipping address to view available shipping methods.</div></section>
+<section><h2>Shipping method</h2><div class="ship">Shipping methods are not calculated in this preview.</div></section>
 <section>
 <h2>Payment</h2><p class="desc">All transactions are secure and encrypted.</p>
 <div class="payment-slot">
@@ -2414,15 +2463,15 @@ p{margin:8px 0;line-height:1.5}
 <button type="button" class="pay" disabled>Pay now</button>
 <p class="terms">Payment powered by Whop (integration pending verification)</p>
 </section>
-<div class="footer"><a href="#" onclick="return false">Refund policy</a><a href="#" onclick="return false">Privacy policy</a><a href="#" onclick="return false">Terms of service</a></div>
-<a class="cartlink" href="#" onclick="return false">← Return to cart</a>
+<div class="footer"><a href="/policies/refund-policy">Refund policy</a><a href="/policies/privacy-policy">Privacy policy</a><a href="/policies/terms-of-service">Terms of service</a></div>
+<a class="cartlink" href="/cart">← Return to cart</a>
 </main>
 <aside class="right">
 <div class="items">
 <div class="item"><div class="thumb">▣<span class="qty">1</span></div><div><div class="itemname">Odorless Garlic Extract Capsules</div><div class="variant">Example item</div></div><div class="price">$29.99</div></div>
 <div class="item"><div class="thumb">▣<span class="qty">1</span></div><div><div class="itemname">Amla Superfruit Capsules</div><div class="variant">Example item</div></div><div class="price">$29.99</div></div>
 </div>
-<div class="discount"><input aria-label="Discount code" placeholder="Discount code" disabled><button disabled>Apply</button></div>
+<div class="discount"><input aria-label="Discount code" placeholder="Discount code"><button disabled>Apply</button></div>
 <div class="totals">
 <div class="totalrow"><span>Subtotal · 2 items</span><span>$59.98</span></div>
 <div class="totalrow"><span>Shipping</span><span class="muted">Enter shipping address</span></div>
@@ -2452,7 +2501,8 @@ function v26ParseCart(raw) {
       throw Error('Invalid cart variant/quantity');
     return {variantId,quantity:qty};
   });
-  return {items};
+  const claimedSubtotal=Number(cart.totalCents);
+  return {items,claimedSubtotal:Number.isSafeInteger(claimedSubtotal)&&claimedSubtotal>0?claimedSubtotal:null};
 }
 async function v26CartSnapshot(store,cart) {
   const auth=await fetch('https://'+store.domain+'/admin/oauth/access_token',{
@@ -2485,12 +2535,40 @@ async function v26CartSnapshot(store,cart) {
   });
   const total=rows.reduce((sum,x)=>sum+x.cents*x.quantity,0);
   if(!Number.isSafeInteger(total)||total<=0)throw Error('Invalid subtotal');
-  return {items:rows,total,store:store.domain};
+  return {items:rows,total,store:store.domain,claimedSubtotal:cart.claimedSubtotal};
 }
 function v26Escape(v) {
   return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function v26RenderCartPreview(cart) {
+
+async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
+  const plan=String(storePlan||profile.embed_test_plan_id||'');
+  if(!/^plan_[A-Za-z0-9]+$/.test(plan)) throw Error('Bound Whop embed test plan missing');
+  const response=await fetch('https://api.whop.com/api/v1/plans/'+encodeURIComponent(plan),{
+    method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
+    headers:{
+      'Authorization':'Bearer '+profile.api_key,
+      'Api-Version-Date':'2026-11-23-3',
+      'Accept':'application/json'
+    }
+  });
+  if(!response.ok) throw Error('Whop plan lookup failed');
+  const result=await response.json();
+  const expectedPrice=totalCents/100;
+  if(result.id!==plan ||
+     result.company?.id!==profile.account_id ||
+     result.product?.id!==profile.product_id ||
+     result.currency?.toLowerCase()!=='usd' ||
+     result.plan_type!=='one_time' ||
+     result.billing_period!=null ||
+     Number(result.initial_price)!==expectedPrice ||
+     Number(result.renewal_price||0)!==0) {
+    throw Error('Whop plan ownership, currency, billing or subtotal mismatch');
+  }
+  return {plan,profile:profileId};
+}
+
+function v26RenderCartPreview(cart, whop = null) {
   const money=c=>'$'+(c/100).toFixed(2);
   const items=cart.items.map(x=>{
     const img=typeof x.image==='string'&&/^https:\/\//.test(x.image)
@@ -2504,10 +2582,28 @@ function v26RenderCartPreview(cart) {
   const start=base.indexOf('<div class="items">'),end=base.indexOf('<div class="discount">',start);
   if(start<0||end<0)throw Error('Preview layout unavailable');
   const html=base.slice(0,start)+'<div class="items">'+items+'</div>\n'+base.slice(end);
-  return html
+  let rendered=html
     .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
     .replaceAll('$59.98',money(cart.total))
     .replace('V26 layout preview only.','V26 verified Shopify cart preview — '+v26Escape(cart.store)+'.')
-    .replace('Example products and amounts below are not connected to a cart. Payment and order creation are disabled.','Prices are Shopify Admin base prices only; discounts, taxes, and shipping are not verified. Payment and order creation remain disabled.')
+    .replace('Customer fields can be edited for visual testing; data is not submitted or saved. Payments and orders remain disabled.','Base product prices are from Shopify. Contact and address data will be sent to Shopify when calculating shipping. Whop payment and order creation remain disabled.')
     .replace('Estimated taxes</span><span>$0.00','Estimated taxes</span><span>Not calculated');
+  // Whop's official component is used as-is. No custom card collection.
+  if(whop?.plan) {
+    const mount='<div class="whop-checkout-embed" data-whop-checkout-plan-id="'+v26Escape(whop.plan)+'" data-whop-color-scheme="light" style="min-height:410px;width:100%"></div>';
+    rendered=rendered
+      .replace('</head>','<script async defer src="https://js.whop.com/static/checkout/loader.js"></script></head>')
+      .replace('<section class="express">','<section class="express" hidden>')
+      .replace('<div class="payment-choice"><label><input type="radio" checked disabled> Credit card</label><div class="brands">VISA · Mastercard · AMEX</div></div>','')
+      .replace(/<div class="embed"><div><strong>Whop official payment component<\/strong>[\s\S]*?<\/small><\/div><\/div>/,mount)
+      .replace('<div class="secondary-choice"><label><input type="radio" disabled> Google Pay</label></div>','')
+      .replace('<button type="button" class="pay" disabled>Pay now</button>','')
+      .replace('<p class="terms">Payment powered by Whop (integration pending verification)</p>','<p class="terms">Whop official payment UI. Whop calculates its own taxes and final amount; Shopify order creation is not connected in this test.</p>')
+      .replace('Payment and order creation remain disabled.','Whop LIVE TEST available for '+v26Escape(whop.profile)+'. Payments can charge real money; no Shopify order is created.');
+  }
+  rendered=rendered
+    .replace('placeholder="Discount code" disabled','placeholder="Discount code"')
+    .replace('<button disabled>Apply</button>','<button type="button" id="v26-apply">Apply</button>')
+    .replace('<div class="ship">Shipping methods are not calculated in this preview.</div>', '<div class="ship" id="v26-shipping">Enter your shipping address to calculate delivery options.</div>');
+  return rendered.replace('</body>', () => V26_CLIENT_SCRIPT+'</body>');
 }

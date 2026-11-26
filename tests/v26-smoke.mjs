@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import {Script} from 'node:vm';
+import {V26_CLIENT_SCRIPT} from '../v26-client.js';
 import {webcrypto} from 'node:crypto';
+new Script(V26_CLIENT_SCRIPT.replace(/^<script>/,'').replace(/<\/script>$/,''),{filename:'v26-client-inline.js'});
 import worker from '../worker.js';
 import previewWorker from '../preview-worker.js';
 globalThis.crypto ??= webcrypto;
@@ -8,9 +11,18 @@ const store={domain:'test-store.myshopify.com',client_id:'testClient',client_sec
 const whop={account_id:'biz_Test123',product_id:'prod_Test123',api_key:'testKey',webhook_secret:'testHook',enabled:true};
 const env={SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:whop}),ADMIN_TOKEN:'testSecretLongEnoughToBeAtLeast32Chars'};
 let upstreamCalls=0;
+let planAccount='biz_Test123';
 globalThis.fetch=async(input,opts={})=>{
   upstreamCalls++;
   const u=String(input);
+  if(u.includes('/api/v1/variants/plan_Test123')) {
+    assert.equal(opts.headers.Authorization,'Bearer testKey');
+    return Response.json({
+      id:'plan_Test123',account:{id:planAccount},product:{id:'prod_Test123'},
+      currency:'usd',billing_type:'one_time',billing_period:null,
+      initial_price:59.98,renewal_price:0,collect_tax:true
+    });
+  }
   if(u.includes('/admin/oauth/access_token')) return Response.json({access_token:'test-token'});
   if(u.includes('/graphql.json')){
     const req=JSON.parse(opts.body);
@@ -27,8 +39,9 @@ const cart={currency:'USD',totalCents:1,items:[
   {variant_id:'987654321',quantity:1,price:'0.00',title:'Forged title'}
 ]};
 const data=Buffer.from(JSON.stringify(cart),'utf8').toString('base64');
-async function proxyUrl(overrideSig=''){
-  const params=new URLSearchParams({shop:store.domain,timestamp:String(Math.floor(Date.now()/1000)),path_prefix:'/a/checkouts',data});
+async function proxyUrl(overrideSig='',claimed=1){
+  const encoded=Buffer.from(JSON.stringify({...cart,totalCents:claimed}),'utf8').toString('base64');
+  const params=new URLSearchParams({shop:store.domain,timestamp:String(Math.floor(Date.now()/1000)),path_prefix:'/a/checkouts',data:encoded});
   const grouped=[...params].map(([k,v])=>k+'='+v).sort().join('');
   const key=await crypto.subtle.importKey('raw',enc.encode(store.client_secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   const signature=Buffer.from(await crypto.subtle.sign('HMAC',key,enc.encode(grouped))).toString('hex');
@@ -66,6 +79,10 @@ const previewHtml=await preview.text();
 assert.match(previewHtml,/Delivery/);
 assert.match(previewHtml,/Whop official payment component/);
 assert.match(previewHtml,/disabled>Pay now/);
+assert.match(previewHtml,/type="email" autocomplete="email" placeholder="Email">/);
+assert.match(previewHtml,/<select aria-label="State">/);
+assert.match(previewHtml,/href="\/cart">← Return to cart/);
+assert.doesNotMatch(previewHtml,/type="email"[^>]*disabled/);
 const forbidden=await worker.fetch(new Request(await proxyUrl('a'.repeat(64))),env);
 assert.equal(forbidden.status,401);
 assert.equal(upstreamCalls,0);
@@ -76,7 +93,68 @@ assert.match(html,/Garlic Capsules/);
 assert.match(html,/Amla Capsules/);
 assert.doesNotMatch(html,/Forged title/);
 assert.match(html,/\$59\.98/);
-assert.match(html,/Payment and order creation remain disabled/);
+assert.match(html,/Whop payment and order creation remain disabled/);
 assert.match(html,/disabled>Pay now/);
 assert.equal(upstreamCalls,2);
+const enabledEnv={...env,WHOP_ACCOUNTS:JSON.stringify({whop_01:{...whop,embed_test_enabled:true,embed_test_plan_id:'plan_Test123'}})};
+const whopCart=await worker.fetch(new Request(await proxyUrl('',5998)),enabledEnv);
+assert.equal(whopCart.status,200);
+const whopPage=await whopCart.text();
+assert.doesNotMatch(whopPage,/data-whop-checkout-plan-id="plan_Test123"/);
+assert.match(whopPage,/Contact and address data will be sent to Shopify/);
+assert.match(whopPage,/id="v26-apply"/);
+assert.match(whopPage,/id="v26-shipping"/);
+assert.match(whopPage,/disabled>Pay now/);
+assert.match(whopPage,/Garlic Capsules/);
+const wrongClaim=await worker.fetch(new Request(await proxyUrl('',1)),enabledEnv);
+assert.equal(wrongClaim.status,200);
+assert.doesNotMatch(await wrongClaim.text(),/data-whop-checkout-plan-id=/);
+// Payment remains locked until address, discount, shipping and tax match Whop.
+assert.equal(planAccount,'biz_Test123');
+// Quote calculation is server-side; the browser cannot set shipping prices.
+const {v26ShopifyQuote}=await import('../v26-shopify-quote.js');
+const quoteCart={items:[{variantId:'123456789',quantity:1},{variantId:'987654321',quantity:1}]};
+const user={email:'buyer@example.org',lastName:'Tester',firstName:'A',address1:'123 Main St',address2:'',
+  city:'Chicago',provinceCode:'IL',zip:'60601',phone:'',discountCode:'SAVE10'};
+let quoteCalls=0;
+const shopifyQuoteMock=async(url,req)=>{
+  assert.match(url,/test-store\.myshopify\.com\/api\/2026-10\/graphql\.json/);
+  if(req.headers['X-Shopify-Storefront-Access-Token'])
+    assert.equal(req.headers['X-Shopify-Storefront-Access-Token'],'storefrontTest123456');
+  quoteCalls++;
+  const {query,variables}=JSON.parse(req.body);
+  const id1='gid://shopify/ProductVariant/123456789',id2='gid://shopify/ProductVariant/987654321';
+  const node={id:'gid://shopify/Cart/1',totalQuantity:2,discountCodes:[{code:'SAVE10',applicable:true}],
+    cost:{subtotalAmount:{amount:'59.98',currencyCode:'USD'},
+      totalAmount:{amount:query.includes('V26SelectShipping')?'58.98':'53.98',currencyCode:'USD'},
+      totalAmountEstimated:false},
+    lines:{edges:[{node:{quantity:1,merchandise:{id:id1}}},{node:{quantity:1,merchandise:{id:id2}}}]},
+    deliveryGroups:{edges:[{node:{id:'gid://shopify/CartDeliveryGroup/1',
+      deliveryOptions:[{handle:'standard',title:'Standard',deliveryMethodType:'SHIPPING',estimatedCost:{amount:'5.00',currencyCode:'USD'}},
+        {handle:'express',title:'Express',deliveryMethodType:'SHIPPING',estimatedCost:{amount:'10.00',currencyCode:'USD'}}],
+      selectedDeliveryOption:query.includes('V26SelectShipping')?{handle:'standard'}:null}}]}};
+  if(query.includes('V26SelectShipping')) {
+    assert.equal(variables.selectedDeliveryOptions[0].deliveryOptionHandle,'standard');
+  } else {
+    assert.equal(variables.input.lines.length,2);
+    assert.equal(variables.input.discountCodes[0],'SAVE10');
+    assert.equal(variables.input.delivery.addresses[0].address.deliveryAddress.provinceCode,'IL');
+  }
+  return Response.json({data:query.includes('V26SelectShipping')?
+    {cartSelectedDeliveryOptionsUpdate:{cart:node,userErrors:[]}}:{cartCreate:{cart:node,userErrors:[]}}});
+};
+const options=await v26ShopifyQuote({...store,storefront_access_token:'storefrontTest123456'},quoteCart,user,shopifyQuoteMock);
+assert.equal(options.ready,false);
+assert.equal(options.discount.status,'applied');
+assert.equal(options.shipping_groups[0].options.length,2);
+const selected=await v26ShopifyQuote({...store,storefront_access_token:'storefrontTest123456'},quoteCart,
+  {...user,shippingHandles:['standard']},shopifyQuoteMock);
+assert.equal(selected.shipping_complete,true);
+assert.equal(selected.shipping_cents,500);
+assert.equal(selected.total_cents,5898);
+assert.equal(selected.payment_enabled,false);
+const tokenless=await v26ShopifyQuote(store,quoteCart,user,shopifyQuoteMock);
+assert.equal(tokenless.discount.status,'applied');
+assert.equal(tokenless.shipping_groups[0].options.length,2);
+
 console.log('PASS: /health, /checkout-preview, rejected invalid proxy signature, signed Shopify cart, authoritative variant prices, disabled payments');

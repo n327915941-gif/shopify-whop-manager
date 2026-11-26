@@ -1,0 +1,205 @@
+// Runs only on verified Shopify App Proxy checkout pages. No card data collection.
+export const V26_CLIENT_SCRIPT = String.raw`<script>
+(() => {
+  'use strict';
+  const q = s => document.querySelector(s);
+  const val = s => (q(s)?.value || '').trim();
+  const payment = q('.payment-slot');
+  const shipping = q('#v26-shipping');
+  const discountInput = q('input[placeholder="Discount code"]');
+  const apply = q('#v26-apply');
+  if (!shipping || !discountInput || !apply) return;
+  const status = document.createElement('p');
+  status.style.cssText = 'font-size:12px;color:#666;margin:8px 0';
+  shipping.after(status);
+  const discountStatus=document.createElement('p');
+  discountStatus.style.cssText='font-size:12px;color:#666;margin:8px 0';
+  q('.discount')?.after(discountStatus);
+  const methods = new Map();
+  let shippingHandles = [];
+  let busy = false;
+  let pendingQuote = false;
+  let lastQuote = null;
+  let quoteSequence = 0;
+  let whopNode = null;
+  let whopLoader = null;
+  const originalEmbed = q('.embed')?.innerHTML || '';
+  const money = cents => '$' + (cents / 100).toFixed(2);
+  const fieldData = () => ({
+    email:val('input[placeholder="Email"]'),
+    firstName:val('input[placeholder="First name"]'),
+    lastName:val('input[placeholder="Last name"]'),
+    address1:val('input[placeholder="Address"]'),
+    address2:val('input[placeholder="Apartment, suite, etc."]'),
+    city:val('input[placeholder="City"]'),
+    provinceCode:val('select[aria-label="State"]'),
+    zip:val('input[placeholder="ZIP code"]'),
+    phone:val('input[placeholder="+1"]')
+  });
+  function complete(f) {
+    return f.email.includes('@') && f.lastName && f.address1 && f.city && f.provinceCode && f.zip.length >= 3;
+  }
+  function showShipping(groups) {
+    shipping.replaceChildren();
+    if (!groups.length) {
+      shipping.textContent = 'No delivery methods returned for this address.';
+      return;
+    }
+    for (const group of groups) {
+      const wrapper = document.createElement('div');
+      wrapper.style.marginBottom = '8px';
+      const h = document.createElement('div');
+      h.textContent = groups.length > 1 ? 'Shipment ' + (group.group_index + 1) : 'Select shipping method';
+      h.style.cssText = 'font-weight:600;margin-bottom:9px';
+      wrapper.append(h);
+      for (const option of group.options) {
+        const label = document.createElement('label');
+        label.style.cssText = 'display:flex;gap:10px;align-items:center;padding:10px 0;cursor:pointer';
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'v26-shipping-' + group.group_index;
+        radio.value = option.handle;
+        radio.checked = group.selected_handle === option.handle;
+        radio.addEventListener('change', () => {
+          invalidateQuote();
+          methods.set(group.group_index, option.handle);
+          const ordered = groups.map(g => methods.get(g.group_index) || '');
+          if (ordered.every(Boolean)) {
+            shippingHandles = ordered;
+            quote();
+          }
+        });
+        const name = document.createElement('span');
+        name.textContent = option.title;
+        name.style.flex = '1';
+        const price = document.createElement('span');
+        price.textContent = money(option.price_cents);
+        label.append(radio,name,price);
+        wrapper.append(label);
+      }
+      shipping.append(wrapper);
+    }
+  }
+  function clearWhop() {
+    if (!whopNode) return;
+    whopNode.remove();
+    whopNode = null;
+    if (whopLoader) {whopLoader.remove();whopLoader = null;}
+    const target = q('.embed');
+    if (target) {target.innerHTML = originalEmbed;target.style.height = '';}
+    if (payment) for (const selector of ['.payment-choice','.secondary-choice']) {
+      const el = payment.querySelector(selector);
+      if (el) el.hidden = false;
+    }
+    const express=q('.express');
+    if (express) express.hidden = false;
+    const pay=q('.pay');
+    if (pay) pay.hidden = false; // Remains disabled (not a real payment button).
+  }
+  function mountWhop(data) {
+    const plan=String(data.whop_test_plan_id||'');
+    if (!data.ready || data.total_estimated || !/^plan_[A-Za-z0-9]+$/.test(plan)) return;
+    clearWhop();
+    const target=q('.embed');
+    if (!target) return;
+    const node=document.createElement('div');
+    node.className='whop-checkout-embed';
+    node.setAttribute('data-whop-checkout-plan-id',plan);
+    node.setAttribute('data-whop-checkout-theme','light');
+    node.setAttribute('data-whop-checkout-prefill-email',fieldData().email);
+    node.setAttribute('data-whop-checkout-prefill-name',
+      [fieldData().firstName,fieldData().lastName].filter(Boolean).join(' '));
+    node.style.cssText='width:100%;min-height:410px';
+    target.replaceChildren(node);
+    target.style.height='auto';
+    whopNode=node;
+    if (payment) for (const selector of ['.payment-choice','.secondary-choice']) {
+      const el=payment.querySelector(selector);
+      if (el) el.hidden=true;
+    }
+    const express=q('.express');
+    if (express) express.hidden=true;
+    const pay=q('.pay');
+    if (pay) pay.hidden=true;
+    status.textContent='WHOP LIVE TEST: payment may charge real money. No Shopify order is created by this test.';
+    const script=document.createElement('script');
+    script.src='https://js.whop.com/static/checkout/loader.js';
+    script.async=true;
+    script.defer=true;
+    document.head.append(script);
+    whopLoader=script;
+  }
+  function invalidateQuote() {
+    quoteSequence++;
+    clearWhop();
+    if (payment) payment.setAttribute('data-quote-verified','false');
+    status.textContent='Details changed. Recalculate shipping and discount before payment.';
+  }
+  function renderQuote(data) {
+    lastQuote = data;
+    if (!data.shipping_groups) return;
+    for (const group of data.shipping_groups) {
+      if (group.selected_handle) methods.set(group.group_index, group.selected_handle);
+    }
+    showShipping(data.shipping_groups);
+    const rows = [...document.querySelectorAll('.totalrow')];
+    const shipRow = rows.find(r => r.textContent.trim().startsWith('Shipping'));
+    const taxRow = rows.find(r => r.textContent.trim().startsWith('Estimated taxes'));
+    if (shipRow) shipRow.lastElementChild.textContent =
+      data.shipping_cents === null ? 'Select a method' : money(data.shipping_cents);
+    if (taxRow) taxRow.lastElementChild.textContent = 'Calculated by Shopify';
+    const total = q('.grand span:last-child');
+    if (total && Number.isSafeInteger(data.total_cents)) total.textContent = 'USD ' + money(data.total_cents) + (data.total_estimated ? ' (estimated)' : '');
+    if (data.discount?.status === 'applied') discountStatus.textContent = 'Discount code ' + data.discount.code + ' applied by Shopify.';
+    else if (data.discount?.status === 'invalid_or_inapplicable') discountStatus.textContent = 'Discount code not valid for this cart.';
+    else discountStatus.textContent = '';
+    status.textContent = data.total_estimated ? 'Shopify total is estimated. Payment unavailable.' : 'Shipping quote from Shopify. Payment remains disabled.';
+    if (payment) payment.setAttribute('data-quote-verified',data.ready ? 'true' : 'false');
+    if (data.whop_test_plan_id) mountWhop(data);
+    else if (data.whop_test_reason) status.textContent = 'Whop test payment unavailable: ' + data.whop_test_reason;
+
+  }
+  async function quote() {
+    if (busy) {pendingQuote=true;return;}
+    const f = fieldData();
+    if (!complete(f)) {
+      status.textContent = 'Enter email, shipping address, city, state and ZIP to calculate shipping.';
+      return;
+    }
+    busy = true;
+    const requestSequence=++quoteSequence;
+    status.textContent = 'Checking shipping and discount with Shopify...';
+    apply.disabled = true;
+    try {
+      const body = {...f,shippingHandles,discountCode:discountInput.value.trim()};
+      const response = await fetch(window.location.pathname + window.location.search,{
+        method:'POST',credentials:'same-origin',cache:'no-store',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(body)
+      });
+      const data = await response.json();
+      if (requestSequence !== quoteSequence) return; // Avoid outdated payment plans.
+      if (!response.ok) {
+        status.textContent = data.error || data.reason || 'Unable to calculate shipping.';
+        return;
+      }
+      renderQuote(data);
+    } catch {
+      status.textContent = 'Unable to reach the Shopify delivery quote service.';
+    } finally {
+      busy = false;
+      apply.disabled = false;
+      if(pendingQuote){pendingQuote=false;quote();}
+    }
+  }
+  apply.addEventListener('click', () => {invalidateQuote();shippingHandles=[];methods.clear();quote();});
+  for (const selector of ['input[placeholder="ZIP code"]','select[aria-label="State"]']) {
+    q(selector)?.addEventListener('change',() => {invalidateQuote();shippingHandles=[];methods.clear();quote();});
+  }
+  for (const input of document.querySelectorAll('.left input, .left select')) {
+    if (input.closest('.payment-slot')) continue;
+    input.addEventListener('input',invalidateQuote);
+  }
+  if (complete(fieldData())) quote();
+})();
+</script>`;
