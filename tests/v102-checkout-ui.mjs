@@ -26,6 +26,12 @@ assert.match(script,/phone-composite/);
 assert.match(script,/phone-prefix/);
 assert.match(script,/Phone number \(United States \+1\)/);
 assert.match(script,/data-provider-mounted/);
+assert.match(script,/whopMountKey===mountKey/);
+assert.match(script,/script\.onload=/);
+assert.match(script,/script\.onerror=/);
+assert.match(script,/Whop payment SDK could not load/);
+assert.match(script,/sequence!==whopLoadSequence/);
+assert.match(script,/WHOP_EMBED_TEST_DISABLED/);
 assert.doesNotMatch(script,/input\[placeholder="\+1"\].*\.value/);
 
 const env={ADMIN_TOKEN:'long-admin-token-for-test-123456789123456789',
