@@ -1,0 +1,22 @@
+name: V43 Encrypted Checkout Payment Recovery
+on:
+  pull_request:
+    paths:
+      - 'worker.js'
+      - 'v43-payment-snapshot-audit.js'
+      - 'tests/v43-payment-snapshot-audit.test.js'
+      - '.github/workflows/v43-snapshot-audit.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.js
+      - run: node --check v43-payment-snapshot-audit.js
+      - run: node --test tests/v37-order-preflight.test.js tests/v38-shopify-quote-proof.test.js tests/v39-payment-audit.test.js tests/v40-whop-elements.test.js tests/v41-snapshot.test.js tests/v42-persist-checkout.test.js tests/v43-payment-snapshot-audit.test.js
