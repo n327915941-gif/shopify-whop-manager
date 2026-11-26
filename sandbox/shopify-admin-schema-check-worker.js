@@ -637,6 +637,61 @@ async function v74ShopifyAdminSchemaAudit({env,requestFetch}){
    schema,scopes,order_creation_allowed:false,automatic_order_sync:false};
  }catch{return fail('shopify_admin_schema_or_scopes_query_unavailable');}
 }
+// V89: introspect readback fields only; no Shopify order contents or mutations.
+async function v89ReadbackSchemaAudit({env,requestFetch}){
+ const flags={version:'v89-order-readback-schema',read_only:true,
+  order_creation_allowed:false,automatic_order_sync:false,
+  shopify_order_created:false,whop_payment_attempted:false};
+ const fail=reason=>({...flags,ok:false,reason,
+  all_readback_fields_verified:false,manual_review_required:true});
+ const domain=env.SHOPIFY_TEST_DOMAIN;
+ if(!/^[a-z0-9-]+\.myshopify\.com$/.test(domain||''))
+  return fail('shopify_domain_invalid');
+ let token;
+ try{
+  const response=await requestFetch('https://'+domain+'/admin/oauth/access_token',{
+   method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({grant_type:'client_credentials',
+    client_id:env.SHOPIFY_TEST_CLIENT_ID,
+    client_secret:env.SHOPIFY_TEST_CLIENT_SECRET})
+  });
+  if(!response.ok)throw Error('oauth');
+  token=(await response.json()).access_token;
+  if(typeof token!=='string'||!token)throw Error('oauth');
+ }catch{return fail('shopify_oauth_unavailable');}
+ const required={
+  Order:['id','displayFinancialStatus','currencyCode','currentTotalPriceSet','test','transactions'],
+  OrderTransaction:['id','gateway','kind','status','test','amountSet']
+ };
+ try{
+  const query='query($order:String!,$transaction:String!){order:__type(name:$order){fields{name}} transaction:__type(name:$transaction){fields{name}} currentAppInstallation{accessScopes{handle}}}';
+  const response=await requestFetch('https://'+domain+'/admin/api/2026-10/graphql.json',{
+   method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+   headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+   body:JSON.stringify({query,variables:{order:'Order',transaction:'OrderTransaction'}})
+  });
+  if(!response.ok)throw Error('transport');
+  const parsed=await response.json();
+  if(parsed.errors?.length||!parsed.data)throw Error('graphql');
+  const schema={};
+  for(const [name,key] of [['Order','order'],['OrderTransaction','transaction']]){
+   const fields=parsed.data[key]?.fields;
+   const names=Array.isArray(fields)?new Set(fields.map(x=>x.name)):null;
+   const missing=names?required[name].filter(x=>!names.has(x)):[...required[name]];
+   schema[name]={available:names!==null,fields_verified:missing.length===0,
+    missing_fields:missing};
+  }
+  const scopes=new Set((parsed.data.currentAppInstallation?.accessScopes||[])
+   .map(x=>x.handle));
+  const allVerified=Object.values(schema).every(x=>x.fields_verified);
+  return {...flags,ok:true,reason:'shopify_readback_schema_inspected',
+   all_readback_fields_verified:allVerified,
+   read_orders_scope_verified:scopes.has('read_orders'),
+   manual_review_required:!allVerified||!scopes.has('read_orders'),
+   schema};
+ }catch{return fail('shopify_readback_schema_unavailable');}
+}
 const V74_SCHEMA_PANEL=String.raw`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shopify V74 只读权限与字段检查</title>
@@ -709,6 +764,11 @@ export async function createStandaloneHandler(request,env,requestFetch=fetch){
    if(!await authorized(request,env))return json({error:'Unauthorized'},401);
    // Read-only by design; SHOPIFY_TEST_ALLOW_WRITE intentionally ignored.
    return json(await v74ShopifyAdminSchemaAudit({env,requestFetch}));
+ }
+ if(url.pathname==='/order-readback-schema-check'){
+   if(request.method!=='POST')return json({error:'Method not allowed'},405);
+   if(!await authorized(request,env))return json({error:'Unauthorized'},401);
+   return json(await v89ReadbackSchemaAudit({env,requestFetch}));
  }
  if(url.pathname==='/snapshot-panel'&&request.method==='GET')
    return new Response(SNAPSHOT_PANEL,{headers:{
