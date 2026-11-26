@@ -104,6 +104,8 @@ assert.match(enhanced,/#v108AccountRegistry #v108Inputs\{display:grid/);
 assert.match(enhanced,/@media\(max-width:700px\)/);
 assert.match(js,/v109credentialWorkspace/);
 assert.match(js,/v110columns/);
+assert.match(js,/v113-three-column/);
+assert.match(js,/v113LayoutBuild/);
 assert.match(js,/v110Shopify/);
 assert.match(js,/v110Whop/);
 assert.match(js,/v110Associations/);
