@@ -1115,6 +1115,27 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    '<hr><button id="v118scope" type="button">检查 Shopify 实际授权权限</button>'+
    '<div id="v118scopeResult" role="status" style="padding:10px 0;white-space:pre-wrap"></div>';
  lab.append(checkPanel);
+ const v135Flow=document.createElement('div');
+ v135Flow.className='v135-flow';
+ const v135FlowTitle=document.createElement('strong');
+ v135FlowTitle.textContent='Sandbox 动态结账 · 分步测试';
+ const v135FlowSteps=document.createElement('ol');
+ for(const line of [
+   '核对 Shopify 店铺权限及配送、税费报价',
+   '填写 ci_ 并进行只读预检',
+   '旧 ci_ 已锁定时先执行 Whop 配置只读核查',
+   '仅在全新且预检通过的 ci_ 上创建 Sandbox 配置',
+   '获得 ch_ / plan_ 后返回 Checkout 核验同一笔订单',
+   '支付后独立核对 pay_，Shopify 自动建单仍关闭'
+ ]){
+   const li=document.createElement('li');li.textContent=line;v135FlowSteps.append(li);
+ }
+ const v135FlowState=document.createElement('div');
+ v135FlowState.setAttribute('role','status');
+ v135FlowState.setAttribute('aria-live','polite');
+ v135FlowState.textContent='下一步：填写结账意图 ID，执行只读预检；403 的旧意图不得重复创建。';
+ v135Flow.append(v135FlowTitle,v135FlowSteps,v135FlowState);
+ checkPanel.insertBefore(v135Flow,checkPanel.children[1]);
  const checkButton=$('v118check'),checkResult=$('v118result');
  let checkoutPreflight=null;
  const sandboxCreateButton=document.createElement('button');
@@ -1126,7 +1147,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  sandboxCreateStatus.setAttribute('role','status');
  sandboxCreateStatus.style.cssText='margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere';
  checkPanel.append(sandboxCreateButton,sandboxCreateStatus);
- $('v118intent').addEventListener('input',()=>{checkoutPreflight=null;sandboxCreateButton.disabled=true;});
+ $('v118intent').addEventListener('input',()=>{checkoutPreflight=null;sandboxCreateButton.disabled=true;v135FlowState.textContent='结账意图已修改：先重新运行只读预检。';});
  $('v100store').addEventListener('change',()=>{checkoutPreflight=null;sandboxCreateButton.disabled=true;});
 
  checkResult.textContent='预检按钮已就绪；不会付款或创建 Shopify 订单。';
@@ -1157,7 +1178,17 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    const r=await diagnosticPost('/admin/dynamic-checkout-preflight',
      {store_id:store,intent_id:id},checkButton,checkResult);
    if(!r)return;
-   if(r.response.ok&&r.data.ok===true){checkoutPreflight={id,store,amount:r.data.amount_cents};sandboxCreateButton.disabled=false;}
+   if(r.response.ok&&r.data.ok===true){
+     checkoutPreflight={id,store,amount:r.data.amount_cents};
+     sandboxCreateButton.disabled=false;
+     v135FlowState.textContent='步骤 2 已通过：此 ci_ 报价可用。下一步可在明确确认后创建 Sandbox 收银配置。';
+   }else if(r.data.reason==='CHECKOUT_INTENT_LOCKED_AFTER_WHOP_CREATE_ATTEMPT'){
+     v135FlowState.textContent='已进入步骤 3：该 ci_ 之前尝试创建 Whop 收银配置，现已锁定。请使用下方「核查已锁定 Whop 收银配置（只读）」，不要重复点击创建。';
+   }else if(r.data.reason==='SANDBOX_CHECKOUT_ALREADY_CREATED'){
+     v135FlowState.textContent='已有收银配置：请核查 ch_ / plan_ 后回到 Shopify Checkout，不要创建第二笔。';
+   }else{
+     v135FlowState.textContent='步骤 2 未通过：'+String(r.data.reason||r.data.error||'无法验证')+'。检查店铺和 ci_，不要发起付款。';
+   }
    checkResult.textContent=r.response.ok&&r.data.ok?
      'Shopify 预检通过：$'+(r.data.amount_cents/100).toFixed(2)+
      ' '+r.data.currency+'；'+r.data.items+' 行商品；未付款。':
@@ -1183,6 +1214,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    if(!result)return;
    const d=result.data;
    if(!result.response.ok||!d.ok){
+     v135FlowState.textContent='步骤 3：只读核查返回错误，仍需检查 Whop API Key 读取权限或账户绑定；不得解除旧 ci_ 锁定。';
      inspectStatus.textContent='只读核查失败 HTTP '+result.response.status+
        '：'+String(d.reason||d.error||'未知错误')+
        '。当前 ci_ 保持锁定，不要重复创建。';return;
@@ -1198,6 +1230,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      '当前只读检查不会解锁、创建配置或创建 Shopify 订单。'
    ];
    inspectStatus.textContent=lines.join('\n');
+   v135FlowState.textContent=d.verified_configurations===1?
+     '步骤 3：发现金额与 Metadata 匹配的 Whop 配置。保持锁定，需安全核对并恢复原 ch_，不要创建新配置。':
+     '步骤 3：尚未完整确认 Whop 结果。当前 ci_ 保持锁定；检查 Sandbox 密钥、权限及分页结果后再继续。';
  });
  sandboxCreateButton.addEventListener('click',async()=>{
    const cur=checkoutPreflight;
@@ -1220,9 +1255,14 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        (r.data.provider_status===403?'；Whop Sandbox API Key 需要 checkout_configuration:create 权限，且须属于当前绑定的 biz_ 账户。':'')+
        (r.data.provider_error_code?'；Whop 错误代码：'+r.data.provider_error_code:'')+
        (r.data.locked_for_review?'（当前 ci_ 已锁定待核对，勿重复提交）':'');
-   if(r.response.ok&&r.data.ok){sandboxCreateButton.disabled=true;
+   if(r.response.ok&&r.data.ok){
+     v135FlowState.textContent='步骤 4：Sandbox 收银配置已创建。下一步回到相同 Shopify Checkout 验证 ci_，再加载同金额 Whop Elements。';
+     sandboxCreateButton.disabled=true;
      v114Toast('Whop Sandbox 收银配置已创建（没有扣款）','success');
-   }else{v114Toast(sandboxCreateStatus.textContent,'warning');}
+   }else{
+     v135FlowState.textContent='步骤 4 创建未通过：不要重复提交相同 ci_。先运行步骤 3 的只读核查，确认失败原因和已有 Whop 配置。';
+     v114Toast(sandboxCreateStatus.textContent,'warning');
+   }
  });
  $('v118scope').addEventListener('click',async()=>{
    const b=$('v118scope'),out=$('v118scopeResult'),store=$('v100store')?.value;
@@ -1261,6 +1301,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        ' USD。此操作没有创建 Shopify 订单。':
      '动态付款核验失败 HTTP '+r.response.status+': '+
        String(r.data.reason||r.data.error||'未知错误');
+   v135FlowState.textContent=r.response.ok&&r.data.ok?
+     '步骤 6：Whop Sandbox 付款回执与 Shopify 意图核验通过；自动生成 Shopify 订单功能仍关闭。':
+     '步骤 6 核验未通过：保留 pay_ ID 并排查，不要重复扣款。';
    v114Toast(dynamicReceiptStatus.textContent,
      r.response.ok&&r.data.ok?'success':'warning');
  });
