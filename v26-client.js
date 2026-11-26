@@ -11,6 +11,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   if (!shipping || !discountInput || !apply) return;
   const status = document.createElement('p');
   status.style.cssText = 'font-size:12px;color:#666;margin:8px 0';
+  status.id='v102-checkout-status';
+  status.setAttribute('role','status');
+  status.setAttribute('aria-live','polite');
+  status.dataset.state='waiting';
   shipping.after(status);
   const calculate=document.createElement('button');
   calculate.type='button';
@@ -25,7 +29,22 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   q('input[placeholder="ZIP code"]')?.closest('label')?.after(zipHint);
   const discountStatus=document.createElement('p');
   discountStatus.style.cssText='font-size:12px;color:#666;margin:8px 0';
+  discountStatus.id='v102-discount-status';
+  discountStatus.setAttribute('aria-live','polite');
   q('.discount')?.after(discountStatus);
+  const paymentHint=document.createElement('div');
+  paymentHint.id='v102-payment-hint';
+  paymentHint.setAttribute('role','status');
+  paymentHint.textContent='Step 1: enter your contact and delivery details. Step 2: calculate shipping. Step 3: verify the total to load Whop checkout.';
+  payment?.before(paymentHint);
+  const setStatus=(message,state='waiting')=>{
+    status.textContent=message;
+    status.dataset.state=state;
+  };
+  const setPaymentHint=(message,state='waiting')=>{
+    paymentHint.textContent=message;
+    paymentHint.dataset.state=state;
+  };
   const methods = new Map();
   let shippingHandles = [];
   let busy = false;
@@ -135,7 +154,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     if (express) express.hidden=true;
     const pay=q('.pay');
     if (pay) pay.hidden=true;
-    status.textContent='Whop Sandbox checkout loaded. Use Whop sandbox test cards only; no real money moves. Shopify paid order synchronization is not yet validated.';
+    setStatus('Whop Sandbox payment component is ready. Use sandbox test cards only; Shopify order sync is not yet validated.','verified');
+    setPaymentHint('Whop Sandbox checkout is available below. Confirm the final amount before paying.','verified');
     const script=document.createElement('script');
     script.src='https://js.whop.com/static/checkout/loader.js';
     script.async=true;
@@ -147,7 +167,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     quoteSequence++;
     clearWhop();
     if (payment) payment.setAttribute('data-quote-verified','false');
-    status.textContent='Details changed. Recalculate shipping and discount before payment.';
+    setStatus('Details changed. Recalculate the Shopify total before payment.');
+    setPaymentHint('Payment is paused until Shopify confirms the new shipping, tax and discount total.');
   }
   function renderQuote(data) {
     lastQuote = data;
@@ -183,6 +204,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     if (data.discount?.status === 'applied') discountStatus.textContent = 'Discount code ' + data.discount.code + ' applied by Shopify.';
     else if (data.discount?.status === 'invalid_or_inapplicable') discountStatus.textContent = 'Discount code not valid for this cart.';
     else discountStatus.textContent = '';
+    status.dataset.state=data.payment_reconciliation_ready?'verified':'waiting';
     status.textContent = data.total_estimated ?
       'Shopify total is estimated. Payment unavailable.' :
       data.payment_reconciliation_ready ?
@@ -202,6 +224,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         status.textContent='Whop checkout locked: shipping, tax or discounts do not yet reconcile.';
       else if(data.ready)
         status.textContent='Whop checkout waiting for a matching configured plan.';
+      setPaymentHint(data.ready ? 'Whop payment is unavailable until the plan and final Shopify amount match.' :
+        'Choose a shipping method and calculate a verified final total.');
     }
 
   }
@@ -209,12 +233,19 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     if (busy) {pendingQuote=true;return;}
     const f = fieldData();
     if (!complete(f)) {
-      status.textContent = 'Enter email, shipping address, city, state and ZIP to calculate shipping.';
+      setStatus('Enter email, shipping address, city, state and ZIP to calculate shipping.','error');
+      const incomplete=['input[placeholder="Email"]','input[placeholder="Last name"]',
+        'input[placeholder="Address"]','input[placeholder="City"]',
+        'select[aria-label="State"]','input[placeholder="ZIP code"]']
+        .map(q).find(el=>el&&!el.value.trim());
+      incomplete?.focus();
       return;
     }
     busy = true;
     const requestSequence=++quoteSequence;
-    status.textContent = 'Checking shipping and discount with Shopify...';
+    setStatus('Checking shipping, tax and discounts with Shopify...');
+    calculate.disabled=true;
+    calculate.textContent='Calculating…';
     apply.disabled = true;
     try {
       const body = {...f,shippingHandles,discountCode:discountInput.value.trim()};
@@ -226,15 +257,17 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       const data = await response.json();
       if (requestSequence !== quoteSequence) return; // Avoid outdated payment plans.
       if (!response.ok) {
-        status.textContent = data.reason || data.error || 'Unable to calculate shipping.';
+        setStatus(data.reason || data.error || 'Unable to calculate shipping.','error');
         return;
       }
       renderQuote(data);
     } catch {
-      status.textContent = 'Unable to reach the Shopify delivery quote service.';
+      setStatus('Unable to reach the Shopify delivery quote service.','error');
     } finally {
       busy = false;
-      apply.disabled = false;
+      apply.disabled = !!busy || !discountInput.value.trim();
+      calculate.disabled=false;
+      calculate.textContent='Recalculate shipping & total';
       if(pendingQuote){pendingQuote=false;quote();}
     }
   }
@@ -274,7 +307,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     });
     zipInput.addEventListener('blur',lookUpZip);
   }
-  apply.addEventListener('click', () => {invalidateQuote();shippingHandles=[];methods.clear();quote();});
+  const syncDiscountButton=()=>{apply.disabled=busy || !discountInput.value.trim();};
+  discountInput.addEventListener('input',syncDiscountButton);
+  syncDiscountButton();
+  apply.addEventListener('click', () => {
+    if(!discountInput.value.trim())return;
+    invalidateQuote();shippingHandles=[];methods.clear();quote();
+  });
   for (const selector of ['input[placeholder="ZIP code"]','select[aria-label="State"]']) {
     q(selector)?.addEventListener('change',() => {invalidateQuote();shippingHandles=[];methods.clear();quote();});
   }
