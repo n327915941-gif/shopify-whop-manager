@@ -58,7 +58,25 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
      selectedShipping.some(x=>!x.title||!safe(x.price_cents)) ||
      selectedShipping.reduce((sum,x)=>sum+x.price_cents,0)!==shipping)
     return respond(409,'SHOPIFY_SELECTED_SHIPPING_DETAILS_UNVERIFIED');
-  const quoteHash=await sha({cartHash,subtotal,shipping,tax,discount,total,
+  // Bind the quote to this buyer without persisting email or address.
+  // HMAC prevents trivial guessing of low-entropy addresses from their digest.
+  if(typeof env.ADMIN_TOKEN!=='string'||env.ADMIN_TOKEN.length<24)
+    return respond(503,'CHECKOUT_FINGERPRINT_SECRET_UNAVAILABLE');
+  const fingerprintKey=await crypto.subtle.importKey('raw',
+    new TextEncoder().encode(env.ADMIN_TOKEN),
+    {name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const buyerInput=JSON.stringify({
+    email:String(form.email||'').trim().toLowerCase(),
+    first:String(form.firstName||'').trim(),last:String(form.lastName||'').trim(),
+    address1:String(form.address1||'').trim(),address2:String(form.address2||'').trim(),
+    city:String(form.city||'').trim(),province:String(form.provinceCode||'').trim(),
+    zip:String(form.zip||'').trim(),phone:String(form.phone||'').trim()
+  });
+  const fingerprintBytes=await crypto.subtle.sign('HMAC',fingerprintKey,
+    new TextEncoder().encode(buyerInput));
+  const buyerFingerprint=[...new Uint8Array(fingerprintBytes)]
+    .map(x=>x.toString(16).padStart(2,'0')).join('');
+  const quoteHash=await sha({buyerFingerprint,cartHash,subtotal,shipping,tax,discount,total,
     handles:form.shippingHandles||[],postal:form.zip||'',
     province:form.provinceCode||'',country:'US'});
   // Same cart + same final quote => same ID, so retries are recognized.
