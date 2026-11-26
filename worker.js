@@ -7,6 +7,7 @@ import {V26_CLIENT_SCRIPT} from './v26-client.js';
 import {prepareSandboxCheckoutIntent} from './checkout-intents.js';
 import {buildSandboxCheckoutConfiguration} from './whop-dynamic-checkout.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
+import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
@@ -2329,6 +2330,27 @@ export default {
       const result=await verifySandboxDynamicReceipt({
         storeId:body.store_id,store,profile,
         intentId:body.intent_id,paymentId:body.payment_id
+      });
+      return reply(result,result.status);
+    }
+    // Admin only, read-only locked Sandbox checkout reconciliation.
+    if(u.pathname==='/admin/sandbox-locked-checkout-inspect' && req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      let data;
+      try{
+        const raw=await req.text();
+        if(raw.length>450)throw Error('Too long');
+        data=JSON.parse(raw);
+      }catch{return reply({error:'Invalid JSON'},400);}
+      if(!/^[A-Za-z0-9_-]{1,64}$/.test(String(data.store_id||''))||
+         !/^ci_[a-f0-9]{56}$/.test(String(data.intent_id||'')))
+        return reply({error:'Invalid Shopify checkout intent'},400);
+      const cfg=config(env),store=cfg.stores[data.store_id];
+      const profile=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||profile?.sandbox!==true||!profile.enabled)
+        return reply({error:'Active Sandbox association required'},409);
+      const result=await inspectLockedSandboxCheckout({
+        storeId:data.store_id,store,profile,intentId:data.intent_id
       });
       return reply(result,result.status);
     }
