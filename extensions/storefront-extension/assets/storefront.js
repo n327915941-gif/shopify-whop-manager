@@ -1,7 +1,73 @@
 
 (function () {
   'use strict';
-  const VERSION = '12.1.0';
+  const VERSION = '26.0.0';
+
+  let previewInstalled = false;
+  let redirecting = false;
+  const checkoutButton = el => {
+    if (!el) return false;
+    if (el.name === 'checkout') return true;
+    if (el instanceof HTMLAnchorElement && /^\/checkout(?:[?#]|$)/.test(el.getAttribute('href') || '')) return true;
+    return /^(checkout|check out)$/i.test((el.textContent || el.value || '').replace(/\s+/g,' ').trim());
+  };
+  const inCart = el =>
+    location.pathname.startsWith('/cart') ||
+    !!el.closest('form[action*="/cart"], cart-drawer, .cart-drawer, [data-cart-drawer]');
+
+  async function goToPreview() {
+    if (redirecting) return;
+    redirecting = true;
+    try {
+      const res = await fetch('/cart.js', {credentials:'same-origin',cache:'no-store'});
+      if (!res.ok) throw Error('Cart unavailable');
+      const cart = await res.json();
+      if (!Array.isArray(cart.items) || !cart.items.length) throw Error('Empty cart');
+      if (cart.items.length > 20) throw Error('Too many items');
+      const payload = {
+        currency:cart.currency,
+        totalCents:cart.total_price,
+        items:cart.items.map(item=>({
+          variant_id:String(item.variant_id),
+          quantity:item.quantity
+        }))
+      };
+      const bytes=new TextEncoder().encode(JSON.stringify(payload));
+      let binary='';
+      for(const byte of bytes) binary+=String.fromCharCode(byte);
+      const data=btoa(binary);
+      window.location.assign('/a/checkouts/proxy/checkout?data='+encodeURIComponent(data));
+    } catch (error) {
+      console.error('[V26] Preview checkout unavailable; restoring native checkout.',error);
+      window.location.assign('/checkout');
+    }
+  }
+
+  function enableCheckoutPreview() {
+    if (previewInstalled) return;
+    previewInstalled = true;
+
+    document.addEventListener('click', event => {
+      if (redirecting) return;
+      const button=event.target.closest('button, input[type="submit"], a');
+      if (!button || !checkoutButton(button) || !inCart(button)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      goToPreview();
+    }, true);
+
+    document.addEventListener('submit', event => {
+      if (redirecting) return;
+      const form=event.target;
+      const button=event.submitter;
+      if (!(form instanceof HTMLFormElement)) return;
+      if (!checkoutButton(button) && !/\/checkout(?:[?#]|$)/.test(form.action || '')) return;
+      if (!inCart(form)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      goToPreview();
+    }, true);
+  }
 
   async function initialize() {
     for (const element of document.querySelectorAll('[data-storefront-manager]')) {
@@ -13,6 +79,7 @@
         version: VERSION,
         shop: element.dataset.shop || '',
         debug: element.dataset.debug === 'true',
+        checkoutPreviewRequested: element.dataset.checkoutPreview === 'true',
         enabled: true,
         initialized: true,
         connection: 'checking'
@@ -41,7 +108,8 @@
           connection: 'verified',
           workerVersion: result.version,
           bindingEnabled: result.whop_binding_enabled === true,
-          paymentEnabled: false
+          paymentEnabled: false,
+          checkoutPreviewReady: config.checkoutPreviewRequested === true
         });
 
       } catch (error) {
@@ -50,6 +118,10 @@
       }
 
       window.StorefrontManager = Object.freeze({...config});
+
+      if (config.connection === 'verified' && config.checkoutPreviewReady) {
+        enableCheckoutPreview();
+      }
 
       if (config.debug) {
         console.info('[Storefront Manager]', window.StorefrontManager);
