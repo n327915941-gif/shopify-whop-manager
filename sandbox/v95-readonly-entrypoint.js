@@ -5,6 +5,10 @@
 import {createStandaloneHandler} from './shopify-admin-schema-check-worker.js';
 
 const SHOP='jxm0cd-e8.myshopify.com';
+const SCHEMA_QUERIES=new Set([
+ 'query($a:String!,$b:String!,$c:String!,$d:String!,$e:String!){a:__type(name:$a){inputFields{name}} b:__type(name:$b){inputFields{name}} c:__type(name:$c){inputFields{name}} d:__type(name:$d){inputFields{name}} e:__type(name:$e){inputFields{name}} currentAppInstallation{accessScopes{handle}}}',
+ 'query($order:String!,$transaction:String!){order:__type(name:$order){fields{name args{name}}} transaction:__type(name:$transaction){fields{name}} currentAppInstallation{accessScopes{handle}}}'
+]);
 const ROUTES=new Map([
  ['/health',new Set(['GET'])],
  ['/schema-panel',new Set(['GET'])],
@@ -32,11 +36,7 @@ export function v95GuardedFetch(env,upstreamFetch){
   let body;
   try{body=JSON.parse(options.body);}catch{throw Error('graphql_body_invalid');}
   const q=body?.query;
-  if(typeof q!=='string'||q.length>3500||
-     !/^query\s*\(/.test(q)||
-     !q.includes('__type(')||
-     !q.includes('currentAppInstallation')||
-     /\bmutation\b|\borderCreate\b|\bdraftOrderCreate\b/i.test(q))
+  if(typeof q!=='string'||!SCHEMA_QUERIES.has(q))
    throw Error('graphql_query_denied');
   return upstreamFetch(url,options);
  };
