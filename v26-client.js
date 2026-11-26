@@ -109,7 +109,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   }
   function mountWhop(data) {
     const plan=String(data.whop_test_plan_id||'');
-    if (!data.ready || !data.payment_reconciliation_ready || !data.whop_payment_ready || data.total_estimated || !/^plan_[A-Za-z0-9]+$/.test(plan)) return;
+    if (!data.ready || !data.payment_reconciliation_ready ||
+      !data.whop_payment_ready || data.whop_test_environment!=='sandbox' ||
+      data.total_estimated || !/^plan_[A-Za-z0-9]+$/.test(plan)) return;
     clearWhop();
     const target=q('.embed');
     if (!target) return;
@@ -117,6 +119,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     node.className='whop-checkout-embed';
     node.setAttribute('data-whop-checkout-plan-id',plan);
     node.setAttribute('data-whop-checkout-theme','light');
+    node.setAttribute('data-whop-checkout-environment','sandbox');
     node.setAttribute('data-whop-checkout-prefill-email',fieldData().email);
     node.setAttribute('data-whop-checkout-prefill-name',
       [fieldData().firstName,fieldData().lastName].filter(Boolean).join(' '));
@@ -132,7 +135,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     if (express) express.hidden=true;
     const pay=q('.pay');
     if (pay) pay.hidden=true;
-    status.textContent='Whop checkout loaded. This integration is in payment testing: the Whop charge can be real, and Shopify order synchronization is not yet validated.';
+    status.textContent='Whop Sandbox checkout loaded. Use Whop sandbox test cards only; no real money moves. Shopify paid order synchronization is not yet validated.';
     const script=document.createElement('script');
     script.src='https://js.whop.com/static/checkout/loader.js';
     script.async=true;
@@ -187,10 +190,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         'Shopify quote received. Tax/discount breakdown is not fully verified; paid order import remains disabled.';
     if (payment) payment.setAttribute('data-quote-verified',data.ready ? 'true' : 'false');
     if (data.whop_test_plan_id && data.payment_reconciliation_ready &&
-        data.whop_payment_ready) mountWhop(data);
+        data.whop_payment_ready && data.whop_test_environment==='sandbox')
+      mountWhop(data);
     else {
       clearWhop();
-      if(data.whop_test_reason)
+      if(data.whop_test_reason==='TEST_ONLY_REQUIRES_WHOP_SANDBOX_ACCOUNT')
+        status.textContent='Test checkout requires a Whop Sandbox account and plan. Configure the sandbox Whop account in /dashboard, then retry.';
+      else if(data.whop_test_reason)
         status.textContent='Whop checkout unavailable: '+data.whop_test_reason;
       else if(data.ready && !data.payment_reconciliation_ready)
         status.textContent='Whop checkout locked: shipping, tax or discounts do not yet reconcile.';
