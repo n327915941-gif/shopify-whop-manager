@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import {Script} from 'node:vm';
+import {V26_CLIENT_SCRIPT} from '../v26-client.js';
 import {webcrypto} from 'node:crypto';
+new Script(V26_CLIENT_SCRIPT.replace(/^<script>/,'').replace(/<\/script>$/,''),{filename:'v26-client-inline.js'});
 import worker from '../worker.js';
 import previewWorker from '../preview-worker.js';
 globalThis.crypto ??= webcrypto;
