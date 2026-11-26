@@ -3,7 +3,7 @@
 const SAFE_KIND = {shopify:'SHOPIFY_STORES',whop:'WHOP_ACCOUNTS'};
 const FIELDS = {
   shopify:['name','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync','variant_mapping'],
-  whop:['name','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id','sandbox']
+  whop:['name','note','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id','sandbox']
 };
 const SENSITIVE=new Set(['client_secret','api_key','webhook_secret','client_id','storefront_access_token']);
 function objectValue(v) {return v !== null && typeof v === 'object' && !Array.isArray(v);}
@@ -35,6 +35,8 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   if(Object.entries(patch).some(([key,v])=>key!=='variant_mapping' &&
      (v===null||typeof v==='object'||(typeof v==='string'&&v.length>500))))
     return {ok:false,status:400,result:{error:'Unsupported value'}};
+  if(kind==='whop' && Object.hasOwn(patch,'note') && (typeof patch.note!=='string'||patch.note.length>160))
+    return {ok:false,status:400,result:{error:'Account note must be 160 characters or fewer'}};
   const next={...existing,[id]:{...(existing[id]||{}),...patch}};
   // Preserve all other accounts and secrets, and validate all associations.
   const validString=s=>typeof s==='string'&&s.length>0&&s.length<501;
@@ -62,6 +64,9 @@ export async function updateCredential(env,body,requestFetch=fetch) {
       !/^prod_[A-Za-z0-9]+$/.test(w.product_id||'')||
       !validString(w.api_key)||!validString(w.webhook_secret)||typeof w.enabled!=='boolean')
       return {ok:false,status:400,result:{error:'Missing or invalid Whop account fields'}};
+    for(const [otherId,otherProfile] of Object.entries(next))
+      if(otherId!==id && otherProfile.account_id===w.account_id && otherProfile.sandbox===w.sandbox)
+        return {ok:false,status:409,result:{error:'This Whop Account ID is already registered in the same environment'}};
   }
   const name=SAFE_KIND[kind];
   let response;
