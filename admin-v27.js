@@ -286,6 +286,25 @@ body[data-v27-mode="professional"] #v130-connections .v132-empty{margin:6px 0;co
 @media(max-width:850px){
  body[data-v27-mode="professional"] #v130-connections{grid-template-columns:minmax(0,1fr)}
 }
+
+/* v133: masonry-flow diagnostic cards. Independent vertical stacking removes
+   the blank row under short cards without stretching cards to match neighbors. */
+body[data-v27-mode="professional"] #accounts>.v125-diagnostic-zone>.v125-diagnostic-grid{
+  display:block!important;column-count:2;column-gap:14px;
+  grid-template-columns:none!important;align-items:initial!important
+}
+body[data-v27-mode="professional"] #accounts>.v125-diagnostic-zone .v125-tool-card{
+  display:inline-block!important;vertical-align:top!important;
+  width:100%!important;max-width:100%!important;break-inside:avoid;
+  page-break-inside:avoid;min-height:0!important;height:auto!important;
+  margin:0 0 14px!important;box-sizing:border-box
+}
+body[data-v27-mode="professional"] #accounts .v130-viewer-toolbar[hidden]{display:none!important}
+@media(max-width:900px){
+  body[data-v27-mode="professional"] #accounts>.v125-diagnostic-zone>.v125-diagnostic-grid{
+    column-count:1!important
+  }
+}
 </style>`;
 const EXTRA_JS=String.raw`<script id="v27-admin">
 (() => {
@@ -1543,8 +1562,17 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      if(pre.dataset.v130Viewer==='true')continue;
      pre.dataset.v130Viewer='true';
      const toolbar=document.createElement('div');
-     toolbar.className='v130-actions';
+     toolbar.className='v130-actions v130-viewer-toolbar';
      toolbar.style.cssText='margin:8px 0;justify-content:flex-end';
+     // Multiple legacy output elements can exist in a single card. Their
+     // toolbars must stay hidden until that particular result has content.
+     const syncViewer=()=>{
+       toolbar.hidden=pre.hidden||!pre.textContent.trim();
+     };
+     new MutationObserver(syncViewer).observe(pre,{
+       attributes:true,attributeFilter:['hidden'],
+       childList:true,characterData:true,subtree:true
+     });
      const copy=document.createElement('button');
      copy.type='button';copy.textContent='复制结果';
      copy.className='v130-copy';
@@ -1566,6 +1594,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      });
      toolbar.append(copy,expand);
      pre.before(toolbar);
+     syncViewer();
    }
    // Replace earlier sparse shortcuts with complete full-page navigation.
    const nav=$('v125quickNav');
