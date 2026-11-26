@@ -1,0 +1,18 @@
+name: V73 Integrated Offline Shopify Whop Paid-Order Simulation
+on:
+  pull_request:
+    paths:
+      - 'tests/v73-offline-order-chain.test.js'
+      - '.github/workflows/v73-offline-chain.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/v38-shopify-quote-proof.test.js tests/v41-snapshot.test.js tests/v39-payment-audit.test.js tests/v69-order-identity-payload.test.js tests/v70-order-create-outcome.test.js tests/v71-whop-transaction-dryrun.test.js tests/v72-whop-environment.test.js tests/v73-offline-order-chain.test.js
