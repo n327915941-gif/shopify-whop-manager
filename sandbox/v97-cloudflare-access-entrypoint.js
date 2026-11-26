@@ -31,11 +31,10 @@ export async function verifyAccessJWT(request,env,jwksFetch=fetch){
   const header=decode(head),claims=decode(body);
   if(header.alg!=='RS256'||typeof header.kid!=='string'||!header.kid||
      header.kid.length>128||typeof claims.exp!=='number'||
-     !Number.isFinite(claims.exp)||typeof claims.nbf!=='number'||
-     !Number.isFinite(claims.nbf))return false;
+     !Number.isFinite(claims.exp)||(claims.nbf!==undefined&&(!Number.isFinite(claims.nbf)||typeof claims.nbf!=='number')))return false;
   const now=Math.floor(Date.now()/1000);
-  if(claims.exp<=now||claims.nbf>now+30||
-     claims.exp>now+86400||claims.iss!==domain||
+  if(claims.exp<=now||(claims.nbf!==undefined&&claims.nbf>now+30)||
+     claims.exp>now+2592000||claims.iss!==domain||
      !(Array.isArray(claims.aud)?claims.aud.includes(aud):claims.aud===aud))
    return false;
   const response=await jwksFetch(domain+'/cdn-cgi/access/certs',{
