@@ -34,6 +34,17 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   let quoteSequence = 0;
   let whopNode = null;
   let whopLoader = null;
+  let whopWatch = null;
+  let whopTimer = null;
+  const embedState = document.createElement('p');
+  embedState.id = 'whop-embed-state';
+  embedState.setAttribute('role','status');
+  embedState.style.cssText = 'font-size:12px;color:#555;line-height:1.5;margin:8px 0';
+  q('.embed')?.after(embedState);
+  function stopWhopWatch() {
+    if (whopWatch) { whopWatch.disconnect(); whopWatch = null; }
+    if (whopTimer) { clearTimeout(whopTimer); whopTimer = null; }
+  }
   const originalEmbed = q('.embed')?.innerHTML || '';
   const money = cents => '$' + (cents / 100).toFixed(2);
   const fieldData = () => ({
@@ -92,6 +103,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     }
   }
   function clearWhop() {
+    stopWhopWatch();
+    embedState.textContent = '';
     if (!whopNode) return;
     whopNode.remove();
     whopNode = null;
@@ -133,12 +146,40 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     const pay=q('.pay');
     if (pay) pay.hidden=true;
     status.textContent='WHOP LIVE TEST: payment may charge real money. No Shopify order is created by this test.';
+    embedState.textContent='Loading official Whop checkout…';
     const script=document.createElement('script');
     script.src='https://js.whop.com/static/checkout/loader.js';
     script.async=true;
     script.defer=true;
-    document.head.append(script);
+    const activeNode = node;
+    script.addEventListener('error',()=>{
+      if (whopNode === activeNode) {
+        embedState.textContent='Whop loader could not load. Check the network, content security policy and browser extensions.';
+      }
+    });
+    script.addEventListener('load',()=>{
+      if (whopNode !== activeNode) return;
+      embedState.textContent='Whop loader loaded; checking whether checkout rendered…';
+      const checkRendered = () => {
+        if (whopNode !== activeNode) return;
+        const frame = activeNode.querySelector('iframe');
+        if (frame) {
+          embedState.textContent='Whop checkout frame detected. Payment is a live test; automatic Shopify order sync is disabled.';
+          stopWhopWatch();
+        }
+      };
+      whopWatch = new MutationObserver(checkRendered);
+      whopWatch.observe(activeNode,{childList:true,subtree:true});
+      checkRendered();
+      whopTimer=setTimeout(()=>{
+        if (whopNode===activeNode && !activeNode.querySelector('iframe')) {
+          embedState.textContent='Whop SDK loaded but checkout frame was not detected. Verify plan status, payment domain and browser console.';
+          stopWhopWatch();
+        }
+      },12000);
+    });
     whopLoader=script;
+    document.head.append(script);
   }
   function invalidateQuote() {
     quoteSequence++;
