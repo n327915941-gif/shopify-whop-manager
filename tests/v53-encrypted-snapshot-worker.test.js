@@ -55,7 +55,7 @@ function shopMock({deleteError=false,readError=false}={}){
 test('V53 health reports version, no payment or auto order support',async()=>{
  const r=await createStandaloneHandler(new Request('https://isolated.example.workers.dev/health'),env);
  const data=await r.json();
- assert.equal(data.build,'v53-synthetic-encrypted-snapshot-test');
+ assert.equal(data.build,'v54-encrypted-snapshot-key-fix');
  assert.equal(data.no_whop_access,true);
  assert.equal(data.shopify_order_creation,false);
  assert.equal(data.database_required,false);
