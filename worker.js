@@ -5,6 +5,7 @@ import {v38IssueQuoteProof} from './v38-shopify-quote-proof.js';
 import {v42PersistVerifiedCheckout} from './v42-persist-checkout.js';
 import {v43PaymentSnapshotAudit} from './v43-payment-snapshot-audit.js';
 import {v47ReconciliationState} from './v47-reconciliation-state.js';
+import {v57AdminOrderOutcome} from './v57-admin-order-outcome.js';
 import {v44ShopifyStorageProbe} from './v44-shopify-storage-probe.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 const VERSION = 'V26.1.0';
@@ -1962,7 +1963,20 @@ export default {
           paymentId:body.payment_id,stores:cfg.stores,whops:cfg.whops,
           historicalAudit:body.historical_audit===true
         });
-        return reply({...audit,reconciliation_state:v47ReconciliationState(audit)});
+        let exactOrder=null;
+        if(body.inspect_shopify_order===true){
+          if(typeof body.shopify_order_id!=='string'||
+             !/^gid:\/\/shopify\/Order\/\d{1,20}$/.test(body.shopify_order_id))
+            return reply({error:'Exact Shopify order GID required'},400);
+          exactOrder=await v57AdminOrderOutcome({
+            secret:env.CHECKOUT_CORRELATION_SECRET,
+            reference:body.checkout_reference,paymentId:body.payment_id,
+            orderId:body.shopify_order_id,audit,stores:cfg.stores,
+            historicalAudit:body.historical_audit===true
+          });
+        }
+        return reply({...audit,reconciliation_state:v47ReconciliationState(audit),
+          ...(exactOrder===null?{}:{shopify_order_outcome:exactOrder})});
       }catch{return reply({error:'Read-only reconciliation unavailable'},503);}
     }
     if (u.pathname === '/admin/external-import' && req.method === 'POST') {
