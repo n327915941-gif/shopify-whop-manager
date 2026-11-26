@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {updateCredential} from '../v27-secrets.js';
+const worker=readFileSync(new URL('../worker.js',import.meta.url),'utf8');
+const client=readFileSync(new URL('../v26-client.js',import.meta.url),'utf8');
+const admin=readFileSync(new URL('../admin-v27.js',import.meta.url),'utf8');
+assert.match(worker,/profile\.sandbox!==true/);
+assert.match(worker,/sandbox-api\.whop\.com\/api\/v1\/variants/);
+assert.match(worker,/whop_test_environment:whop_test\?'sandbox':null/);
+assert.match(client,/data-whop-checkout-environment','sandbox'/);
+assert.match(client,/data\.whop_test_environment!=='sandbox'/);
+assert.match(client,/Whop Sandbox checkout loaded/);
+assert.match(admin,/embed_test_plan_id','sandbox'/);
+const account={account_id:'biz_Test123',product_id:'prod_Test123',
+ api_key:'sandbox-test-key',webhook_secret:'whsec',enabled:true};
+const env={
+ CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),
+ CLOUDFLARE_MANAGEMENT_TOKEN:'x'.repeat(45),
+ SHOPIFY_STORES:JSON.stringify({store_01:{domain:'sample.myshopify.com',
+ client_id:'cid',client_secret:'secret',enabled:true,whop_profile:'whop_01'}}),
+ WHOP_ACCOUNTS:JSON.stringify({whop_01:account})
+};
+const patch=x=>({kind:'whop',id:'whop_01',confirm:'whop_01',patch:x});
+let called=0;
+const mock=async()=>{called++;return Response.json({success:true})};
+assert.equal((await updateCredential(env,patch({sandbox:true}),mock)).status,200);
+assert.equal(called,1);
+assert.equal((await updateCredential(env,patch({sandbox:'true'}),mock)).status,400);
+assert.equal(called,1);
+console.log('PASS: official Whop sandbox embed explicit; merchant flag is validated and safe');
