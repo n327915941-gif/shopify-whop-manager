@@ -1,4 +1,4 @@
-const VERSION = 'V26.0.0-preview';
+const VERSION = 'V26.0.0';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -547,6 +547,7 @@ small {
   <a href="/dashboard">可视化模式</a>
 </nav>
 <h1>Shopify × Whop Manager</h1>
+<p><a href="/checkout-preview" target="_blank" rel="noopener noreferrer">V26 双栏结账布局预览（不收款）</a></p>
 <small>
 ${VERSION} · 前后端通信诊断 · 订单只读查询
 · 无 D1 / KV · 收款未启用
@@ -596,7 +597,7 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
     <input id="paymentInput" placeholder="pay_..." aria-label="Payment ID">
     <button id="paymentCheck">查询支付与订单关联</button>
     <pre id="paymentOut" hidden></pre>
-    <h2>V25 外部订单导入</h2><p>仅支持已核实零运费、零税、零折扣的独立商品。地址待确认，不自动发货。</p><button id="v25Preview">导入安全检查</button><button id="v25Create">正式导入</button>
+    <h2>外部订单导入（V25 兼容模块）</h2><p>仅支持已核实零运费、零税、零折扣的独立商品。地址待确认，不自动发货。</p><button id="v25Preview">导入安全检查</button><button id="v25Create">正式导入</button>
   </section>
   <p>
     <small>
@@ -1959,6 +1960,10 @@ export default {
         payment_enabled: false,
         automatic_order_sync: false
       });
+    }
+    // Unsigned root is the admin entrance; signed root remains Shopify App Proxy.
+    if (u.pathname === '/') {
+      return Response.redirect(u.origin + '/dashboard',302);
     }
     // 双管理界面
     if (
