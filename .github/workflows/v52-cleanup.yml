@@ -1,0 +1,21 @@
+name: V52 Verified Shopify Snapshot Cleanup
+on:
+  pull_request:
+    paths:
+      - 'v41-shopify-snapshot.js'
+      - 'v52-privacy-cleanup.js'
+      - 'tests/v52-privacy-cleanup.test.js'
+      - '.github/workflows/v52-cleanup.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v52-privacy-cleanup.js
+      - run: node --test tests/v41-snapshot.test.js tests/v51-payment-reservation.test.js tests/v52-privacy-cleanup.test.js
