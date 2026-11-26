@@ -125,6 +125,16 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       h.textContent = groups.length > 1 ? 'Shipment ' + (group.group_index + 1) : 'Select shipping method';
       h.style.cssText = 'font-weight:600;margin-bottom:9px';
       wrapper.append(h);
+      if(!Array.isArray(group.options)||!group.options.length){
+        const noMethods=document.createElement('p');
+        noMethods.textContent='Shopify has no available delivery methods for this shipment and address.';
+        wrapper.append(noMethods);shipping.append(wrapper);continue;
+      }
+      const chosen=group.options.some(o=>o.handle===methods.get(group.group_index))?
+        methods.get(group.group_index):
+        group.options.some(o=>o.handle===group.selected_handle)?
+          group.selected_handle:
+          (group.options.length===1?group.options[0].handle:null);
       for (const option of group.options) {
         const label = document.createElement('label');
         label.style.cssText = 'display:flex;gap:10px;align-items:center;padding:10px 0;cursor:pointer';
@@ -132,15 +142,18 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         radio.type = 'radio';
         radio.name = 'v26-shipping-' + group.group_index;
         radio.value = option.handle;
-        radio.checked = group.selected_handle === option.handle;
+        radio.checked = chosen === option.handle;
         radio.addEventListener('change', () => {
           invalidateQuote();
           methods.set(group.group_index, option.handle);
-          const ordered = groups.map(g => methods.get(g.group_index) || '');
-          if (ordered.every(Boolean)) {
-            shippingHandles = ordered;
-            quote();
-          }
+          const ordered = groups.map(g=>{
+            const previous=methods.get(g.group_index);
+            return g.options.some(o=>o.handle===previous) ? previous :
+              (g.options.length===1?g.options[0].handle:'');
+          });
+          shippingHandles=ordered;
+          if(ordered.every(Boolean))quote();
+          else setStatus('Select a delivery method for each shipment to verify the final amount.');
         });
         const name = document.createElement('span');
         name.textContent = option.title;
@@ -253,7 +266,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       'Final Shopify amount verified. You may prepare a durable checkout intent; no payment is charged.';
     if (!data.shipping_groups) return;
     for (const group of data.shipping_groups) {
-      if (group.selected_handle) methods.set(group.group_index, group.selected_handle);
+      const valid=group.options.some(o=>o.handle===methods.get(group.group_index));
+      const selected=group.options.find(o=>o.handle===group.selected_handle);
+      if(!valid){
+        if(selected)methods.set(group.group_index,selected.handle);
+        else if(group.options.length===1)methods.set(group.group_index,group.options[0].handle);
+        else methods.delete(group.group_index);
+      }
     }
     showShipping(data.shipping_groups);
     // A Shopify-selected delivery option can appear checked even though it has
@@ -262,8 +281,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     const wanted = data.shipping_groups.map(group => {
       const selected = group.options.some(o => o.handle === group.selected_handle)
         ? group.selected_handle : null;
-      return methods.get(group.group_index) || selected ||
-        (group.options.length === 1 ? group.options[0].handle : '');
+      const choice=methods.get(group.group_index);
+      return group.options.some(o=>o.handle===choice)?choice:
+        selected || (group.options.length === 1 ? group.options[0].handle : '');
     });
     const requestKey = JSON.stringify({
       address: fieldData(), discount: discountInput.value.trim(), handles: wanted
