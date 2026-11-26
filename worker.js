@@ -3146,7 +3146,29 @@ body{color:var(--checkout-ink)}
         'The payment methods below use a separate test Plan ('+
         'USD '+Number(whop.price).toFixed(2)+
         '). This is NOT payment for the Shopify cart. Completing a test will NOT create a Shopify order.</p>')
-      .replace('</style>', '.v106-sandbox-warning{padding:12px 14px;border-radius:9px;background:#fff6dd;color:#79531a;font-size:12px;line-height:1.6;margin:12px 0}</style>');
+      .replace('</style>', `
+.v106-sandbox-warning{padding:12px 14px;border-radius:9px;background:#fff6dd;color:#79531a;font-size:12px;line-height:1.6;margin:12px 0}
+.shell .embed[data-initial-sandbox-preview="true"]{
+  display:block!important;position:relative;align-items:initial!important;
+  justify-content:initial!important;text-align:left!important;
+  width:100%;min-width:0;max-width:100%;padding:0!important;
+  background:#fff;border:0;overflow:visible;height:auto;
+}
+.shell #whop-sandbox-elements{
+  display:block!important;width:100%!important;min-width:0;
+  max-width:100%;min-height:440px;margin:0 auto;
+}
+.shell #whop-sandbox-elements>*{max-width:100%;min-width:0}
+.shell #whop-sandbox-elements iframe{max-width:100%;border:0}
+.shell #whop-sandbox-elements-status{
+  display:block;width:100%;max-width:100%;text-align:left;
+  padding:10px 12px!important;margin:12px 0 0!important;
+  border-radius:8px;background:#f1f6fb;line-height:1.5;overflow-wrap:anywhere;
+}
+@media(max-width:520px){
+  .shell #whop-sandbox-elements{min-height:520px}
+}
+</style>`);
   }
   // Show a safe startup diagnostic rather than hiding every Whop integration
   // failure behind a generic placeholder. No credentials or customer data.
