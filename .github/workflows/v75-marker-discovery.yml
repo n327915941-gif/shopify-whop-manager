@@ -1,0 +1,20 @@
+name: V75 Bounded Shopify Order Marker Discovery
+on:
+  pull_request:
+    paths:
+      - 'v75-order-marker-discovery.js'
+      - 'tests/v75-order-marker-discovery.test.js'
+      - '.github/workflows/v75-marker-discovery.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v75-order-marker-discovery.js
+      - run: node --test tests/v55-order-reconciliation.test.js tests/v70-order-create-outcome.test.js tests/v75-order-marker-discovery.test.js
