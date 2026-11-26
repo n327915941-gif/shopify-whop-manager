@@ -113,13 +113,21 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     clearWhop();
     const target=q('.embed');
     if (!target) return;
+    // V35 trial requires BOTH the verified backend switch and a signed reference.
+    // The previous legacy loader remains the default when either is missing.
+    const reference=String(data.checkout_reference||'');
+    const elementsTrial=data.whop_elements_metadata_test_enabled===true &&
+      /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(reference) &&
+      reference.length<3100;
     const node=document.createElement('div');
-    node.className='whop-checkout-embed';
-    node.setAttribute('data-whop-checkout-plan-id',plan);
-    node.setAttribute('data-whop-checkout-theme','light');
-    node.setAttribute('data-whop-checkout-prefill-email',fieldData().email);
-    node.setAttribute('data-whop-checkout-prefill-name',
-      [fieldData().firstName,fieldData().lastName].filter(Boolean).join(' '));
+    node.className=elementsTrial?'whop-elements-mount':'whop-checkout-embed';
+    if(!elementsTrial) {
+      node.setAttribute('data-whop-checkout-plan-id',plan);
+      node.setAttribute('data-whop-checkout-theme','light');
+      node.setAttribute('data-whop-checkout-prefill-email',fieldData().email);
+      node.setAttribute('data-whop-checkout-prefill-name',
+        [fieldData().firstName,fieldData().lastName].filter(Boolean).join(' '));
+    }
     node.style.cssText='width:100%;min-height:410px';
     target.replaceChildren(node);
     target.style.height='auto';
@@ -133,6 +141,39 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     const pay=q('.pay');
     if (pay) pay.hidden=true;
     status.textContent='WHOP LIVE TEST: payment may charge real money. No Shopify order is created by this test.';
+    if(elementsTrial) {
+      const trialStatus=document.createElement('p');
+      trialStatus.setAttribute('role','status');
+      trialStatus.style.cssText='font-size:12px;color:#825012;line-height:1.5;margin:8px 0';
+      trialStatus.textContent='Whop Elements metadata trial: loading official checkout. A real payment may be charged, but Shopify order sync is NOT active.';
+      node.before(trialStatus);
+      const script=document.createElement('script');
+      script.src='https://cdn.whop.com/elements/amber/elements.js';
+      script.setAttribute('data-whop-elements','');
+      script.async=true;
+      script.onerror=()=>{
+        if(whopNode===node)trialStatus.textContent='Whop Elements failed to load. Check blocked scripts, browser console and CSP.';
+      };
+      script.onload=()=>{
+        if(whopNode!==node)return;
+        try {
+          const factory=window.WhopElements;
+          if(typeof factory!=='function')throw Error('WhopElements unavailable');
+          // Official non-React API: checkout.create(options).create('checkout').mount(target).
+          const checkout=factory().checkout.create({
+            plan,
+            metadata:{shopify_checkout_reference:reference}
+          });
+          checkout.create('checkout').mount(node);
+          trialStatus.textContent='Whop Elements mounted with signed Shopify reference. Payment metadata echo and Shopify order creation remain UNVERIFIED.';
+        } catch {
+          trialStatus.textContent='Whop Elements could not mount. Check compatible SDK version and browser logs.';
+        }
+      };
+      document.head.append(script);
+      whopLoader=script;
+      return;
+    }
     const script=document.createElement('script');
     script.src='https://js.whop.com/static/checkout/loader.js';
     script.async=true;
