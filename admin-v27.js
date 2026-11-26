@@ -176,6 +176,81 @@ body[data-v27-mode="professional"] #v130-aux-tools button{margin:3px 6px 3px 0}
 @media(min-width:1100px){body[data-v27-mode="professional"] #accounts>.v125-diagnostic-zone>.v125-diagnostic-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:900px){body[data-v27-mode="professional"] #accounts .v130-overview-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:720px){body[data-v27-mode="professional"] main{padding:0 10px!important}body[data-v27-mode="professional"] #accounts .v130-overview-grid{grid-template-columns:1fr}body[data-v27-mode="professional"] #accounts>.v130-section,body[data-v27-mode="professional"] #accounts>.v125-diagnostic-zone,body[data-v27-mode="professional"] #accounts>#v100sandboxLab,body[data-v27-mode="professional"] #accounts>#v109credentialWorkspace{padding:14px!important}body[data-v27-mode="professional"] .v130-actions button{flex:1 1 160px}}
+
+/* v131 FIX: no flex-basis:100% on vertical cards. This caused giant cards,
+   sideways text and horizontal overflow in the v130 screenshot. */
+body[data-v27-mode="professional"] #accounts,
+body[data-v27-mode="professional"] #accounts *{min-width:0}
+body[data-v27-mode="professional"] #accounts{overflow-x:clip}
+body[data-v27-mode="professional"] #accounts>.v125-diagnostic-zone>.v125-diagnostic-grid{
+  display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;
+  align-items:start!important;gap:14px!important
+}
+body[data-v27-mode="professional"] #accounts .v125-tool-card{
+  display:block!important;box-sizing:border-box;width:100%;height:auto!important;
+  min-height:0!important;align-self:start!important;overflow:hidden;
+  padding:18px!important;line-height:1.5!important
+}
+body[data-v27-mode="professional"] #accounts .v125-tool-card>h2,
+body[data-v27-mode="professional"] #accounts .v125-tool-card>p,
+body[data-v27-mode="professional"] #accounts .v125-tool-card>pre,
+body[data-v27-mode="professional"] #accounts .v125-tool-card>[role="status"],
+body[data-v27-mode="professional"] #accounts .v125-tool-card>.v125-help{
+  flex:none!important;flex-basis:auto!important;min-height:0!important;
+  width:100%!important;max-width:100%!important;
+  box-sizing:border-box;overflow-wrap:anywhere;white-space:normal
+}
+body[data-v27-mode="professional"] #accounts .v125-tool-card>h2{
+  font-size:15px!important;line-height:1.45!important;
+  margin:0 0 8px!important;overflow-wrap:anywhere
+}
+body[data-v27-mode="professional"] #accounts .v125-tool-card>p{
+  margin:6px 0 12px!important;font-size:12px!important;
+  line-height:1.6!important;color:#5b6c7e!important
+}
+body[data-v27-mode="professional"] #accounts .v125-tool-card>.v125-help{
+  margin:10px 0!important;overflow:hidden
+}
+body[data-v27-mode="professional"] #accounts .v125-tool-card>pre{
+  margin:10px 0!important;white-space:pre-wrap!important;overflow:auto!important
+}
+body[data-v27-mode="professional"] #accounts .v125-tool-card>input,
+body[data-v27-mode="professional"] #accounts .v125-tool-card>textarea,
+body[data-v27-mode="professional"] #accounts .v125-tool-card>select{
+  box-sizing:border-box!important;display:block!important;
+  width:100%!important;max-width:100%!important;margin:6px 0!important
+}
+body[data-v27-mode="professional"] #accounts .v125-tool-card>.v130-actions{
+  display:flex!important;flex-wrap:wrap!important;gap:8px!important;
+  margin:10px 0!important;min-width:0!important
+}
+body[data-v27-mode="professional"] #accounts .v125-tool-card>.v130-actions button{
+  width:auto!important;max-width:100%!important;flex:0 1 auto!important;
+  overflow-wrap:anywhere!important;white-space:normal!important
+}
+body[data-v27-mode="professional"] #accounts .v130-overview-grid{
+  grid-template-columns:repeat(2,minmax(0,1fr));align-items:start
+}
+body[data-v27-mode="professional"] #accounts .v130-metric{
+  min-width:0;overflow:hidden;overflow-wrap:anywhere
+}
+body[data-v27-mode="professional"] #accounts .v130-metric:nth-child(3){
+  grid-column:1/-1
+}
+body[data-v27-mode="professional"] #accounts #v100sandboxLab{
+  min-width:0;overflow-wrap:anywhere
+}
+@media(max-width:900px){
+ body[data-v27-mode="professional"] #accounts>.v125-diagnostic-zone>.v125-diagnostic-grid{
+  grid-template-columns:minmax(0,1fr)!important
+ }
+}
+@media(max-width:640px){
+ body[data-v27-mode="professional"] #accounts .v130-overview-grid{
+  grid-template-columns:minmax(0,1fr)
+ }
+ body[data-v27-mode="professional"] #accounts .v130-metric:nth-child(3){grid-column:auto}
+}
 </style>`;
 const EXTRA_JS=String.raw`<script id="v27-admin">
 (() => {
