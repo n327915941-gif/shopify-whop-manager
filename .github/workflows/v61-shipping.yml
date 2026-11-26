@@ -1,0 +1,22 @@
+name: V61 Shopify Shipping Discount Verification
+on:
+  pull_request:
+    paths:
+      - 'v61-shipping-discount.js'
+      - 'v26-shopify-quote.js'
+      - 'tests/v61-shipping-discount.test.js'
+      - '.github/workflows/v61-shipping.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v26-shopify-quote.js
+      - run: node --check v61-shipping-discount.js
+      - run: node --test tests/v59-shopify-line-cost.test.js tests/v60-cart-total-residual.test.js tests/v61-shipping-discount.test.js
