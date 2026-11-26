@@ -1,0 +1,28 @@
+name: V68 Complete Shopify-Whop Staging Regression and Release Guard
+on:
+  pull_request:
+    paths:
+      - 'worker.js'
+      - 'v*.js'
+      - 'sandbox/**'
+      - 'tests/**'
+      - '.github/workflows/v68-all-regressions.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  full-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check top-level and standalone staging Worker
+        run: |
+          node --check worker.js
+          for f in v*.js; do node --check "$f"; done
+          node --check sandbox/shopify-encrypted-snapshot-test-worker.js
+      - name: Run every existing Node test, including historical regressions
+        run: node --test tests/*.test.js
