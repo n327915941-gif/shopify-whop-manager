@@ -47,6 +47,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   prepare.disabled=true;
   prepare.style.cssText='display:block;width:100%;padding:10px 12px;margin:6px 0 0;border:1px solid #c2d5e6;border-radius:8px;background:#eff6ff;color:#195680;cursor:pointer;font-weight:600';
   calculate.after(prepare);
+  // Shipping and totals recalculate automatically; no manual submit button.
+  calculate.remove();
   const prepareInfo=document.createElement('p');
   prepareInfo.id='v115-prepare-status';
   prepareInfo.setAttribute('role','status');
@@ -235,11 +237,11 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   function invalidateQuote() {
     window.dispatchEvent(new Event('shopify-dynamic-quote-invalidated'));
     prepare.disabled=true;
-    prepareInfo.textContent='Recalculate the Shopify final amount before preparing a checkout intent.';
+    prepareInfo.textContent='Updating Shopify final amount automatically; checkout intent temporarily unavailable.';
     quoteSequence++;
     clearWhop();
     if (payment) payment.setAttribute('data-quote-verified','false');
-    setStatus('Details changed. Recalculate the Shopify total before payment.');
+    setStatus('Details changed. Shopify will recalculate the final amount automatically.');
     setPaymentHint('Payment is paused until Shopify confirms the new shipping, tax and discount total.');
   }
   function renderQuote(data) {
@@ -348,7 +350,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         'Waiting for Shopify price verification. Complete the Shopify draft calculation and Whop Sandbox configuration if needed.' :
         !data.payment_reconciliation_ready ? 'Shipping, tax, duty and discount totals must reconcile before payment.' :
         data.ready ? 'Whop payment requires a verified Sandbox account and a plan matching the final total.' :
-        'Choose a shipping method and calculate a verified final total.');
+        'Choose a shipping method. Shopify will update the verified total automatically.');
     }
 
   }
@@ -357,18 +359,12 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     const f = fieldData();
     if (!complete(f)) {
       setStatus('Enter email, shipping address, city, state and ZIP to calculate shipping.','error');
-      const incomplete=['input[placeholder="Email"]','input[placeholder="Last name"]',
-        'input[placeholder="Address"]','input[placeholder="City"]',
-        'select[aria-label="State"]','input[placeholder="ZIP code"]']
-        .map(q).find(el=>el&&!el.value.trim());
-      incomplete?.focus();
+      // Auto-requote must never steal focus while customers are typing.
       return;
     }
     busy = true;
     const requestSequence=++quoteSequence;
     setStatus('Checking shipping, tax and discounts with Shopify...');
-    calculate.disabled=true;
-    calculate.textContent='Calculating…';
     apply.disabled = true;
     try {
       const body = {...f,shippingHandles,discountCode:discountInput.value.trim()};
@@ -389,8 +385,6 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     } finally {
       busy = false;
       apply.disabled = !!busy || !discountInput.value.trim();
-      calculate.disabled=false;
-      calculate.textContent='Recalculate shipping & total';
       if(pendingQuote){pendingQuote=false;quote();}
     }
   }
@@ -430,7 +424,6 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         lastQuote.total_estimated===false);
     }
   });
-  calculate.addEventListener('click',()=>{invalidateQuote();quote();});
   function scheduleAutoQuote() {
     clearTimeout(autoQuoteTimer);
     autoQuoteTimer = setTimeout(() => {
