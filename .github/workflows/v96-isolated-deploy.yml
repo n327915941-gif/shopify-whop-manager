@@ -1,0 +1,47 @@
+name: V96 Isolated Shopify Read-only Deployment
+on:
+  workflow_dispatch:
+    inputs:
+      acknowledgement:
+        description: 'Type DEPLOY_ISOLATED_READONLY; never deploy production checkout'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: isolated-shopify-readonly-deploy
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: ${{ inputs.acknowledgement == 'DEPLOY_ISOLATED_READONLY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check allowlisted Worker and existing read-only tests
+        run: node --test tests/v74-admin-schema-check.test.js tests/v89-readback-schema.test.js tests/v94-readback-panel.test.js tests/v95-readonly-boundary.test.js
+      - name: Check safe Wrangler config
+        run: |
+          node -e "const fs=require('fs');let c=JSON.parse(fs.readFileSync('sandbox/wrangler.v95.jsonc','utf8'));if(c.main!=='v95-readonly-entrypoint.js'||c.name!=='shopify-whop-schema-readonly-v95'||c.routes||c.route||c.workers_dev!==true||c.vars.SHOPIFY_TEST_ALLOW_WRITE!=='false'||c.vars.SHOPIFY_TEST_DOMAIN!=='jxm0cd-e8.myshopify.com')process.exit(1)"
+      - name: Bundle without uploading or deploying
+        run: npx --yes wrangler@4 deploy --dry-run --config sandbox/wrangler.v95.jsonc --outdir /tmp/v96-verify
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: shopify-isolated-readonly
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy only separate isolated diagnostic Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4'
+          command: deploy --config sandbox/wrangler.v95.jsonc
+      - name: Verify no production Worker routes were configured
+        run: |
+          node -e "const fs=require('fs');let c=JSON.parse(fs.readFileSync('sandbox/wrangler.v95.jsonc','utf8'));if(c.routes||c.route||c.workers_dev!==true)process.exit(1)"
