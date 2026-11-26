@@ -1922,7 +1922,26 @@ export default {
         if(!store?.enabled) return reply({error:'Shopify store unavailable'},404);
         const cart=v26ParseCart(u.searchParams.get('data'));
         const result=await v26ShopifyQuote(store,cart,body);
-        return reply({version:VERSION,store:meta.store,...result,whop_payment_ready:false});
+        // Live Whop test is opt-in per bound merchant and only after a non-estimated
+        // Shopify quote including selected shipping and an applicable discount.
+        let whop_test=null;
+        let whop_test_reason=null;
+        const profile=cfg.whops[store.whop_profile];
+        if(profile?.embed_test_enabled===true && result.ready===true && result.total_estimated===false) {
+          try {
+            whop_test=await v26VerifyWhopEmbedPlan(profile,result.total_cents,store.whop_profile);
+          } catch(err) {
+            whop_test_reason=err.message;
+          }
+        }
+        return reply({
+          version:VERSION,store:meta.store,...result,
+          whop_test_plan_id:whop_test?.plan||null,
+          whop_test_profile:whop_test?.profile||null,
+          whop_test_reason,
+          whop_payment_ready:false,
+          automatic_order_sync:false
+        });
       } catch(err) {
         return reply({error:'Shipping/discount quote unavailable',reason:err.message},422);
       }
@@ -1952,7 +1971,7 @@ export default {
             'Cache-Control':'no-store',
             'X-Content-Type-Options':'nosniff',
             'Referrer-Policy':'no-referrer',
-            'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' https://js.whop.com; style-src 'unsafe-inline'; img-src https: data:; frame-src https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
           }
         });
       } catch(e) {
@@ -2524,7 +2543,7 @@ function v26Escape(v) {
 async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId) {
   const plan=String(profile.embed_test_plan_id||'');
   if(!/^plan_[A-Za-z0-9]+$/.test(plan)) throw Error('Bound Whop embed test plan missing');
-  const response=await fetch('https://api.whop.com/api/v1/variants/'+encodeURIComponent(plan),{
+  const response=await fetch('https://api.whop.com/api/v1/plans/'+encodeURIComponent(plan),{
     method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{
       'Authorization':'Bearer '+profile.api_key,
@@ -2536,10 +2555,10 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId) {
   const result=await response.json();
   const expectedPrice=totalCents/100;
   if(result.id!==plan ||
-     result.account?.id!==profile.account_id ||
+     result.company?.id!==profile.account_id ||
      result.product?.id!==profile.product_id ||
      result.currency?.toLowerCase()!=='usd' ||
-     result.billing_type!=='one_time' ||
+     result.plan_type!=='one_time' ||
      result.billing_period!=null ||
      Number(result.initial_price)!==expectedPrice ||
      Number(result.renewal_price||0)!==0) {
