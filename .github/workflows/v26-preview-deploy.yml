@@ -1,0 +1,38 @@
+name: Deploy V26 Isolated Layout Preview
+
+on:
+  push:
+    branches:
+      - v26-checkout
+    paths:
+      - 'checkout-v26.js'
+      - 'preview-worker.js'
+      - 'wrangler.preview.toml'
+      - '.github/workflows/v26-preview-deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v26-preview-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate preview Worker and page syntax
+        run: |
+          node --check checkout-v26.js
+          node --check preview-worker.js
+      - name: Deploy separate V26 preview Worker (no production bindings)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config wrangler.preview.toml
