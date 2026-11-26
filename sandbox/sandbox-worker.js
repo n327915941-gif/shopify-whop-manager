@@ -197,6 +197,44 @@ button.addEventListener('click',async()=>{
 })();
 </script></body></html>`;
 
+// V22: inspect only exact sandbox payment, never expose card/customer details.
+export function summarizeSandboxReceipt(payment,expectedId,companyId) {
+  if(!payment||typeof payment!=='object'||payment.id!==expectedId)
+    return {verified:false,reason:'payment_id_mismatch',order_creation_allowed:false};
+  const owner=payment.company?.id??payment.account?.id??
+    payment.company_id??payment.account_id??null;
+  if(owner!==companyId)
+    return {verified:false,reason:'company_mismatch',order_creation_allowed:false};
+  const planId=payment.plan?.id??payment.plan_id??payment.variant?.id??null;
+  const productId=payment.product?.id??payment.product_id??null;
+  const rawMetadata=payment.metadata;
+  const metadata=rawMetadata&&typeof rawMetadata==='object'&&!Array.isArray(rawMetadata)
+    ?rawMetadata:null;
+  // Never echo metadata values: user information or checkout secrets might be present.
+  const status=typeof payment.status==='string'?payment.status.slice(0,40):null;
+  const substatus=typeof payment.substatus==='string'?payment.substatus.slice(0,40):null;
+  const amount=typeof payment.amount==='number'||typeof payment.amount==='string'
+    ?String(payment.amount):null;
+  const currency=typeof payment.currency==='string'?payment.currency.toLowerCase():null;
+  const isPaid=status==='paid'&&substatus==='succeeded';
+  const isExact=currency==='usd'&&amount!==null&&
+    /^1(?:\\.0{1,2})?$/.test(amount);
+  return {
+    verified:isPaid&&isExact&&planId===EMBED_PLAN,
+    reason:!isPaid?'payment_not_confirmed':
+      !isExact?'payment_amount_or_currency_mismatch':
+      planId!==EMBED_PLAN?'plan_not_matched':'sandbox_payment_status_amount_and_plan_matched',
+    payment_id:expectedId,status,substatus,currency,amount,
+    plan_id:typeof planId==='string'?planId:null,
+    product_id:typeof productId==='string'?productId:null,
+    metadata_present:metadata!==null,
+    metadata_keys:metadata?Object.keys(metadata)
+      .filter(k=>/^[A-Za-z0-9_]{1,100}$/.test(k)).slice(0,20):[],
+    metadata_value_exposed:false,
+    order_creation_allowed:false,automatic_order_sync:false
+  };
+}
+
 export function createSandboxHandler(fetchImpl=fetch){
   return async function handler(request,env){
     const url=new URL(request.url);
@@ -218,12 +256,32 @@ export function createSandboxHandler(fetchImpl=fetch){
       company_id_configured:businessValid(env.WHOP_SANDBOX_COMPANY_ID),
       check_token_configured:tokenValid(env.SANDBOX_CHECK_TOKEN)
     });
-    if(!['/api-check','/catalog','/embed-check'].includes(url.pathname))return reply({error:'Not found'},404);
+    if(!['/api-check','/catalog','/embed-check','/receipt-check'].includes(url.pathname))return reply({error:'Not found'},404);
     if(!tokenValid(env.SANDBOX_CHECK_TOKEN)||
       request.headers.get('X-Sandbox-Check-Token')!==env.SANDBOX_CHECK_TOKEN)
       return reply({error:'Unauthorized'},401);
     if(!env.WHOP_SANDBOX_API_KEY||!businessValid(env.WHOP_SANDBOX_COMPANY_ID))
       return reply({error:'Missing sandbox key or company ID'},503);
+    if(url.pathname==='/receipt-check') {
+      const id=url.searchParams.get('payment_id');
+      if(!/^pay_[A-Za-z0-9]{3,100}$/.test(id||''))
+        return reply({error:'Valid sandbox payment ID required'},400);
+      let api;
+      try {
+        api=await fetchImpl(new URL('payments/'+encodeURIComponent(id),base),{
+          method:'GET',redirect:'manual',signal:AbortSignal.timeout(10000),
+          headers:{Authorization:'Bearer '+env.WHOP_SANDBOX_API_KEY,
+            Accept:'application/json'}
+        });
+      }catch{return reply({error:'Sandbox payment lookup unavailable'},502);}
+      if(!api.ok)return reply({verified:false,reason:'payment_lookup_failed',
+        upstream_status:api.status,order_creation_allowed:false},502);
+      let payment;
+      try{payment=await api.json();}
+      catch{return reply({verified:false,reason:'invalid_payment_response'},502);}
+      return reply({mode:'sandbox',read_only:true,
+        ...summarizeSandboxReceipt(payment,id,env.WHOP_SANDBOX_COMPANY_ID)});
+    }
     if(url.pathname==='/embed-check') {
       if(env.WHOP_SANDBOX_COMPANY_ID!==EMBED_COMPANY)
         return reply({ready:false,reason:'wrong_sandbox_business'},409);
