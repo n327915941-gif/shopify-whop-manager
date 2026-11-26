@@ -111,6 +111,7 @@ el('catalog').addEventListener('click',()=>run('catalog'));
 el('recent').addEventListener('click',()=>run('recent-payments'));
 })();
 </script></body></html>`;
+const SANDBOX_BUILD='v26-signed-metadata-diagnostics';
 const EMBED_PLAN='plan_qPTerllrdvJsJ';
 const EMBED_PRODUCT='prod_MLz3uYzYkWZ3w';
 const EMBED_COMPANY='biz_ukZR6ReoaEcKAE';
@@ -146,6 +147,7 @@ white-space:pre-wrap;overflow-wrap:anywhere}
 .note{color:#9c5608}.price{font-weight:700}
 </style></head><body><main>
 <h1>Whop 官方 Elements · Sandbox 测试</h1>
+<p><strong>测试版本：v26-signed-metadata-diagnostics</strong></p>
 <p>商户 Bright Loom · Shopify Checkout Test · <span class="price">$1.00 USD / One-time</span></p>
 <p class="note">这里仅测试 Whop Sandbox，不会自动创建 Shopify 订单。
 请勿输入真实银行卡。确认要进行模拟付款后，才操作组件中的测试支付。</p>
@@ -168,7 +170,17 @@ button.addEventListener('click',async()=>{
   const response=await fetch('/embed-check',{headers:{'X-Sandbox-Check-Token':token},
    cache:'no-store'});
   const r=await response.json();
-  if(!response.ok || r.ready!==true || !r.sandbox_checkout_reference){
+  if(!response.ok || r.ready!==true ||
+     r.build!=='v26-signed-metadata-diagnostics' ||
+     typeof r.sandbox_checkout_reference!=='string'){
+   log.textContent='当前浏览器代码与 Worker 后端版本不一致，请刷新后重新验证。';
+   button.disabled=false;return;
+  }
+  if(!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(r.sandbox_checkout_reference)){
+   log.textContent='签名交易标识格式异常，拒绝启动付款。';
+   button.disabled=false;return;
+  }
+  if(false){
    log.textContent='验证未通过：'+(r.reason||'unknown')+' / HTTP '+response.status;
    button.disabled=false;return;
   }
@@ -382,6 +394,13 @@ export function createSandboxHandler(fetchImpl=fetch){
     if(url.pathname==='/embed-complete')return reply({mode:'sandbox',
       message:'Checkout returned. Confirm payment independently from Whop Sandbox dashboard.',
       shopify_order_created:false});
+    if(url.pathname==='/build-check')return reply({
+      mode:'sandbox',build:SANDBOX_BUILD,
+      signed_checkout_metadata_enabled:true,
+      checkout_metadata_key:'sandbox_checkout_reference',
+      payment_capture_from_worker:false,order_creation_allowed:false,
+      production_worker_untouched:true,database_required:false
+    });
     if(url.pathname==='/health')return reply({
       mode:'sandbox',read_only:true,payments_enabled:false,order_sync:false,
       database_required:false,
@@ -438,7 +457,7 @@ export function createSandboxHandler(fetchImpl=fetch){
           status:variants.status,companyId:env.WHOP_SANDBOX_COMPANY_ID})};
       const ready=sandboxPlanReady(catalog);
       const sandbox_checkout_reference=ready?await issueSandboxReference(env.SANDBOX_CHECK_TOKEN):null;
-      return reply({mode:'sandbox',ready,sandbox_checkout_reference,reason:ready?'verified_sandbox_plan':'plan_or_price_mismatch',
+      return reply({mode:'sandbox',build:SANDBOX_BUILD,ready,sandbox_checkout_reference,reason:ready?'verified_sandbox_plan':'plan_or_price_mismatch',
         plan_id:ready?EMBED_PLAN:null,amount_usd:ready?'1.00':null,
         payments_are_sandbox_only:true,automatic_order_sync:false},ready?200:409);
     }
