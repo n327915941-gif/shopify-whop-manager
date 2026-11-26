@@ -13,7 +13,15 @@ const env={CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),
  WHOP_ACCOUNTS:JSON.stringify({whop_01:whop})};
 let calls=[];
 const mock=async(url,options)=>{
- calls.push(JSON.parse(options.body));
+ if(options.method==='GET')return Response.json({success:true,result:{bindings:[
+  {name:'SHOPIFY_STORES',type:'plain_text',text:env.SHOPIFY_STORES},
+  {name:'WHOP_ACCOUNTS',type:'secret_text'},
+  {name:'ADMIN_TOKEN',type:'secret_text'}
+ ]}});
+ const payload=JSON.parse(await options.body.get('settings').text());
+ const bindings=payload.bindings;
+ assert.equal(bindings.find(b=>b.name==='WHOP_ACCOUNTS').type,'inherit');
+ calls.push({text:bindings.find(b=>b.name==='SHOPIFY_STORES').text});
  return Response.json({success:true,result:{id:'updated'}});
 };
 const request=patch=>({kind:'shopify',id:'store_01',confirm:'store_01',patch});
