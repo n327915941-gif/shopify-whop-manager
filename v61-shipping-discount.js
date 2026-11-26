@@ -33,7 +33,7 @@ export function v61VerifyDeliveryDiscounts(groups,expectedHandles){
   let off=0;
   for(const alloc of allocations){
    const n=parseMoney(alloc?.discountedAmount);
-   if(n===null||alloc?.targetType!=='SHIPPING')
+   if(n===null||alloc?.targetType!=='SHIPPING_LINE')
     return fail('shipping_allocation_invalid_or_wrong_target');
    off+=n;
    if(!Number.isSafeInteger(off))
