@@ -1,0 +1,25 @@
+name: Signed Checkout Whop Embed UI Guard
+on:
+  pull_request:
+    paths:
+      - 'worker.js'
+      - 'v26-client.js'
+      - 'tests/v26-smoke.mjs'
+      - 'tests/live-checkout-embed-guard.mjs'
+      - '.github/workflows/live-checkout-embed-guard.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.js
+      - run: node --check v26-client.js
+      - run: node tests/live-checkout-embed-guard.mjs
+      - run: node tests/v26-smoke.mjs
+      - run: node tests/dashboard-binding-flow.mjs

@@ -552,7 +552,7 @@ small {
   <a href="/dashboard">可视化模式</a>
 </nav>
 <h1>Shopify × Whop Manager</h1>
-<p><a href="/checkout-preview" target="_blank" rel="noopener noreferrer">V26 双栏结账布局预览（不收款）</a></p>
+<p><a href="/checkout-preview" target="_blank" rel="noopener noreferrer">结账布局演示（静态，不加载 Whop）</a> · 真实 Whop 收银请从对应 Shopify 店铺的购物车 Checkout 按钮进入。</p>
 <small>
 ${VERSION} · 前后端通信诊断 · 订单只读查询
 · 无 D1 / KV · 收款未启用
@@ -2005,7 +2005,9 @@ export default {
         let whop_test=null;
         let whop_test_reason=null;
         const profile=cfg.whops[store.whop_profile];
-        if(store.whop_embed_test_enabled===true && profile?.enabled===true && result.ready===true && result.total_estimated===false) {
+        if(store.whop_embed_test_enabled===true && profile?.enabled===true &&
+           result.ready===true && result.payment_reconciliation_ready===true &&
+           result.total_estimated===false) {
           try {
             whop_test=await v26VerifyWhopEmbedPlan(profile,result.total_cents,store.whop_profile,store.whop_embed_test_plan_id);
           } catch(err) {
@@ -2017,7 +2019,8 @@ export default {
           whop_test_plan_id:whop_test?.plan||null,
           whop_test_profile:whop_test?.profile||null,
           whop_test_reason,
-          whop_payment_ready:false,
+          whop_payment_ready:!!whop_test && result.payment_reconciliation_ready===true,
+          whop_live_test_only:true,
           automatic_order_sync:false
         });
       } catch(err) {
@@ -2054,8 +2057,8 @@ export default {
         if (!s?.enabled) return reply({error:'Store unavailable'},404);
         const cart = v26ParseCart(u.searchParams.get('data'));
         const verified = await v26CartSnapshot(s,cart);
-        // Whop payment is not loaded before a verified shipping+discount quote.
-        // Previously configured test plans remain available in isolated embed tests.
+        // Signed Shopify cart, not a static demo. The actual Whop plan will
+        // be fetched after a complete shipping/tax/discount quote on POST.
         const whopEmbed=null;
         return new Response(v26RenderCartPreview(verified,whopEmbed),{
           headers:{
@@ -2534,7 +2537,7 @@ export function checkoutPreviewHtml() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Checkout layout preview · V26</title>
+<title>Checkout UI demonstration — no payments</title>
 <style>
 :root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:#242424;font-size:14px}
 *{box-sizing:border-box}
@@ -2770,6 +2773,7 @@ function v26RenderCartPreview(cart, whop = null) {
 .v27-steps{display:flex;justify-content:center;gap:28px;padding:12px 16px;border-bottom:1px solid #e5ebf2;background:#fff;color:#536579;font-size:12px;font-weight:600}
 .v27-steps span:first-child{color:#1476b8}
 .shell .payment-choice,.shell .secondary-choice,.shell button.pay,.shell .express{display:none!important}
+.shell .live-status{padding:10px 16px;background:#f1f6fb;color:#36536e;border-bottom:1px solid #e0e8f0;font-size:12px;text-align:center}
 .shell .embed{border-radius:8px;min-height:180px;height:auto;padding:26px 20px;background:#f6f9fc}
 .shell .payment-slot{border-color:#dce4ed}
 .shell .field input:focus,.shell .field select:focus{box-shadow:0 0 0 3px #8ac6ec55;border-color:#1875b4}
@@ -2783,8 +2787,14 @@ function v26RenderCartPreview(cart, whop = null) {
     .replace('<div class="preview">','<div class="v27-steps" aria-label="Checkout steps"><span>1 · Contact</span><span>2 · Delivery</span><span>3 · Payment</span></div><div class="preview">')
     .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
     .replaceAll('$59.98',money(cart.total))
-    .replace('V26 layout preview only.','V26 verified Shopify cart preview — '+v26Escape(cart.store)+'.')
-    .replace('Customer fields can be edited for visual testing; data is not submitted or saved. Payments and orders remain disabled.','Base product prices are from Shopify. Contact and address data will be sent to Shopify when calculating shipping. Whop payment and order creation remain disabled.')
+    .replace('<div class="preview">','<div class="live-status">')
+    .replace('V26 layout preview only.','Secure Shopify cart · '+v26Escape(cart.store)+'.')
+    .replace('Customer fields can be edited for visual testing; data is not submitted or saved. Payments and orders remain disabled.','Complete contact and delivery details. Payment appears after Shopify totals and the bound Whop price are verified. Do not complete a live payment until order sync has passed acceptance testing.')
+    .replace('<div class="payment-choice"><label><input type="radio" checked disabled> Credit card</label><div class="brands">VISA · Mastercard · AMEX</div></div>','')
+    .replace('<div class="secondary-choice"><label><input type="radio" disabled> Google Pay</label></div>','')
+    .replace('<button type="button" class="pay" disabled>Pay now</button>','')
+    .replace('<p class="terms">Payment powered by Whop (integration pending verification)</p>','<p class="terms">Payment is processed by Whop after verified pricing. Shopify order sync is not yet enabled for checkout.</p>')
+    .replace('Reserved embed region. No card information is collected on this preview.<br>Activation requires a valid Whop plan and verified order total.','Enter your delivery details and calculate shipping. The official Whop checkout will load here only after total and tax verification.')
     .replace('Estimated taxes</span><span>$0.00','Estimated taxes</span><span>Not calculated');
   // Whop's official component is used as-is. No custom card collection.
   if(whop?.plan) {
