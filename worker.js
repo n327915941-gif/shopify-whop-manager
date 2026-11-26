@@ -1927,9 +1927,9 @@ export default {
         let whop_test=null;
         let whop_test_reason=null;
         const profile=cfg.whops[store.whop_profile];
-        if(profile?.embed_test_enabled===true && result.ready===true && result.total_estimated===false) {
+        if(store.whop_embed_test_enabled===true && profile?.enabled===true && result.ready===true && result.total_estimated===false) {
           try {
-            whop_test=await v26VerifyWhopEmbedPlan(profile,result.total_cents,store.whop_profile);
+            whop_test=await v26VerifyWhopEmbedPlan(profile,result.total_cents,store.whop_profile,store.whop_embed_test_plan_id);
           } catch(err) {
             whop_test_reason=err.message;
           }
@@ -2541,8 +2541,8 @@ function v26Escape(v) {
   return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
-async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId) {
-  const plan=String(profile.embed_test_plan_id||'');
+async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
+  const plan=String(storePlan||profile.embed_test_plan_id||'');
   if(!/^plan_[A-Za-z0-9]+$/.test(plan)) throw Error('Bound Whop embed test plan missing');
   const response=await fetch('https://api.whop.com/api/v1/plans/'+encodeURIComponent(plan),{
     method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
