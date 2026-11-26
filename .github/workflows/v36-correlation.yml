@@ -1,0 +1,25 @@
+name: V36 Payment Metadata Verification
+on:
+  pull_request:
+    paths:
+      - 'worker.js'
+      - 'v32-whop-payment.js'
+      - 'v34-checkout-correlation.js'
+      - 'v36-payment-correlation.js'
+      - 'tests/v36-*.test.js'
+      - '.github/workflows/v36-correlation.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax checks
+        run: node --check worker.js && node --check v32-whop-payment.js && node --check v36-payment-correlation.js
+      - name: Correlation negative and tampering tests
+        run: node --test tests/v36-payment-correlation.test.js
