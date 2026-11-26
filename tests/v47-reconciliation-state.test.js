@@ -19,7 +19,7 @@ test('even complete Shopify/Whop audit cannot create or retry orders',()=>{
 for(const [label,change,state] of [
  ['no evidence',()=>null,'UNVERIFIED'],
  ['bad payment',x=>({...x,metadata_reference_matched:false}),'PAYMENT_UNVERIFIED'],
- ['unverified amount',x=>({...x,payment_quote_checks_passed:false}),'PAYMENT_UNVERIFIED'],
+ ['unverified amount',x=>({...x,payment_identity_verified:false,payment_quote_checks_passed:false}),'PAYMENT_UNVERIFIED'],
  ['lock lookup down',x=>({...x,shopify_lock_checked:false}),'SHOPIFY_STATE_UNKNOWN'],
  ['pending lock',x=>({...x,shopify_lock_present:true}),'LOCK_PRESENT'],
  ['existing order',x=>({...x,existing_order_in_recent_sample:true}),'ORDER_OBSERVED'],
