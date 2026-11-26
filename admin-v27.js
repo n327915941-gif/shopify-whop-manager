@@ -1125,6 +1125,42 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      ' '+r.data.currency+'；'+r.data.items+' 行商品；未付款。':
      '预检失败 HTTP '+r.response.status+'：'+String(r.data.reason||r.data.error||'未知错误');
  });
+ // Read-only reconciliation for previously locked ci_ after Whop 403.
+ const inspectButton=document.createElement('button');
+ inspectButton.id='v134inspectLocked';
+ inspectButton.type='button';
+ inspectButton.textContent='核查已锁定 Whop 收银配置（只读）';
+ const inspectStatus=document.createElement('div');
+ inspectStatus.setAttribute('role','status');
+ inspectStatus.setAttribute('aria-live','polite');
+ inspectStatus.style.cssText='padding:8px 0;white-space:pre-wrap;overflow-wrap:anywhere';
+ checkPanel.append(inspectButton,inspectStatus);
+ inspectButton.addEventListener('click',async()=>{
+   const id=$('v118intent').value.trim(),store=$('v100store')?.value;
+   if(!store||!/^ci_[a-f0-9]{56}$/.test(id)){
+     inspectStatus.textContent='请先选择店铺并输入完整 ci_ 结账意图。';return;
+   }
+   const result=await diagnosticPost('/admin/sandbox-locked-checkout-inspect',
+     {store_id:store,intent_id:id},inspectButton,inspectStatus);
+   if(!result)return;
+   const d=result.data;
+   if(!result.response.ok||!d.ok){
+     inspectStatus.textContent='只读核查失败 HTTP '+result.response.status+
+       '：'+String(d.reason||d.error||'未知错误')+
+       '。当前 ci_ 保持锁定，不要重复创建。';return;
+   }
+   const lines=[
+     'Shopify 状态：'+d.shopify_state,
+     'Shopify 已核验金额：$'+(d.shopify_amount_cents/100).toFixed(2)+' USD',
+     'Whop 找到的匹配配置：'+d.matched_configurations+
+       '，金额和所属账户完整验证：'+d.verified_configurations,
+     ...(d.configurations||[]).map(x=>'配置：'+x.checkout_id+
+       ' / '+x.variant_id+' / $'+(x.amount_cents/100).toFixed(2)),
+     '结果：'+d.conclusion,
+     '当前只读检查不会解锁、创建配置或创建 Shopify 订单。'
+   ];
+   inspectStatus.textContent=lines.join('\\n');
+ });
  sandboxCreateButton.addEventListener('click',async()=>{
    const cur=checkoutPreflight;
    if(!cur||cur.id!==$('v118intent').value.trim()||cur.store!==$('v100store').value){
@@ -1208,6 +1244,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      'Whop Sandbox → Bright Loom → Payments → 已完成的付款详情 → Payment ID。示例格式：pay_后跟字母数字。它不是 Shopify 订单号；请勿填写正式环境的支付记录。');
    hint($('v118intent'),'在哪里找 ci_ Checkout Intent ID？',
      '从 Shopify 店铺购物车进入我们自定义 Checkout，填写配送资料并完成自动报价后，点击 Verify Shopify checkout intent (no payment)。页面会显示 Shopify checkout intent saved: ci_...，复制整段。旧意图如果因 Whop 创建失败进入 checkout_preparing，必须先核对状态，不能重复创建。');
+   hint($('v134inspectLocked'),'什么时候使用锁定配置核查？',
+     '当 Whop 返回 HTTP 403 或网络不确定时，原 ci_ 进入 checkout_preparing 安全锁定。点击此按钮只读取 Shopify 记录和 Whop Sandbox 配置清单，不扣款、不重新创建，也不自动解锁。');
    hint($('v119sandboxCreate'),'动态 Checkout 的 ch_ 和 plan_ 从哪里来？',
      '先使用上面的 ci_ 预检，再创建 Whop Sandbox 动态收银配置。成功返回 checkout_id（ch_...）和 variant_id（plan_...）；这两个 ID 由服务器保存，通常不需要手工填写，也不应使用固定 $1 测试 Plan 冒充 Shopify 购物车付款。');
    hint($('v118scope'),'Shopify 店铺权限从哪里看？',
