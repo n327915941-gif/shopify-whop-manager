@@ -5,6 +5,7 @@ on:
       - 'worker.js'
       - 'whop-order-webhook-gate.js'
       - 'tests/whop-order-webhook-gate.mjs'
+      - 'tests/whop-queue-ingress.mjs'
       - '.github/workflows/whop-order-webhook-gate.yml'
 permissions:
   contents: read
@@ -20,5 +21,6 @@ jobs:
       - run: node --check worker.js
       - run: node --check whop-order-webhook-gate.js
       - run: node tests/whop-order-webhook-gate.mjs
+      - run: node tests/whop-queue-ingress.mjs
       - run: node tests/v27-smoke.mjs
       - run: node tests/dashboard-binding-flow.mjs
