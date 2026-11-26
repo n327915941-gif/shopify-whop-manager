@@ -141,7 +141,7 @@ async function test(kind, p) {
     const r = await fetch(
       kind === 'shopify'
         ? 'https://' + p.domain + '/admin/oauth/access_token'
-        : 'https://api.whop.com/api/v1/products/' +
+        : (p.sandbox===true?'https://sandbox-api.whop.com/api/v1/products/':'https://api.whop.com/api/v1/products/') +
           encodeURIComponent(p.product_id),
       {
         redirect: 'manual',
@@ -2290,7 +2290,7 @@ export default {
       if (!w.enabled) return reply({error:'Whop profile disabled'},404);
       if (!/^pay_[A-Za-z0-9]{1,100}$/.test(payment)) return reply({error:'Invalid payment ID'},400);
       try {
-        const r = await fetch('https://api.whop.com/api/v1/payments/'+encodeURIComponent(payment),{
+        const r = await fetch((w.sandbox===true?'https://sandbox-api.whop.com/api/v1/payments/':'https://api.whop.com/api/v1/payments/')+encodeURIComponent(payment),{
           redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+w.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}
         });
         if (!r.ok) return reply({error:'Whop payment lookup failed',http_status:r.status},502);
