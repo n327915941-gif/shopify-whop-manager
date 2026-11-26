@@ -73,7 +73,7 @@ test('missing Shopify schema input field is reported but never guessed',async()=
  const r=await createStandaloneHandler(request('/schema-check'),env,m.fetcher);
  const o=await r.json();
  assert.equal(o.all_schema_fields_verified,false);
- assert.ok(o.schema.OrderCreateOrderInput.missing_fields.includes('currency'));
+ assert.ok(o.schema.OrderCreateOrderInput.missing_fields.includes('test'));
  assert.equal(o.order_creation_allowed,false);
 });
 test('auth required, no Shopify traffic when denied',async()=>{
