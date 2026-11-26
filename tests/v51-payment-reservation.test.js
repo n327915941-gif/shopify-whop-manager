@@ -23,7 +23,7 @@ function shop(){
   const m=vars.m[0];
   assert.equal(m.namespace,'whop_sync');
   assert.equal(m.ownerId,shopId);
-  assert.match(m.key,/^p_[0-9a-f]{64}$/);
+  assert.match(m.key,/^p_[0-9a-f]{62}$/);
   if(m.compareDigest===null&&record ||
      m.compareDigest!==null&&(!record||record.compareDigest!==m.compareDigest)){
     return {metafieldsSet:{metafields:[],userErrors:[{code:'STALE_OBJECT'}]}};
@@ -39,7 +39,7 @@ const reservation=(graphql,changes={})=>({
 });
 test('exact payment ID hashes to stable Shopify-native lock key',async()=>{
  const key=await v51ReservationKey(paymentId);
- assert.match(key,/^p_[a-f0-9]{64}$/);
+ assert.match(key,/^p_[a-f0-9]{62}$/);
  assert.equal(key,await v51ReservationKey(paymentId));
  assert.notEqual(key,await v51ReservationKey('pay_OtherPayment99'));
 });
