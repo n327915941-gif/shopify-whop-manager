@@ -1,0 +1,20 @@
+name: V92 Complete Transaction Readback Schema
+on:
+  pull_request:
+    paths:
+      - 'sandbox/shopify-admin-schema-check-worker.js'
+      - 'tests/v89-readback-schema.test.js'
+      - '.github/workflows/v92-transaction-count-schema.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/shopify-admin-schema-check-worker.js
+      - run: node --test tests/v74-admin-schema-check.test.js tests/v89-readback-schema.test.js tests/v91-exact-paid-transaction-readback.test.js
