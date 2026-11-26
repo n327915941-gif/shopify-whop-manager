@@ -1,6 +1,7 @@
 import {enhanceAdminHtml} from './admin-v27.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
+import {v38IssueQuoteProof} from './v38-shopify-quote-proof.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 const VERSION = 'V26.1.0';
 const reply = (data, status = 200) =>
@@ -1936,13 +1937,42 @@ export default {
             whop_test_reason=err.message;
           }
         }
+        // Issue the proof ONLY after Shopify signed App Proxy verification,
+        // a real non-estimated delivery quote, and an independently matched Whop Plan.
+        // This proof does NOT authorize a charge or create/recover an order.
+        let quote_proof=null;
+        let quote_proof_reason=null;
+        if(whop_test?.plan && typeof env.CHECKOUT_CORRELATION_SECRET==='string' &&
+           env.CHECKOUT_CORRELATION_SECRET.length>=32) {
+          try {
+            quote_proof=await v38IssueQuoteProof({
+              secret:env.CHECKOUT_CORRELATION_SECRET,
+              storeId:meta.store,
+              whopProfileId:store.whop_profile,
+              whopAccountId:profile.account_id,
+              whopProductId:profile.product_id,
+              planId:whop_test.plan,
+              cart,form:body,quote:result
+            });
+          } catch {
+            quote_proof_reason='quote_proof_unavailable';
+          }
+        } else {
+          quote_proof_reason='quote_or_signing_configuration_unavailable';
+        }
         return reply({
           version:VERSION,store:meta.store,...result,
           whop_test_plan_id:whop_test?.plan||null,
           whop_test_profile:whop_test?.profile||null,
           whop_test_reason,
+          checkout_reference:quote_proof?.reference||null,
+          checkout_id:quote_proof?.checkout_id||null,
+          checkout_reference_expires_at:quote_proof?.expires_at||null,
+          checkout_reference_status:quote_proof?'signed_shopify_quote':'unavailable',
+          checkout_reference_reason:quote_proof_reason,
           whop_payment_ready:false,
-          automatic_order_sync:false
+          automatic_order_sync:false,
+          order_creation_allowed:false
         });
       } catch(err) {
         return reply({error:'Shipping/discount quote unavailable',reason:err.message},422);
