@@ -68,9 +68,35 @@ export async function createSandboxDynamicCheckout({storeId,store,profile,intent
       });
     }catch{return {ok:false,status:502,reason:'WHOP_OUTCOME_UNKNOWN_MANUAL_REVIEW',
       intent_id:intentId,locked_for_review:true};}
-    if(!response.ok)return {ok:false,status:502,
-      reason:'WHOP_CHECKOUT_CREATION_HTTP_'+response.status,
-      intent_id:intentId,locked_for_review:true};
+    if(!response.ok){
+      // Whop authorization failures are definitive refusals, not evidence of
+      // a completed checkout. Do not expose raw provider error or credentials.
+      let providerCode='';
+      try{
+        const raw=await response.text();
+        if(raw.length<4096){
+          const body=JSON.parse(raw);
+          const candidate=String(body?.error?.code||body?.code||body?.error?.type||
+            body?.type||'').toLowerCase();
+          if(/^[a-z][a-z0-9_-]{1,64}$/.test(candidate))providerCode=candidate;
+        }
+      }catch{}
+      const denied=response.status===403;
+      const reason=denied?'WHOP_SANDBOX_CHECKOUT_PERMISSION_OR_ACCOUNT_DENIED':
+        'WHOP_CHECKOUT_CREATION_HTTP_'+response.status;
+      const diagnostic={
+        ok:false,status:denied?403:502,reason,
+        provider_status:response.status,
+        provider_error_code:providerCode||null,
+        required_permission:'checkout_configuration:create',
+        check:'Verify Sandbox API key permissions, correct biz_ account and plan/variant creation rights.',
+        intent_id:intentId,locked_for_review:true,
+        payment_attempted:false,shopify_order_created:false
+      };
+      // Keep claim safely locked. Never blindly retry after an ambiguous
+      // provider failure, including HTTP 403 returned to a previous attempt.
+      return diagnostic;
+    }
     let validated;
     try{validated=validateDynamicCheckoutResponse(await response.json(),payload);}
     catch(e){return {ok:false,status:409,reason:String(e.message||'WHOP_RESPONSE_UNVERIFIED'),
