@@ -2004,6 +2004,25 @@ export default {
     ) {
       return proxyCheck(u,env);
     }
+    // US ZIP city/state suggestion; the upstream service receives ZIP only.
+    if(u.pathname==='/proxy/zip' && req.method==='GET') {
+      const proxy=await proxyCheck(u,env);
+      if(!proxy.ok)return proxy;
+      const zip=u.searchParams.get('zip')||'';
+      if(!/^\d{5}$/.test(zip))return reply({error:'Valid five-digit ZIP required'},400);
+      try{
+        const upstream=await fetch('https://api.zippopotam.us/us/'+zip,{
+          redirect:'manual',signal:AbortSignal.timeout(4500),
+          headers:{Accept:'application/json'}
+        });
+        if(!upstream.ok)return reply({error:'ZIP unavailable'},404);
+        const data=await upstream.json(),first=data?.places?.[0];
+        const city=String(first?.['place name']||'').slice(0,100);
+        const state=String(first?.['state abbreviation']||'');
+        if(!city||!/^[A-Z]{2}$/.test(state))return reply({error:'ZIP unavailable'},404);
+        return reply({zip,city,state,source:'US ZIP directory',street_verified:false});
+      }catch{return reply({error:'ZIP lookup failed'},502);}
+    }
     if (u.pathname === '/checkout-preview') {
       return new Response(checkoutPreviewHtml(), {
         headers: {
@@ -2573,7 +2592,7 @@ function v26Escape(v) {
 async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
   const plan=String(storePlan||profile.embed_test_plan_id||'');
   if(!/^plan_[A-Za-z0-9]+$/.test(plan)) throw Error('Bound Whop embed test plan missing');
-  const response=await fetch('https://api.whop.com/api/v1/plans/'+encodeURIComponent(plan),{
+  const response=await fetch('https://api.whop.com/api/v1/variants/'+encodeURIComponent(plan),{
     method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{
       'Authorization':'Bearer '+profile.api_key,
@@ -2585,10 +2604,10 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
   const result=await response.json();
   const expectedPrice=totalCents/100;
   if(result.id!==plan ||
-     result.company?.id!==profile.account_id ||
+     result.account?.id!==profile.account_id ||
      result.product?.id!==profile.product_id ||
      result.currency?.toLowerCase()!=='usd' ||
-     result.plan_type!=='one_time' ||
+     result.billing_type!=='one_time' ||
      result.billing_period!=null ||
      Number(result.initial_price)!==expectedPrice ||
      Number(result.renewal_price||0)!==0) {
@@ -2612,6 +2631,8 @@ function v26RenderCartPreview(cart, whop = null) {
   if(start<0||end<0)throw Error('Preview layout unavailable');
   const html=base.slice(0,start)+'<div class="items">'+items+'</div>\n'+base.slice(end);
   let rendered=html
+    .replace('<div class="brand">Your store</div>',
+      '<div class="brand">Secure checkout <small style="font-size:12px;font-weight:400;color:#607080">· Shopify × Whop</small></div>')
     .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
     .replaceAll('$59.98',money(cart.total))
     .replace('V26 layout preview only.','V26 verified Shopify cart preview — '+v26Escape(cart.store)+'.')
@@ -2631,6 +2652,16 @@ function v26RenderCartPreview(cart, whop = null) {
       .replace('Payment and order creation remain disabled.','Whop LIVE TEST available for '+v26Escape(whop.profile)+'. Payments can charge real money; no Shopify order is created.');
   }
   rendered=rendered
+    .replace('<section class="express">','<section class="express" hidden>')
+    .replace('placeholder="Email">','placeholder="Email" autocomplete="email" inputmode="email">')
+    .replace('placeholder="First name">','placeholder="First name" autocomplete="given-name">')
+    .replace('placeholder="Last name">','placeholder="Last name" autocomplete="family-name">')
+    .replace('placeholder="Address">','placeholder="Address" autocomplete="address-line1">')
+    .replace('placeholder="Apartment, suite, etc.">','placeholder="Apartment, suite, etc." autocomplete="address-line2">')
+    .replace('placeholder="City">','placeholder="City" autocomplete="address-level2">')
+    .replace('aria-label="State">','aria-label="State" autocomplete="address-level1">')
+    .replace('placeholder="ZIP code">','placeholder="ZIP code" autocomplete="postal-code" inputmode="numeric" maxlength="10">')
+    .replace('placeholder="+1">','placeholder="+1" autocomplete="tel">')
     .replace('placeholder="Discount code" disabled','placeholder="Discount code"')
     .replace('<button disabled>Apply</button>','<button type="button" id="v26-apply">Apply</button>')
     .replace('<div class="ship">Shipping methods are not calculated in this preview.</div>', '<div class="ship" id="v26-shipping">Enter your shipping address to calculate delivery options.</div>');
