@@ -69,6 +69,7 @@
         term.style.setProperty('display','none','important');
         term.setAttribute('data-v26-hidden-installments','true');
       }
+    }
     // Product-page accelerated wallet shortcut: "Buy with Shop".
     // Never hide the normal Add to cart or product variant selector.
     if (/^\/products(?:\/|$)/.test(location.pathname)) {
