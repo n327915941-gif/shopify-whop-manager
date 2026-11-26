@@ -2173,7 +2173,7 @@ export default {
             'Cache-Control':'no-store',
             'X-Content-Type-Options':'nosniff',
             'Referrer-Policy':'no-referrer',
-            'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' https://js.whop.com https://cdn.whop.com; style-src 'unsafe-inline'; img-src https: data:; frame-src https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' https://js.whop.com https://cdn.whop.com; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data:; frame-src https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
           }
         });
       } catch(e) {
