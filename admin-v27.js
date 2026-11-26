@@ -118,7 +118,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  });
  const keys={
    shopify:['name','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync','variant_mapping'],
-   whop:['name','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id']
+   whop:['name','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id','sandbox']
  };
  function setupFields(){
    const field=$('v27field');
@@ -137,7 +137,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    input.value='';
    const hidden=/secret|api_key|token|client_id/.test(key);
    input.type=hidden?'password':'text';
-   input.placeholder=key==='variant_mapping'?'{"plan_ABC123":"12345678901234"}':key==='enabled'||key.endsWith('_enabled')||key==='use_billing_as_shipping'||key==='enable_order_import'||key==='enable_webhook_order_sync'?'true 或 false':'输入新的 '+key;
+   input.placeholder=key==='variant_mapping'?'{"plan_ABC123":"12345678901234"}':key==='enabled'||key.endsWith('_enabled')||key==='use_billing_as_shipping'||key==='enable_order_import'||key==='enable_webhook_order_sync'||key==='sandbox'?'true 或 false':'输入新的 '+key;
  }
  $('v27kind').addEventListener('change',setupFields);
  $('v27field').addEventListener('change',changeField);
@@ -171,7 +171,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        return;
      }
    }
-   if(['enabled','use_billing_as_shipping','whop_embed_test_enabled','enable_order_import','enable_webhook_order_sync'].includes(key)){
+   if(['enabled','use_billing_as_shipping','whop_embed_test_enabled','enable_order_import','enable_webhook_order_sync','sandbox'].includes(key)){
      if(value!=='true'&&value!=='false'){$('v27message').textContent='布尔值只能是 true 或 false';return;}
      value=value==='true';
    }
