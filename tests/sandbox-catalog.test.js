@@ -120,7 +120,7 @@ test('test panel is available without exposing secrets or payment actions',async
   assert.match(html,/Whop Sandbox/);
   assert.match(html,/SANDBOX_CHECK_TOKEN/);
   assert.match(html,/autocomplete="off"/);
-  assert.match(html,/\/catalog/);
+  assert.match(html,/run\('catalog'\)/);
   assert.equal(html.includes(env.WHOP_SANDBOX_API_KEY),false);
   assert.equal(html.includes(env.SANDBOX_CHECK_TOKEN),false);
   assert.equal(r.headers.get('Cache-Control'),'no-store');
