@@ -1,3 +1,5 @@
+import {enhanceAdminHtml} from './admin-v27.js';
+import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 const VERSION = 'V26.0.0';
@@ -1946,6 +1948,20 @@ export default {
         return reply({error:'Shipping/discount quote unavailable',reason:err.message},422);
       }
     }
+    if (u.pathname === '/admin/credentials/upsert' && req.method==='POST') {
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!credentialWriteReady(env))return reply({error:'Secure credential editing not configured'},503);
+      const type=req.headers.get('Content-Type')||'';
+      if(!type.toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
+      let body;
+      try{
+        const raw=await req.text();
+        if(raw.length>5000) return reply({error:'Payload too large'},413);
+        body=JSON.parse(raw);
+      }catch{return reply({error:'Invalid JSON'},400);}
+      const result=await updateCredential(env,body);
+      return reply(result.result,result.status);
+    }
     if (req.method !== 'GET') {
       return reply({
         error: 'Method not allowed'
@@ -1999,6 +2015,15 @@ export default {
         }
       });
     }
+    if(u.pathname==='/admin/credentials/status') {
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      return reply({
+        write_enabled:credentialWriteReady(env),
+        credential_values_exposed:false,
+        mode:credentialWriteReady(env)?'secure_cloudflare_write':'read_only',
+        allowed_kinds:['shopify','whop']
+      });
+    }
     // Health 健康检测接口
     if (u.pathname === '/health') {
       // Validate encrypted Cloudflare secret JSON without returning any secret.
@@ -2025,9 +2050,7 @@ export default {
       u.pathname === '/dashboard'
     ) {
       return new Response(
-        u.pathname === '/dashboard'
-          ? DASHBOARD
-          : PAGE,
+        enhanceAdminHtml(u.pathname === '/dashboard' ? DASHBOARD : PAGE),
         {
           headers: {
             'Content-Type':
