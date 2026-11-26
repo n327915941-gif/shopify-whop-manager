@@ -1,0 +1,32 @@
+name: V27 Safe Regression Tests
+
+on:
+  pull_request:
+    paths:
+      - 'v27-secrets.js'
+      - 'tests/**'
+      - 'package.json'
+      - '.github/workflows/v27-regression.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'v27-secrets.js'
+      - 'tests/**'
+      - 'package.json'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check
+        run: node --check worker.js && node --check v27-secrets.js
+      - name: Unit tests (no network or secrets)
+        run: npm test
