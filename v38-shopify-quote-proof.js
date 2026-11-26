@@ -81,7 +81,7 @@ export async function v38IssueQuoteProof({
 }
 export async function v38VerifyQuoteProof({
  secret,reference,now=Date.now(),storeId=null,planId=null,
- expectedCents=null
+ expectedCents=null,purpose='checkout'
 }){
  const fail=reason=>({verified:false,reason,order_creation_allowed:false});
  try{
@@ -102,7 +102,10 @@ export async function v38VerifyQuoteProof({
     !Number.isSafeInteger(claims.issued_at)||
     !Number.isSafeInteger(claims.expires_at)||
     claims.expires_at-claims.issued_at!==900000||
-    now<claims.issued_at-60000||now>claims.expires_at||
+    (purpose!=='checkout'&&purpose!=='historical_audit')||
+    now<claims.issued_at-60000||
+    (purpose==='checkout'&&now>claims.expires_at)||
+    (purpose==='historical_audit'&&now>claims.expires_at+30*86400000)||
     (storeId!==null&&claims.store_id!==storeId)||
     (planId!==null&&claims.plan_id!==planId)||
     (expectedCents!==null&&claims.total_cents!==expectedCents))
@@ -113,6 +116,8 @@ export async function v38VerifyQuoteProof({
     product_id:claims.product_id,plan_id:claims.plan_id,
     total_cents:claims.total_cents,currency:claims.currency,
     cart_digest:claims.cart_digest,details_digest:claims.details_digest,
-    expires_at:claims.expires_at,order_creation_allowed:false};
+    issued_at:claims.issued_at,expires_at:claims.expires_at,
+    new_checkout_allowed:purpose==='checkout',historical_audit_only:purpose==='historical_audit',
+    order_creation_allowed:false};
  }catch{return fail('reference_invalid');}
 }
