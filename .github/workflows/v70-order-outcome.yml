@@ -1,0 +1,20 @@
+name: V70 Shopify OrderCreate Unknown Response Safety
+on:
+  pull_request:
+    paths:
+      - 'v70-order-create-outcome.js'
+      - 'tests/v70-order-create-outcome.test.js'
+      - '.github/workflows/v70-order-outcome.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v70-order-create-outcome.js
+      - run: node --test tests/v55-order-reconciliation.test.js tests/v69-order-identity-payload.test.js tests/v70-order-create-outcome.test.js
