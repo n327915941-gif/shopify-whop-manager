@@ -1,0 +1,20 @@
+name: V51 Shopify CAS Payment Reservation
+on:
+  pull_request:
+    paths:
+      - 'v51-payment-reservation.js'
+      - 'tests/v51-payment-reservation.test.js'
+      - '.github/workflows/v51-reservation.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v51-payment-reservation.js
+      - run: node --test tests/v50-historical-audit.test.js tests/v51-payment-reservation.test.js tests/v47-reconciliation-state.test.js
