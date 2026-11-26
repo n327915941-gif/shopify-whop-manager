@@ -1,0 +1,21 @@
+name: V56 Server Verified Shopify CAS Finalization
+on:
+  pull_request:
+    paths:
+      - 'v51-payment-reservation.js'
+      - 'tests/v51-payment-reservation.test.js'
+      - 'tests/v56-finalization.test.js'
+      - '.github/workflows/v56-finalization.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v51-payment-reservation.js
+      - run: node --test tests/v51-payment-reservation.test.js tests/v52-privacy-cleanup.test.js tests/v55-order-reconciliation.test.js tests/v56-finalization.test.js
