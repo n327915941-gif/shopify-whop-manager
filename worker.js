@@ -1,3 +1,4 @@
+import {auditShopifyPayment} from './v30-shopify-audit.js';
 import {enhanceAdminHtml} from './admin-v27.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
@@ -2354,6 +2355,25 @@ export default {
       });
     }
     const id = u.searchParams.get('id');
+    // V30 read-only exact payment linkage audit using Shopify's existing records.
+    // Never enables order creation; no D1/KV or new persistence.
+    if (u.pathname === '/admin/payment-link-audit') {
+      const id = u.searchParams.get('id');
+      const paymentId = u.searchParams.get('payment_id');
+      if (!own(c.stores,id) || !c.stores[id].enabled) {
+        return reply({error:'Unknown or disabled store'},404);
+      }
+      if (!/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId||'')) {
+        return reply({error:'Valid Whop payment ID required'},400);
+      }
+      try {
+        return reply({version:VERSION,store:id,
+          ...await auditShopifyPayment(c.stores[id],paymentId)});
+      } catch {
+        return reply({error:'Shopify payment linkage audit unavailable',
+          requires_manual_review:true,automatic_order_sync:false},502);
+      }
+    }
     // Shopify 订单只读接口
     if (
       u.pathname === '/admin/orders' ||
