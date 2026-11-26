@@ -2605,5 +2605,5 @@ function v26RenderCartPreview(cart, whop = null) {
     .replace('placeholder="Discount code" disabled','placeholder="Discount code"')
     .replace('<button disabled>Apply</button>','<button type="button" id="v26-apply">Apply</button>')
     .replace('<div class="ship">Shipping methods are not calculated in this preview.</div>', '<div class="ship" id="v26-shipping">Enter your shipping address to calculate delivery options.</div>');
-  return rendered.replace('</body>',V26_CLIENT_SCRIPT+'</body>');
+  return rendered.replace('</body>', () => V26_CLIENT_SCRIPT+'</body>');
 }
