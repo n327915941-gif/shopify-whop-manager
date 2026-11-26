@@ -91,3 +91,68 @@ test('schema panel contains functional admin token input, no write toggle',async
  assert.match(html,/只读/);
  assert.match(html,/password/);
 });
+
+test('V81 missing financialStatus independently blocks readiness without allowing writes',async()=>{
+ const calls=[];
+ const fetcher=async(url,opts)=>{
+  calls.push({url,opts});
+  if(url.endsWith('/admin/oauth/access_token'))
+   return {ok:true,json:async()=>({access_token:'temporary-token'})};
+  const body=JSON.parse(opts.body);
+  assert.match(body.query,/^query\(/);
+  const all={
+   a:['lineItems','shippingLines','metafields','transactions',
+      'sourceIdentifier','shippingAddress','currency','test'],
+   b:['amountSet','gateway','kind','status','test'],
+   c:['variantId','quantity','priceSet'],
+   d:['title','priceSet','code'],
+   e:['lineItems','shippingAddress','shippingLine','presentmentCurrencyCode',
+      'acceptAutomaticDiscounts']
+  };
+  const data={currentAppInstallation:{accessScopes:[
+   {handle:'read_orders'},{handle:'write_orders'}]}};
+  for(const [key,fields] of Object.entries(all))
+   data[key]={inputFields:fields.map(name=>({name}))};
+  return {ok:true,json:async()=>({data})};
+ };
+ const r=await createStandaloneHandler(request('/schema-check'),env,fetcher);
+ const o=await r.json();
+ assert.equal(o.ok,true);
+ assert.equal(o.all_schema_fields_verified,false);
+ assert.deepEqual(o.schema.OrderCreateOrderInput.missing_fields,['financialStatus']);
+ assert.equal(o.order_creation_allowed,false);
+ assert.equal(o.automatic_order_sync,false);
+ assert.equal(calls.length,2);
+ assert.ok(calls.every(c=>!JSON.stringify(c.opts).includes('orderCreate(')));
+});
+test('V81 missing Shopify input object fails closed without write operations',async()=>{
+ const fetcher=async(url,opts)=>{
+  if(url.endsWith('/admin/oauth/access_token'))
+   return {ok:true,json:async()=>({access_token:'temporary-token'})};
+  const data={currentAppInstallation:{accessScopes:[{handle:'write_orders'}]}};
+  for(const key of ['b','c','d','e'])data[key]={inputFields:[]};
+  return {ok:true,json:async()=>({data})};
+ };
+ const o=await (await createStandaloneHandler(request('/schema-check'),env,fetcher)).json();
+ assert.equal(o.all_schema_fields_verified,false);
+ assert.equal(o.schema.OrderCreateOrderInput.available,false);
+ assert.ok(o.schema.OrderCreateOrderInput.missing_fields.includes('financialStatus'));
+ assert.equal(o.order_creation_allowed,false);
+});
+test('V81 Shopify GraphQL failures fail closed with no leaked token',async()=>{
+ let gqlCalls=0;
+ const fetcher=async(url,opts)=>{
+  if(url.endsWith('/admin/oauth/access_token'))
+   return {ok:true,json:async()=>({access_token:'v81-private-token'})};
+  gqlCalls++;
+  assert.equal(JSON.parse(opts.body).query.includes('mutation'),false);
+  return {ok:true,json:async()=>({errors:[{message:'unavailable'}]})};
+ };
+ const o=await (await createStandaloneHandler(request('/schema-check'),env,fetcher)).json();
+ assert.equal(gqlCalls,1);
+ assert.equal(o.ok,false);
+ assert.equal(o.manual_review_required,true);
+ assert.equal(o.reason,'shopify_admin_schema_or_scopes_query_unavailable');
+ assert.equal(JSON.stringify(o).includes('v81-private-token'),false);
+ assert.notEqual(o.order_creation_allowed,true);
+});
