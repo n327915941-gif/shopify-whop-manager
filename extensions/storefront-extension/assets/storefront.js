@@ -50,7 +50,7 @@
   function hideCartAcceleratedButtons() {
     // Shopify cart wallet hosts often render in the cart footer OUTSIDE
     // form[action="/cart"]. Searching only inside forms misses them.
-    const cartPage = /^\\/cart(?:\\/|$)/.test(location.pathname);
+    const cartPage = /^\/cart(?:\/|$)/.test(location.pathname);
     const roots = cartPage ? [document] : Array.from(
       document.querySelectorAll(CART_CONTAINERS)
     );
