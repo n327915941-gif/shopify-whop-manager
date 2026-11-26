@@ -12,6 +12,16 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const status = document.createElement('p');
   status.style.cssText = 'font-size:12px;color:#666;margin:8px 0';
   shipping.after(status);
+  const calculate=document.createElement('button');
+  calculate.type='button';
+  calculate.id='v27-calculate-shipping';
+  calculate.textContent='Calculate shipping';
+  calculate.style.cssText='margin:10px 0;padding:12px 16px;background:#155a91;border-radius:6px;color:white;font-weight:600;cursor:pointer';
+  status.before(calculate);
+  const zipHint=document.createElement('p');
+  zipHint.id='v27-zip-hint';
+  zipHint.style.cssText='font-size:12px;color:#64748b;margin:6px 0';
+  q('input[placeholder="ZIP code"]')?.closest('label')?.after(zipHint);
   const discountStatus=document.createElement('p');
   discountStatus.style.cssText='font-size:12px;color:#666;margin:8px 0';
   q('.discount')?.after(discountStatus);
@@ -191,6 +201,42 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       apply.disabled = false;
       if(pendingQuote){pendingQuote=false;quote();}
     }
+  }
+  calculate.addEventListener('click',()=>{invalidateQuote();quote();});
+  let zipTimer=null;
+  let zipLast='';
+  const zipInput=q('input[placeholder="ZIP code"]');
+  async function lookUpZip() {
+    const zip=zipInput?.value.trim();
+    if(!/^\d{5}$/.test(zip||'')||zip===zipLast) return;
+    zipLast=zip;
+    zipHint.textContent='Looking up city and state from ZIP…';
+    try {
+      const response=await fetch('/a/checkouts/proxy/zip?zip='+encodeURIComponent(zip),{cache:'no-store',credentials:'same-origin'});
+      if(!response.ok)throw Error('ZIP not found');
+      const data=await response.json();
+      if(zipInput.value.trim()!==zip)return;
+      if(data.city && data.state){
+        const city=q('input[placeholder="City"]'),state=q('select[aria-label="State"]');
+        if(city && (!city.value.trim() || city.dataset.v27Autofilled==='true')){
+          city.value=data.city;
+          city.dataset.v27Autofilled='true';
+        }
+        if(state && [...state.options].some(o=>o.value===data.state))
+          state.value=data.state;
+        zipHint.textContent='ZIP matched: '+data.city+', '+data.state+' (verify street address manually)';
+        invalidateQuote();
+        quote();
+      }
+    }catch{zipHint.textContent='ZIP lookup unavailable; enter city/state manually.';}
+  }
+  if(zipInput){
+    zipInput.addEventListener('input',()=>{
+      clearTimeout(zipTimer);
+      zipLast='';
+      zipTimer=setTimeout(lookUpZip,380);
+    });
+    zipInput.addEventListener('blur',lookUpZip);
   }
   apply.addEventListener('click', () => {invalidateQuote();shippingHandles=[];methods.clear();quote();});
   for (const selector of ['input[placeholder="ZIP code"]','select[aria-label="State"]']) {
