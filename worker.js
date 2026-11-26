@@ -2636,7 +2636,7 @@ function v26RenderCartPreview(cart, whop = null) {
     .replace('</style>',() => `
 .v27-steps{display:flex;justify-content:center;gap:28px;padding:12px 16px;border-bottom:1px solid #e5ebf2;background:#fff;color:#536579;font-size:12px;font-weight:600}
 .v27-steps span:first-child{color:#1476b8}
-.shell .payment-choice,.shell .secondary-choice,.shell button.pay{display:none!important}
+.shell .payment-choice,.shell .secondary-choice,.shell button.pay,.shell .express{display:none!important}
 .shell .embed{border-radius:8px;min-height:180px;height:auto;padding:26px 20px;background:#f6f9fc}
 .shell .payment-slot{border-color:#dce4ed}
 .shell .field input:focus,.shell .field select:focus{box-shadow:0 0 0 3px #8ac6ec55;border-color:#1875b4}
