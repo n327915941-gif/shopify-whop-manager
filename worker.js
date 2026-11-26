@@ -1,3 +1,5 @@
+import {v26ShopifyQuote} from './v26-shopify-quote.js';
+import {V26_CLIENT_SCRIPT} from './v26-client.js';
 const VERSION = 'V26.0.0';
 const reply = (data, status = 200) =>
   Response.json(data, {
@@ -1901,6 +1903,30 @@ export default {
       if (!await authorized(req,env)) return reply({error:'Unauthorized'},401);
       try { return await v25Import(req,config(env),env); } catch { return reply({error:'Invalid configuration'},400); }
     }
+    // V26 quote: same signed Shopify App Proxy URL, sensitive address only in POST body.
+    if(u.pathname==='/proxy/checkout' && req.method==='POST') {
+      const proxy=await proxyCheck(u,env);
+      if(!proxy.ok) return proxy;
+      if(Number(req.headers.get('content-length')||0)>8192)
+        return reply({error:'Address request too large'},413);
+      let body;
+      try {
+        const raw=await req.text();
+        if(raw.length>8192) throw Error('Address request too large');
+        body=JSON.parse(raw);
+      } catch {return reply({error:'Invalid quote request'},400);}
+      try {
+        const meta=await proxy.json();
+        const cfg=config(env);
+        const store=cfg.stores[meta.store];
+        if(!store?.enabled) return reply({error:'Shopify store unavailable'},404);
+        const cart=v26ParseCart(u.searchParams.get('data'));
+        const result=await v26ShopifyQuote(store,cart,body);
+        return reply({version:VERSION,store:meta.store,...result,whop_payment_ready:false});
+      } catch(err) {
+        return reply({error:'Shipping/discount quote unavailable',reason:err.message},422);
+      }
+    }
     if (req.method !== 'GET') {
       return reply({
         error: 'Method not allowed'
@@ -1917,24 +1943,16 @@ export default {
         if (!s?.enabled) return reply({error:'Store unavailable'},404);
         const cart = v26ParseCart(u.searchParams.get('data'));
         const verified = await v26CartSnapshot(s,cart);
-        const whopProfile = c.whops[s.whop_profile];
-        // Explicit, per-account test opt-in. No cross-store/global plan fallback.
-        let whopEmbed=null;
-        if(whopProfile?.embed_test_enabled===true && whopProfile?.enabled===true) {
-          if(verified.claimedSubtotal!==verified.total) {
-            throw Error('Shopify cart discount or subtotal mismatch; Whop payment not enabled');
-          }
-          whopEmbed=await v26VerifyWhopEmbedPlan(whopProfile,verified.total,s.whop_profile);
-        }
+        // Whop payment is not loaded before a verified shipping+discount quote.
+        // Previously configured test plans remain available in isolated embed tests.
+        const whopEmbed=null;
         return new Response(v26RenderCartPreview(verified,whopEmbed),{
           headers:{
             'Content-Type':'text/html; charset=utf-8',
             'Cache-Control':'no-store',
             'X-Content-Type-Options':'nosniff',
             'Referrer-Policy':'no-referrer',
-            'Content-Security-Policy':whopEmbed
-              ? "default-src 'none'; script-src https://js.whop.com; style-src 'unsafe-inline' https:; img-src https: data:; frame-src https:; connect-src https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-              : "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
           }
         });
       } catch(e) {
@@ -2563,5 +2581,9 @@ function v26RenderCartPreview(cart, whop = null) {
       .replace('<p class="terms">Payment powered by Whop (integration pending verification)</p>','<p class="terms">Whop official payment UI. Whop calculates its own taxes and final amount; Shopify order creation is not connected in this test.</p>')
       .replace('Payment and order creation remain disabled.','Whop LIVE TEST available for '+v26Escape(whop.profile)+'. Payments can charge real money; no Shopify order is created.');
   }
-  return rendered;
+  rendered=rendered
+    .replace('placeholder="Discount code" disabled','placeholder="Discount code"')
+    .replace('<button disabled>Apply</button>','<button type="button" id="v26-apply">Apply</button>')
+    .replace('<div class="ship">Shipping methods are not calculated in this preview.</div>', '<div class="ship" id="v26-shipping">Enter your shipping address to calculate delivery options.</div>');
+  return rendered.replace('</body>',V26_CLIENT_SCRIPT+'</body>');
 }
