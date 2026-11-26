@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "shopify-whop-schema-readonly-v95",
-  "main": "v95-readonly-entrypoint.js",
+  "main": "v97-cloudflare-access-entrypoint.js",
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
   "vars": {
