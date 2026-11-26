@@ -57,8 +57,11 @@ export async function verifySandboxDynamicReceipt({storeId,store,profile,intentI
     });
     if(!response.ok)return {ok:false,status:409,reason:'WHOP_PAYMENT_HTTP_'+response.status};
     const payment=await response.json();
-    const amount=cents(payment.presentment_total)||cents(payment.total);
-    const refunded=cents(payment.refunded_amount)||cents(payment.amounts?.refunded)||0;
+    const amount=cents(payment.presentment_total)??cents(payment.total)??cents(payment.amounts?.total);
+    const refundMoney=payment.amounts?.refunded??
+      (payment.refunded_amount===undefined?null:
+        {amount:payment.refunded_amount,currency:'USD'});
+    const refunded=cents(refundMoney);
     const owner=payment.account_id??payment.company_id??payment.company?.id;
     const plan=payment.variant_id??payment.plan_id??payment.variant?.id;
     const meta=payment.metadata||{};
