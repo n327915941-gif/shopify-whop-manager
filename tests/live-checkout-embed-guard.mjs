@@ -11,6 +11,7 @@ assert.match(script,/Whop checkout locked/);
 const demo=checkoutPreviewHtml();
 assert.match(demo,/layout preview only/);
 assert.match(demo,/no payments/i);
+assert.match(demo,/\.payment-choice,\.secondary-choice,button\.pay\{display:none!important\}/);
 const env={ADMIN_TOKEN:'secure-test-admin-token-123456789012',
  SHOPIFY_STORES:JSON.stringify({store_01:{name:'Store',
  domain:'shop-test.myshopify.com',client_id:'id',client_secret:'secret',

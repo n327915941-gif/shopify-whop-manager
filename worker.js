@@ -2572,6 +2572,8 @@ p{margin:8px 0;line-height:1.5}
 .desc{color:#717171;font-size:13px;margin-top:-5px}
 .payment-slot{border:1px solid #d3d3d3;border-radius:6px;overflow:hidden;margin-top:13px}
 .payment-choice{background:#f1f6fa;padding:16px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #c9d9e4}
+/* The static UI demo is not a credit-card processor. Render a Whop-only slot. */
+.payment-choice,.secondary-choice,button.pay{display:none!important}
 .payment-choice label{font-weight:550}
 .payment-choice input{accent-color:#1773b0}
 .brands{font-size:11px;color:#555}
@@ -2767,6 +2769,8 @@ function v26RenderCartPreview(cart, whop = null) {
   if(start<0||end<0)throw Error('Preview layout unavailable');
   const html=base.slice(0,start)+'<div class="items">'+items+'</div>\n'+base.slice(end);
   let rendered=html
+    .replace('<title>Checkout UI demonstration — no payments</title>',
+      '<title>Secure Shopify × Whop Checkout</title>')
     .replace('<div class="brand">Your store</div>',
       '<div class="brand">Secure checkout <small style="font-size:12px;font-weight:400;color:#607080">· Shopify × Whop</small></div>')
     .replace('</style>',() => `
