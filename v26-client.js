@@ -246,7 +246,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           reasons.includes('SHOPIFY_TAX_UNVERIFIED') ? 'tax is unverified' : '',
           reasons.includes('SHOPIFY_DUTIES_UNVERIFIED') ? 'duties are unverified' : '',
           reasons.includes('SHOPIFY_DISCOUNTS_UNVERIFIED') ? 'discount breakdown is unverified' : '',
-          reasons.includes('CART_AMOUNT_EQUATION_MISMATCH') ? 'amounts do not reconcile' : ''
+          reasons.includes('CART_AMOUNT_EQUATION_MISMATCH') ? 'amounts do not reconcile' : '',
+          reasons.includes('DRAFT_CALCULATION_REQUIRES_WRITE_DRAFT_ORDERS') ? 'Shopify app must be granted write_draft_orders access' : '',
+          reasons.includes('DRAFT_FINANCIAL_RECONCILIATION_FAILED') ? 'Shopify independent calculation disagrees with the cart' : '',
+          reasons.includes('DRAFT_CALCULATION_REJECTED') ? 'Shopify declined independent tax calculation' : ''
         ].filter(Boolean);
         status.textContent='Shopify still marks the total as estimated' +
           (details.length ? ' ('+details.join('; ')+')' : '') +
