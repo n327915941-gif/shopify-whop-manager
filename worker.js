@@ -2001,8 +2001,14 @@ export default {
     }
     // Health 健康检测接口
     if (u.pathname === '/health') {
+      // Validate encrypted Cloudflare secret JSON without returning any secret.
+      // Keep 200 so Shopify/CDN error-page substitution cannot obscure the
+      // health verdict; monitoring reads status/configuration_valid.
+      let configuration_valid = false;
+      try { config(env); configuration_valid = true; } catch {}
       return reply({
-        status: 'ok',
+        status: configuration_valid ? 'ok' : 'configuration_error',
+        configuration_valid,
         version: VERSION,
         database_required: false,
         payment_enabled: false,
