@@ -1,3 +1,4 @@
+import {DYNAMIC_CHECKOUT_ADMIN_UI} from './dynamic-admin-ui.js';
 // Progressive enhancement of existing legacy manager and dashboard, preserving all API functions.
 const EXTRA_CSS=String.raw`<style id="v27-style">
 :root{color-scheme:light}
@@ -918,5 +919,5 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
 export function enhanceAdminHtml(html) {
   // Callbacks avoid JS String.replace interpreting $&, $' and $$ in embedded scripts.
   return html.replace('</head>',()=>EXTRA_CSS+'</head>')
-    .replace('</body>',()=>EXTRA_JS+'</body>');
+    .replace('</body>',()=>EXTRA_JS+DYNAMIC_CHECKOUT_ADMIN_UI+'</body>');
 }
