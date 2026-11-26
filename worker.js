@@ -1999,6 +1999,14 @@ export default {
           checkout_reference_expires_at:quote_proof?.expires_at||null,
           checkout_reference_status:quote_proof?'signed_shopify_quote':'unavailable',
           checkout_reference_reason:quote_proof_reason,
+          // Requires both the existing merchant's embed-test opt-in and the
+          // separate server-only Elements metadata opt-in; default disabled.
+          whop_elements_metadata_test_requested:
+            env.WHOP_ELEMENTS_METADATA_TEST==='true' &&
+            store.whop_embed_test_enabled===true,
+          whop_elements_metadata_test_enabled:
+            env.WHOP_ELEMENTS_METADATA_TEST==='true' &&
+            store.whop_embed_test_enabled===true && !!quote_proof,
           whop_payment_ready:false,
           automatic_order_sync:false,
           order_creation_allowed:false
