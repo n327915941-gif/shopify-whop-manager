@@ -8,7 +8,7 @@ const env={SHOPIFY_TEST_DOMAIN:'test.myshopify.com',
 const request=(token=secret)=>new Request('https://isolated.example.workers.dev/order-readback-schema-check',{
  method:'POST',headers:{Authorization:'Bearer '+token}});
 const fields={
- order:['id','displayFinancialStatus','currencyCode','currentTotalPriceSet','test','transactions'],
+ order:['id','displayFinancialStatus','currencyCode','currentTotalPriceSet','test','transactions','transactionsCount','metafield'],
  transaction:['id','gateway','kind','status','test','amountSet']
 };
 function mock({remove=null,scopes=['read_orders']}={}){
@@ -75,4 +75,22 @@ test('V89 GraphQL errors fail closed without revealing tokens',async()=>{
  assert.equal(o.manual_review_required,true);
  assert.equal(o.order_creation_allowed,false);
  assert.equal(JSON.stringify(o).includes('nonpublic-token'),false);
+});
+
+test('V92 missing transactionsCount blocks readback readiness',async()=>{
+ const m=mock({remove:{key:'order',field:'transactionsCount'}});
+ const result=await createStandaloneHandler(request(),env,m.fetcher);
+ const body=await result.json();
+ assert.equal(body.ok,true);
+ assert.equal(body.all_readback_fields_verified,false);
+ assert.deepEqual(body.schema.Order.missing_fields,['transactionsCount']);
+ assert.equal(body.manual_review_required,true);
+ assert.equal(body.order_creation_allowed,false);
+});
+test('V92 missing order metafield lookup blocks marker-readback readiness',async()=>{
+ const m=mock({remove:{key:'order',field:'metafield'}});
+ const body=await (await createStandaloneHandler(request(),env,m.fetcher)).json();
+ assert.equal(body.all_readback_fields_verified,false);
+ assert.deepEqual(body.schema.Order.missing_fields,['metafield']);
+ assert.equal(body.order_creation_allowed,false);
 });
