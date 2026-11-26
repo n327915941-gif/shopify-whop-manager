@@ -51,6 +51,15 @@
         element.style.setProperty('display','none','important');
         element.setAttribute('data-v26-hidden-quickpay','true');
       }
+      // Hide the Shopify installment finance notice, not the adjacent
+      // tax/shipping note or primary checkout button.
+      for (const term of root.querySelectorAll(
+        'shopify-payment-terms, .shopify-payment-terms, [data-shopify="payment-terms"], ' +
+        '.shop-pay-installments, .shop-pay-installments-message'
+      )) {
+        term.style.setProperty('display','none','important');
+        term.setAttribute('data-v26-hidden-installments','true');
+      }
     }
   }
   function enableCartQuickpayHiding() {
@@ -148,14 +157,25 @@
           signal: AbortSignal.timeout(10000)
         });
 
-        const result = await response.json();
+        const type = response.headers.get('content-type') || '';
+        const raw = await response.text();
+        let result;
+        try { result = JSON.parse(raw); }
+        catch {
+          throw new Error(
+            'Shopify App Proxy diagnostic returned non-JSON (HTTP ' +
+            response.status + ', ' + (type || 'unknown content type') +
+            '). Check Worker /health configuration_valid and app proxy URL.'
+          );
+        }
 
-        if (
-          !response.ok ||
-          result.proxy_verified !== true ||
-          result.shop !== config.shop
-        ) {
-          throw new Error('Proxy verification failed');
+        if (!response.ok) {
+          throw new Error('Proxy diagnostic HTTP ' + response.status +
+            ': ' + String(result.error || result.reason || 'request failed'));
+        }
+        if (result.proxy_verified !== true || result.shop !== config.shop) {
+          throw new Error('Proxy verification failed: ' +
+            String(result.error || result.reason || 'shop/signature mismatch'));
         }
 
         Object.assign(config, {
