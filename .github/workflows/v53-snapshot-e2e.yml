@@ -1,0 +1,20 @@
+name: V53 Synthetic Shopify Encrypted Snapshot End-to-end
+on:
+  pull_request:
+    paths:
+      - 'sandbox/shopify-encrypted-snapshot-test-worker.js'
+      - 'tests/v53-encrypted-snapshot-worker.test.js'
+      - '.github/workflows/v53-snapshot-e2e.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/shopify-encrypted-snapshot-test-worker.js
+      - run: node --test tests/v53-encrypted-snapshot-worker.test.js tests/v41-snapshot.test.js tests/v52-privacy-cleanup.test.js
