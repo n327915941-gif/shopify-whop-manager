@@ -2035,7 +2035,11 @@ export default {
           whop_test_profile:whop_test?.profile||null,
           whop_test_environment:whop_test?'sandbox':null,
           whop_test_reason:whop_test_reason||
-            (profile?.sandbox===true?null:'TEST_ONLY_REQUIRES_WHOP_SANDBOX_ACCOUNT'),
+            (store.whop_embed_test_enabled!==true?'WHOP_EMBED_TEST_DISABLED':
+             !profile?.enabled?'WHOP_PROFILE_DISABLED':
+             profile.sandbox!==true?'TEST_ONLY_REQUIRES_WHOP_SANDBOX_ACCOUNT':
+             !result.payment_reconciliation_ready?'SHOPIFY_FINAL_PRICE_UNVERIFIED':
+             'WHOP_PLAN_NOT_VERIFIED'),
           whop_payment_ready:!!whop_test && result.payment_reconciliation_ready===true,
           whop_live_test_only:true,
           automatic_order_sync:false

@@ -11,7 +11,7 @@ assert.match(script,/group\.selected_handle/);
 assert.match(script,/JSON\.stringify\(wanted\) !== JSON\.stringify\(shippingHandles\)/);
 assert.match(script,/shippingHandles = wanted/);
 assert.match(script,/requestKey !== autoShippingAttempt/);
-assert.match(script,/Waiting for a non-estimated Shopify total/);
+assert.match(script,/Waiting for Shopify price verification/);
 assert.match(script,/!data\.payment_reconciliation_ready/);
 assert.match(script,/data\.whop_test_environment!=='sandbox'/);
 assert.match(script,/shippingHandles = \[\];\s*methods\.clear\(\)/);
