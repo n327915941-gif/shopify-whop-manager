@@ -196,7 +196,8 @@ button.addEventListener('click',async()=>{
 });
 })();
 </script></body></html>`;
-\nexport function createSandboxHandler(fetchImpl=fetch){
+
+export function createSandboxHandler(fetchImpl=fetch){
   return async function handler(request,env){
     const url=new URL(request.url);
     if(request.method!=='GET')return reply({error:'Method not allowed'},405);
