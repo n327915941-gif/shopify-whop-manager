@@ -1,0 +1,20 @@
+name: V87 Offline Whop Sandbox Paid Reconciliation
+on:
+  pull_request:
+    paths:
+      - 'sandbox/v87-sandbox-paid-reconciliation.js'
+      - 'tests/v87-sandbox-paid-reconciliation.test.js'
+      - '.github/workflows/v87-sandbox-paid.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/v87-sandbox-paid-reconciliation.js
+      - run: node --test tests/v87-sandbox-paid-reconciliation.test.js
