@@ -1,0 +1,20 @@
+name: V78 Shopify Zero-write Order Preflight
+on:
+  pull_request:
+    paths:
+      - 'v78-zero-write-preflight.js'
+      - 'tests/v78-zero-write-preflight.test.js'
+      - '.github/workflows/v78-zero-write.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v78-zero-write-preflight.js
+      - run: node --test tests/v51-payment-reservation.test.js tests/v55-order-reconciliation.test.js tests/v77-external-paid-state.test.js tests/v78-zero-write-preflight.test.js
