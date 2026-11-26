@@ -720,9 +720,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  credentialWorkspace.append(credentialNav,accountsPanel,container,associations);
  openCredentialTab('accounts');
  // Open the field editor directly when clicking a note-update button.
- for(const button of accountsPanel.querySelectorAll('button')) {
-   if(button.textContent==='修改备注')button.addEventListener('click',()=>openCredentialTab('keys'));
- }
+ accountsPanel.addEventListener('click',event=>{
+   if(event.target?.textContent==='修改备注')openCredentialTab('keys');
+ });
 })();
 </script>`;
 export function enhanceAdminHtml(html) {
