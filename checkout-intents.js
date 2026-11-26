@@ -98,12 +98,34 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
     if(shop.metafield){
       let existing;
       try{existing=JSON.parse(shop.metafield.value)}catch{}
-      if(existing?.v===2&&existing?.quote_hash===quoteHash&&existing?.store===storeId)
+      if(existing?.v===2&&existing?.quote_hash===quoteHash&&existing?.store===storeId){
+        // Refresh only an expired, never-used quoted intent. All checkout,
+        // claimed, paid and ambiguous states remain immutable/review-only.
+        if(existing.state==='quoted'&&Number(existing.expires_at)<now){
+          if(!shop.metafield.compareDigest)
+            return respond(409,'CHECKOUT_INTENT_REFRESH_DIGEST_UNAVAILABLE');
+          const refreshed=await shopifyAdmin(store,
+            'mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){metafields{id compareDigest}userErrors{code message}}}',
+            {m:[{ownerId:shop.id,namespace:'whop_checkout',key,
+              type:'json',value:JSON.stringify(record),
+              compareDigest:shop.metafield.compareDigest}]},fetcher);
+          if(refreshed.metafieldsSet?.userErrors?.length||
+             !refreshed.metafieldsSet?.metafields?.[0]?.id)
+            return respond(409,'CHECKOUT_INTENT_REFRESH_CONCURRENT_WRITE');
+          return {ok:true,status:200,intent_id:key,reused:true,refreshed:true,
+            state:'quoted',amount_cents:total,currency:'USD',
+            expires_at:record.expires_at,checkout_created:false,
+            payment_attempted:false,shopify_order_created:false,
+            next_requirement:'SANDBOX_DYNAMIC_CONFIGURATION_CAN_BE_CREATED_IN_PRO_MODE'};
+        }
         return {ok:true,status:200,intent_id:key,reused:true,
           amount_cents:total,currency:'USD',
-          state:existing.state,checkout_created:existing.state!=='quoted',
-          payment_attempted:false,shopify_order_created:false,
-          next_requirement:'DYNAMIC_WHOP_CHECKOUT_NOT_YET_ENABLED'};
+          state:existing.state,expires_at:existing.expires_at,
+          checkout_created:existing.state==='checkout_created',
+          payment_attempted:existing.state==='payment_verified',
+          shopify_order_created:existing.state==='order_created',
+          next_requirement:'CHECK_EXISTING_CHECKOUT_OR_PAYMENT_STATE'};
+      }
       return respond(409,'CHECKOUT_INTENT_KEY_COLLISION');
     }
     const data=await shopifyAdmin(store,
