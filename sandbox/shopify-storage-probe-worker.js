@@ -1,0 +1,200 @@
+// V44: Authenticated Shopify shop metafield permission diagnostic.
+// Never handles customer data, payments, or Shopify orders.
+// Caller MUST require admin token and separate opt-in for the write probe.
+async function v44ShopifyStorageProbe({
+  store,requestFetch=fetch,runWriteTest=false
+}){
+ const base={version:'v44-shopify-storage-readiness',read_only:!runWriteTest,
+  shopify_order_created:false,automatic_order_sync:false,
+  payment_enabled:false,database_required:false};
+ const fail=(reason,extra={})=>({...base,connected:false,reason,...extra});
+ if(!store?.enabled||!store.client_id||!store.client_secret||
+    !/^[a-z0-9-]+\.myshopify\.com$/.test(store.domain||''))
+    return fail('shopify_store_configuration_unavailable');
+ const baseURL='https://'+store.domain+'/admin/api/2026-10/graphql.json';
+ let accessToken;
+ try{
+  const auth=await requestFetch('https://'+store.domain+'/admin/oauth/access_token',{
+    method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({grant_type:'client_credentials',
+      client_id:store.client_id,client_secret:store.client_secret})
+  });
+  if(!auth.ok)return fail('shopify_admin_auth_failed',{http_status:auth.status});
+  accessToken=(await auth.json()).access_token;
+  if(typeof accessToken!=='string'||!accessToken)return fail('shopify_admin_auth_failed');
+ }catch{return fail('shopify_admin_auth_unavailable');}
+ const graphql=async(query,variables={})=>{
+  const r=await requestFetch(baseURL,{method:'POST',redirect:'manual',
+    signal:AbortSignal.timeout(15000),
+    headers:{'Content-Type':'application/json',
+      'X-Shopify-Access-Token':accessToken},
+    body:JSON.stringify({query,variables})});
+  if(!r.ok)throw Error('Shopify GraphQL request unavailable');
+  const parsed=await r.json();
+  if(parsed.errors?.length||!parsed.data)throw Error('Shopify GraphQL error');
+  return parsed.data;
+ };
+ let shop;
+ try {
+  const data=await graphql('query{shop{id currencyCode} currentAppInstallation{accessScopes{handle}}}');
+  if(!/^gid:\/\/shopify\/Shop\/\d{1,20}$/.test(data.shop?.id||''))
+    return fail('shopify_shop_owner_unavailable');
+  shop=data.shop;
+  if(!runWriteTest) {
+   return {...base,connected:true,reason:'read_only_shopify_graphql_access_ok',
+     shop_currency:shop.currencyCode||null,
+     access_scopes_available:Array.isArray(data.currentAppInstallation?.accessScopes),
+     shop_metafield_write_verified:false,write_test_required:true};
+  }
+ }catch{return fail('shopify_graphql_scope_lookup_unavailable');}
+ // A fresh, random no-PII probe is created CAS-if-absent and removed afterward.
+ // No real order or customer record is mutated. Unknown outcomes are not retried.
+ const nonce=crypto.randomUUID().replace(/-/g,'');
+ const key='p_'+nonce;
+ const namespace='whop_checkout_probe',value='probe-v44-'+nonce;
+ const identifier={ownerId:shop.id,namespace,key};
+ let created=false,readBack=false,deleted=false;
+ const errors=[];
+ try{
+  const r=await graphql('mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){metafields{id compareDigest} userErrors{code message}}}',{
+    m:[{...identifier,type:'single_line_text_field',value,compareDigest:null}]
+  });
+  if(r.metafieldsSet?.userErrors?.length||
+     !r.metafieldsSet?.metafields?.[0]?.compareDigest)
+    errors.push('shopify_metafield_cas_create_rejected');
+  else created=true;
+  if(created){
+   const check=await graphql('query($key:String!){shop{id metafield(namespace:"whop_checkout_probe",key:$key){value}}}',{key});
+   readBack=check.shop?.id===shop.id&&check.shop.metafield?.value===value;
+   if(!readBack)errors.push('shopify_probe_readback_failed');
+  }
+ }catch{errors.push('shopify_probe_create_or_read_unknown');}
+ // Attempt best-effort cleanup even if the create outcome is unknown.
+ try{
+  const rm=await graphql('mutation($m:[MetafieldIdentifierInput!]!){metafieldsDelete(metafields:$m){deletedMetafields{key namespace ownerId} userErrors{code message}}}',{
+    m:[identifier]
+  });
+  deleted=rm.metafieldsDelete?.userErrors?.length===0&&
+    rm.metafieldsDelete?.deletedMetafields?.some(x=>
+      x?.key===key&&x?.namespace===namespace&&x?.ownerId===shop.id)===true;
+  if(!deleted)errors.push('shopify_probe_cleanup_unconfirmed');
+ }catch{errors.push('shopify_probe_cleanup_unavailable');}
+ return {...base,connected:true,reason:errors.length?'probe_not_fully_verified':'shopify_shop_metafield_cas_verified',
+  shop_metafield_write_verified:created&&readBack&&deleted,
+  probe_created:created,probe_read_back:readBack,probe_deleted:deleted,
+  probe_cleanup_needs_review:!deleted,
+  diagnostic_errors:errors,permission_test_only:true};
+}
+
+
+// Independent staging probe: no Shopify × Whop production Worker imports.
+// Only tests a store's Shop metafield permissions. Absolutely NO payment APIs.
+const WEB_PANEL=String.raw`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shopify Metafield 权限隔离测试</title>
+<style>
+:root{font-family:system-ui,"Microsoft YaHei",sans-serif;color:#142235;background:#f2f5fa}
+body{max-width:750px;margin:24px auto;padding:0 14px}
+main{padding:22px;background:#fff;border-radius:14px;border:1px solid #dce4ee}
+h1{font-size:22px}p{line-height:1.6}
+input[type=password],input[type=text]{width:100%;box-sizing:border-box;padding:13px;border:1px solid #9aafc4;border-radius:8px}
+button{padding:11px 16px;border:0;border-radius:8px;background:#1757a6;color:#fff;cursor:pointer;margin-top:10px}
+button:disabled{opacity:.5}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5fa;padding:14px;border-radius:8px}
+label{display:block;margin:14px 0 7px}
+.warn{color:#995311}
+</style></head><body><main>
+<h1>Shopify 存储权限 · 独立测试</h1>
+<p>版本 V45。只检查 Shopify 店铺 Metafield 权限；不会调用 Whop，也不会创建 Shopify 订单。无需 D1/KV/数据库。</p>
+<label for="secret">SHOPIFY_TEST_ADMIN_TOKEN（只在本页使用，不保存）</label>
+<input id="secret" type="password" autocomplete="off" placeholder="粘贴测试令牌">
+<button type="button" id="read">只读检查 Shopify 连接和权限</button>
+<p class="warn">下面的可选写入测试只会创建一条随机、无个人资料的临时 Metafield，核对后尝试删除。只有你明确启用 Cloudflare 写入测试开关才会执行。</p>
+<label><input type="checkbox" id="consent"> 我确认这是测试店铺或已授权进行一次临时写入检查</label>
+<label for="confirm">需要输入 SHOPIFY_METAFIELD_TEST_WRITE 才能开始写入测试</label>
+<input id="confirm" type="text" autocomplete="off" placeholder="确认短语">
+<button type="button" id="write">临时写入 → 读取 → 删除测试</button>
+<pre id="out" role="status">尚未开始。建议先执行只读检查。</pre>
+</main><script>
+(()=>{'use strict';
+const $=id=>document.getElementById(id);
+async function inspect(write){
+ const token=$('secret').value;
+ if(token.length<32){$('out').textContent='缺少测试令牌';return;}
+ if(write&&(!$('consent').checked||$('confirm').value!=='SHOPIFY_METAFIELD_TEST_WRITE')){
+  $('out').textContent='请勾选确认并输入准确的确认短语';return;
+ }
+ $('read').disabled=$('write').disabled=true;
+ $('out').textContent='正在联系 Shopify 测试端点…';
+ try {
+  const response=await fetch('/inspect',{
+   method:'POST',cache:'no-store',
+   headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+   body:JSON.stringify(write?{write_test:true,confirm:'SHOPIFY_METAFIELD_TEST_WRITE'}:{write_test:false})
+  });
+  const json=await response.json();
+  $('out').textContent=JSON.stringify({http_status:response.status,...json},null,2);
+ }catch{$('out').textContent='请求失败，请检查 Cloudflare Worker 部署及网络。';}
+ finally{$('read').disabled=$('write').disabled=false;}
+}
+$('read').onclick=()=>inspect(false);
+$('write').onclick=()=>inspect(true);
+})();
+</script></body></html>`;
+const json=(data,status=200)=>Response.json(data,{status,headers:{
+ 'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+ 'Referrer-Policy':'no-referrer'
+}});
+async function authorized(request,env){
+ const secret=env.SHOPIFY_TEST_ADMIN_TOKEN;
+ const supplied=request.headers.get('Authorization')||'';
+ if(typeof secret!=='string'||secret.length<32||supplied.length>256)return false;
+ try{
+  const utf8=new TextEncoder();
+  const key=await crypto.subtle.importKey('raw',utf8.encode(secret),
+   {name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+  const signature=await crypto.subtle.sign('HMAC',key,utf8.encode('Bearer '+secret));
+  return crypto.subtle.verify('HMAC',key,signature,utf8.encode(supplied));
+ }catch{return false;}
+}
+export async function createStandaloneHandler(request,env,requestFetch=fetch){
+ const url=new URL(request.url);
+ if(url.pathname==='/health'&&request.method==='GET')
+  return json({mode:'shopify_storage_isolated',build:'v45-shopify-storage-probe',
+   read_only_default:true,no_whop_access:true,automatic_order_sync:false,
+   database_required:false,shopify_order_creation:false,
+   configured:!!(env.SHOPIFY_TEST_DOMAIN&&env.SHOPIFY_TEST_CLIENT_ID&&
+    env.SHOPIFY_TEST_CLIENT_SECRET&&env.SHOPIFY_TEST_ADMIN_TOKEN),
+   write_probe_enabled:env.SHOPIFY_TEST_ALLOW_WRITE==='true'});
+ if((url.pathname==='/'||url.pathname==='/panel')&&request.method==='GET')
+  return new Response(WEB_PANEL,{headers:{
+   'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+   'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+   'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'"
+  }});
+ if(url.pathname!=='/inspect')return json({error:'Not found'},404);
+ if(request.method!=='POST')return json({error:'Method not allowed'},405);
+ if(!await authorized(request,env))return json({error:'Unauthorized'},401);
+ if(!String(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+  return json({error:'JSON required'},415);
+ let body;
+ try{
+  const raw=await request.text();
+  if(raw.length>500) return json({error:'Body too large'},413);
+  body=JSON.parse(raw);
+ }catch{return json({error:'Invalid JSON'},400);}
+ if(!body||typeof body!=='object'||Array.isArray(body))
+  return json({error:'Invalid input'},400);
+ const write=body.write_test===true;
+ if(write&&(env.SHOPIFY_TEST_ALLOW_WRITE!=='true'||
+   body.confirm!=='SHOPIFY_METAFIELD_TEST_WRITE'))
+  return json({error:'Temporary write test is disabled or not confirmed'},403);
+ const result=await v44ShopifyStorageProbe({
+  store:{enabled:true,domain:env.SHOPIFY_TEST_DOMAIN,
+    client_id:env.SHOPIFY_TEST_CLIENT_ID,client_secret:env.SHOPIFY_TEST_CLIENT_SECRET},
+  requestFetch,runWriteTest:write
+ });
+ return json(result);
+}
+export default {fetch:createStandaloneHandler};
