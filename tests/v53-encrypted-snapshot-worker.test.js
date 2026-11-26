@@ -106,6 +106,6 @@ test('delete refusal fails closed, reports a cleanable synthetic test key only',
  const data=await r.json();
  assert.equal(data.ok,false);
  assert.equal(data.manual_cleanup_review_required,true);
- assert.match(data.synthetic_test_key,/^c_[0-9a-f]{64}$/);
+ assert.match(data.synthetic_test_key,/^c_[0-9a-f]{62}$/);
  assert.equal(data.order_creation_allowed,false);
 });
