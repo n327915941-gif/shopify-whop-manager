@@ -866,6 +866,35 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        '必要权限均已获批'):
      '检查失败 HTTP '+r.response.status+'：'+String(r.data.reason||r.data.error||'未知错误');
  });
+ const dynamicReceiptButton=document.createElement('button');
+ dynamicReceiptButton.type='button';
+ dynamicReceiptButton.id='v120dynamicReceipt';
+ dynamicReceiptButton.textContent='核验 Whop 动态付款与 Shopify 订单意图';
+ const dynamicReceiptStatus=document.createElement('div');
+ dynamicReceiptStatus.setAttribute('role','status');
+ dynamicReceiptStatus.style.cssText='padding:10px 0;white-space:pre-wrap;overflow-wrap:anywhere';
+ checkPanel.append(dynamicReceiptButton,dynamicReceiptStatus);
+ dynamicReceiptButton.addEventListener('click',async()=>{
+   const id=$('v118intent').value.trim();
+   const store=$('v100store')?.value;
+   const payment=$('v100payment')?.value.trim();
+   if(!store||!/^ci_[a-f0-9]{56}$/.test(id)||
+      !/^pay_[A-Za-z0-9]{1,100}$/.test(payment)){
+     dynamicReceiptStatus.textContent='请填写完整的 ci_ 意图 ID 和上方的 pay_ Sandbox 支付 ID。';
+     return;
+   }
+   const r=await diagnosticPost('/admin/sandbox-dynamic-receipt-verify',{
+     store_id:store,intent_id:id,payment_id:payment
+   },dynamicReceiptButton,dynamicReceiptStatus);
+   if(!r)return;
+   dynamicReceiptStatus.textContent=r.response.ok&&r.data.ok?
+     'Sandbox 动态付款已核验：'+payment+'；$'+(r.data.amount_cents/100).toFixed(2)+
+       ' USD。此操作没有创建 Shopify 订单。':
+     '动态付款核验失败 HTTP '+r.response.status+': '+
+       String(r.data.reason||r.data.error||'未知错误');
+   v114Toast(dynamicReceiptStatus.textContent,
+     r.response.ok&&r.data.ok?'success':'warning');
+ });
  const storePick=$('v100store'),paymentInput=$('v100payment'),
    createBtn=$('v100create'),resultBox=$('v100result');
  let allowedPayment='';
