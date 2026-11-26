@@ -6,7 +6,7 @@ const config=JSON.parse(readFileSync(new URL('../sandbox/wrangler.v95.jsonc',imp
 const deployment=readFileSync(new URL('../.github/workflows/v96-isolated-deploy.yml',import.meta.url),'utf8');
 test('V96 deploys only isolated entrypoint on workers.dev',()=>{
  assert.equal(config.name,'shopify-whop-schema-readonly-v95');
- assert.equal(config.main,'v95-readonly-entrypoint.js');
+ assert.equal(config.main,'v97-cloudflare-access-entrypoint.js');
  assert.equal(config.workers_dev,true);
  assert.equal(config.vars.SHOPIFY_TEST_DOMAIN,'jxm0cd-e8.myshopify.com');
  assert.equal(config.vars.SHOPIFY_TEST_ALLOW_WRITE,'false');
