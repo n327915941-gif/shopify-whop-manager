@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "shopify-whop-schema-readonly-v95",
+  "main": "v95-readonly-entrypoint.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "vars": {
+    "SHOPIFY_TEST_DOMAIN": "jxm0cd-e8.myshopify.com",
+    "SHOPIFY_TEST_ALLOW_WRITE": "false"
+  }
+}
