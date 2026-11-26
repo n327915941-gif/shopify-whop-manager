@@ -53,7 +53,8 @@ export async function v39PaymentAudit({
    plan===quote.plan_id&&product===quote.product_id&&
    payment.status==='paid'&&payment.substatus==='succeeded'&&
    payment.refunded_at==null&&payment.auto_refunded!==true&&
-   payment.dispute_created_at==null;
+   payment.dispute_created_at==null&&
+   (!payment.refunded_amount || decimalCents(payment.refunded_amount)===0);
  if(!statusMatch)blockers.push('whop_payment_identity_or_status_mismatch');
  const cents=decimalCents(getMoney(payment));
  if(cents===null||cents!==quote.total_cents)blockers.push('whop_amount_vs_shopify_quote_mismatch');
@@ -96,7 +97,8 @@ export async function v39PaymentAudit({
  blockers.push('durable_checkout_snapshot_missing');
  blockers.push('safe_order_recovery_not_implemented');
  return {
-  version:'v39-payment-audit',read_only:true,verified:blockers.length===2 &&
+  version:'v39-payment-audit',read_only:true,verified:false,
+  payment_quote_checks_passed:blockers.length===2 &&
     blockers.every(x=>x==='durable_checkout_snapshot_missing'||x==='safe_order_recovery_not_implemented'),
   payment_id:paymentId,store_id:quote.store_id,
   whop_status:typeof payment.status==='string'?payment.status.slice(0,25):null,
