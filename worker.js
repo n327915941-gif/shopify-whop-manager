@@ -1919,7 +1919,7 @@ export default {
         body=JSON.parse(raw);
       }catch{return reply({error:'Invalid JSON'},400);}
       const storeId=body?.store;
-      if(typeof storeId!=='string'||!/^[\\w-]{1,80}$/.test(storeId))
+      if(typeof storeId!=='string'||!/^[\w-]{1,80}$/.test(storeId))
         return reply({error:'Valid store ID required'},400);
       const requested=body?.write_test===true;
       if(requested && (env.WHOP_SHOPIFY_PERMISSION_PROBE!=='true' ||
