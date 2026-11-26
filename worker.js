@@ -2274,7 +2274,7 @@ export default {
         'api_key','webhook_secret'
       ]);
       const fields={
-        shopify:['name','domain','client_id','client_secret',
+        shopify:['name','note','domain','client_id','client_secret',
           'storefront_access_token','whop_profile','enabled',
           'whop_embed_test_enabled','whop_embed_test_plan_id',
           'enable_order_import','enable_webhook_order_sync','variant_mapping'],
@@ -2328,6 +2328,7 @@ export default {
                 ? s.name
                 : id,
             domain: s.domain,
+            note: typeof s.note==='string'?s.note:'',
             whop_profile: s.whop_profile,
             enabled: s.enabled
           })),
