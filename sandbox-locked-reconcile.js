@@ -1,0 +1,83 @@
+// Read-only reconciliation of a locked, per-cart Sandbox checkout claim.
+// Never creates a checkout, unlocks a Shopify intent, or marks an order paid.
+const QUERY='query($key:String!){shop{metafield(namespace:"whop_checkout",key:$key){value}}}';
+export async function inspectLockedSandboxCheckout({storeId,store,profile,intentId},fetcher=fetch){
+  if(!/^ci_[a-f0-9]{56}$/.test(String(intentId))||
+     !store?.enabled||!profile?.enabled||profile.sandbox!==true||
+     store.whop_profile===undefined)
+    return {ok:false,status:400,reason:'SANDBOX_IDENTITY_REQUIRED'};
+  try{
+    const auth=await fetcher('https://'+store.domain+'/admin/oauth/access_token',{
+      method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({grant_type:'client_credentials',
+        client_id:store.client_id,client_secret:store.client_secret})
+    });
+    if(!auth.ok)return {ok:false,status:502,reason:'SHOPIFY_ADMIN_AUTH_FAILED'};
+    const token=(await auth.json()).access_token;
+    if(!token)return {ok:false,status:502,reason:'SHOPIFY_ADMIN_TOKEN_MISSING'};
+    const shopRes=await fetcher('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
+      method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+      headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+      body:JSON.stringify({query:QUERY,variables:{key:intentId}})
+    });
+    if(!shopRes.ok)return {ok:false,status:502,reason:'SHOPIFY_LEDGER_READ_FAILED'};
+    const shopPayload=await shopRes.json();
+    if(shopPayload.errors?.length)return {ok:false,status:502,reason:'SHOPIFY_LEDGER_GRAPHQL_ERROR'};
+    const raw=shopPayload.data?.shop?.metafield?.value;
+    if(!raw)return {ok:false,status:404,reason:'SHOPIFY_INTENT_NOT_FOUND'};
+    const record=JSON.parse(raw);
+    if(record.store!==storeId||record.profile!==store.whop_profile||
+       !intentId.endsWith(String(record.quote_hash||'').slice(0,56)))
+      return {ok:false,status:409,reason:'INTENT_STORE_BINDING_MISMATCH'};
+    const state=String(record.state||'unknown');
+    const requestUrl=new URL('https://sandbox-api.whop.com/api/v1/checkout_configurations');
+    requestUrl.searchParams.set('account_id',profile.account_id);
+    requestUrl.searchParams.set('first','50');
+    const list=await fetcher(requestUrl.toString(),{
+      method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
+      headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
+        'Api-Version-Date':'2026-11-25'}
+    });
+    if(!list.ok)return {ok:false,status:list.status===403?403:502,
+      reason:list.status===403?'WHOP_SANDBOX_CHECKOUT_LIST_ACCESS_DENIED':
+        'WHOP_SANDBOX_CHECKOUT_LIST_HTTP_'+list.status,
+      intent_id:intentId,state,shopify_amount_cents:record.total_cents,
+      read_only:true,no_checkout_create_attempted:true};
+    const payload=await list.json();
+    if(!Array.isArray(payload.data))return {ok:false,status:502,
+      reason:'WHOP_LIST_RESPONSE_UNEXPECTED',read_only:true};
+    const exact=payload.data.filter(row=>
+      row?.account_id===profile.account_id &&
+      row?.metadata?.shopify_intent_id===intentId &&
+      row?.metadata?.shopify_store_id===storeId &&
+      row?.metadata?.shopify_quote_digest===record.quote_hash &&
+      row?.metadata?.shopify_total_cents===String(record.total_cents) &&
+      row?.metadata?.shopify_currency==='USD'
+    );
+    const verified=exact.filter(row=>
+      /^ch_[A-Za-z0-9]+$/.test(String(row?.id||'')) &&
+      /^plan_[A-Za-z0-9]+$/.test(String(row?.variant?.id||'')) &&
+      row.mode==='payment' &&
+      String(row.currency??row.variant?.currency).toUpperCase()==='USD' &&
+      Number.isFinite(row.variant?.initial_price) &&
+      Math.round(row.variant.initial_price*100)===record.total_cents
+    );
+    return {ok:true,status:200,read_only:true,intent_id:intentId,
+      shopify_state:state,shopify_amount_cents:record.total_cents,
+      matched_configurations:exact.length,verified_configurations:verified.length,
+      configurations:verified.slice(0,5).map(r=>({
+        checkout_id:r.id,variant_id:r.variant.id,amount_cents:record.total_cents
+      })),
+      has_more_pages:payload.page_info?.has_next_page===true,
+      conclusion:verified.length===1&&!payload.page_info?.has_next_page?
+        'EXACT_SANDBOX_CONFIGURATION_FOUND_MANUAL_RECONCILIATION_REQUIRED':
+        exact.length>1?'MULTIPLE_CONFIGURATIONS_MANUAL_REVIEW':
+        payload.page_info?.has_next_page?'INCOMPLETE_PAGINATED_SEARCH':
+        'NO_MATCH_ON_FIRST_PAGE_NOT_PROOF_OF_ABSENCE',
+      safe_to_retry:false,shopify_order_created:false,payment_attempted:false};
+  }catch(e){return {ok:false,status:503,read_only:true,
+    reason:'LOCKED_CHECKOUT_READONLY_DIAGNOSTIC_FAILED',
+    error_kind:e?.name==='TimeoutError'?'timeout':'provider_or_ledger_unavailable',
+    safe_to_retry:false};}
+}
