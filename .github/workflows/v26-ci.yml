@@ -30,3 +30,16 @@ jobs:
         run: node --check checkout-v26.js
       - name: Run isolated checkout smoke tests (mocked upstream only)
         run: node tests/v26-smoke.mjs
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save --ignore-scripts playwright
+          npx playwright install --with-deps chromium
+      - name: Run desktop and mobile browser visual tests
+        run: node tests/v26-visual.mjs
+      - name: Upload desktop/mobile screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v26-layout-screenshots
+          path: artifacts/v26-visual/*.png
+          if-no-files-found: warn
