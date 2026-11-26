@@ -8,12 +8,13 @@ const fail=(base,reason)=>({...base,version:'v43-payment-snapshot-audit',
   order_creation_allowed:false,automatic_order_sync:false,
   blockers:[...new Set([...(base.blockers||[]),reason])]});
 export async function v43PaymentSnapshotAudit({
- secret,reference,paymentId,stores,whops,requestFetch=fetch,now=Date.now()
+ secret,reference,paymentId,stores,whops,requestFetch=fetch,now=Date.now(),historicalAudit=false
 }){
- const audit=await v39PaymentAudit({secret,reference,paymentId,stores,whops,requestFetch,now});
+ const audit=await v39PaymentAudit({secret,reference,paymentId,stores,whops,requestFetch,now,historicalAudit});
  if(audit.payment_quote_checks_passed!==true)
    return fail(audit,'prior_whop_payment_or_quote_check_failed');
- const quote=await v38VerifyQuoteProof({secret,reference,now});
+ const quote=await v38VerifyQuoteProof({secret,reference,now,
+   purpose:historicalAudit?'historical_audit':'checkout'});
  if(!quote.verified)return fail(audit,'signed_shopify_quote_invalid');
  const store=stores?.[quote.store_id];
  if(!store?.domain||!store.client_id||!store.client_secret)
@@ -39,7 +40,8 @@ export async function v43PaymentSnapshotAudit({
     return fail(audit,'shopify_snapshot_owner_unavailable');
   const saved=await v41ReadShopifySnapshot({
     shop:store.domain,accessToken:token,shopId,
-    checkoutId:quote.checkout_id,secret,now,requestFetch
+    checkoutId:quote.checkout_id,secret,now,requestFetch,
+    allowExpired:historicalAudit
   });
   if(!saved.ok)return fail(audit,'encrypted_shopify_checkout_snapshot_missing');
   const snapshot=saved.snapshot;

@@ -1959,7 +1959,8 @@ export default {
         const audit=await v43PaymentSnapshotAudit({
           secret:env.CHECKOUT_CORRELATION_SECRET,
           reference:body.checkout_reference,
-          paymentId:body.payment_id,stores:cfg.stores,whops:cfg.whops
+          paymentId:body.payment_id,stores:cfg.stores,whops:cfg.whops,
+          historicalAudit:body.historical_audit===true
         });
         return reply({...audit,reconciliation_state:v47ReconciliationState(audit)});
       }catch{return reply({error:'Read-only reconciliation unavailable'},503);}

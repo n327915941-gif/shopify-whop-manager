@@ -7,7 +7,9 @@ const b64=a=>btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_
 function un64(s) {
   if(typeof s!=='string'||s.length>40000||!/^[A-Za-z0-9_-]+$/.test(s))throw Error('Bad base64url');
   const x=s.replace(/-/g,'+').replace(/_/g,'/');
-  return Uint8Array.from(atob(x.padEnd(Math.ceil(x.length/4)*4,'=')),c=>c.charCodeAt(0));
+  const bytes=Uint8Array.from(atob(x.padEnd(Math.ceil(x.length/4)*4,'=')),c=>c.charCodeAt(0));
+  if(b64(bytes)!==s)throw Error('Noncanonical base64url encoding');
+  return bytes;
 }
 const hex=a=>Array.from(new Uint8Array(a),n=>n.toString(16).padStart(2,'0')).join('');
 const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(s);
@@ -72,7 +74,11 @@ export async function v41UnsealSnapshot({
   const snapshot=JSON.parse(td.decode(bytes));
   if(snapshot?.v!==41||snapshot.shop_id!==shopId||
     snapshot.checkout_id!==checkoutId)throw Error('Snapshot identity mismatch');
-  if(!allowExpired)validateSnapshot(snapshot,now);
+  // Historical audit may inspect an expired snapshot only after external
+  // Whop paid_at verification. Keep structural validation in BOTH modes.
+  // The caller never receives customer PII in its public JSON response.
+  validateSnapshot(snapshot,allowExpired
+    ?Math.min(now,snapshot.expires_at):now);
   return {ok:true,snapshot};
  }catch{return {ok:false,reason:'snapshot_missing_or_invalid'};}
 }
@@ -113,7 +119,8 @@ export async function v41WriteShopifySnapshot({
  }catch{return {written:false,reason:'shopify_snapshot_write_unknown_check_before_retry'};}
 }
 export async function v41ReadShopifySnapshot({
- shop,accessToken,shopId,checkoutId,secret,now=Date.now(),requestFetch=fetch
+ shop,accessToken,shopId,checkoutId,secret,now=Date.now(),requestFetch=fetch,
+ allowExpired=false
 }){
  try{
   const key=await v41SnapshotKey(checkoutId);
@@ -121,7 +128,7 @@ export async function v41ReadShopifySnapshot({
   if(data.shop?.id!==shopId||typeof data.shop.metafield?.value!=='string')
     return {ok:false,reason:'shopify_snapshot_not_found'};
   const result=await v41UnsealSnapshot({
-    secret,shopId,checkoutId,record:data.shop.metafield.value,now
+    secret,shopId,checkoutId,record:data.shop.metafield.value,now,allowExpired
   });
   if(!result.ok)return result;
   return {ok:true,snapshot:result.snapshot,
