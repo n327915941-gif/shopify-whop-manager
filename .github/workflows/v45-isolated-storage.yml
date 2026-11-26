@@ -1,0 +1,20 @@
+name: V45 Isolated Shopify Storage Checker
+on:
+  pull_request:
+    paths:
+      - 'sandbox/shopify-storage-probe-worker.js'
+      - 'tests/v45-isolated-storage-worker.test.js'
+      - '.github/workflows/v45-isolated-storage.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/shopify-storage-probe-worker.js
+      - run: node --test tests/v45-isolated-storage-worker.test.js tests/v44-storage-probe.test.js tests/v43-payment-snapshot-audit.test.js tests/v42-persist-checkout.test.js tests/v41-snapshot.test.js
