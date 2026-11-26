@@ -6,6 +6,7 @@ import {v42PersistVerifiedCheckout} from './v42-persist-checkout.js';
 import {v43PaymentSnapshotAudit} from './v43-payment-snapshot-audit.js';
 import {v47ReconciliationState} from './v47-reconciliation-state.js';
 import {v57AdminOrderOutcome} from './v57-admin-order-outcome.js';
+import {v76AdminDiscoverOrder} from './v76-admin-order-discovery.js';
 import {v44ShopifyStorageProbe} from './v44-shopify-storage-probe.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 const VERSION = 'V26.1.0';
@@ -1975,8 +1976,16 @@ export default {
             historicalAudit:body.historical_audit===true
           });
         }
+        const discovered=body.discover_shopify_order===true
+          ?await v76AdminDiscoverOrder({
+            secret:env.CHECKOUT_CORRELATION_SECRET,
+            reference:body.checkout_reference,paymentId:body.payment_id,
+            audit,stores:cfg.stores,
+            historicalAudit:body.historical_audit===true
+          }):null;
         return reply({...audit,reconciliation_state:v47ReconciliationState(audit),
-          ...(exactOrder===null?{}:{shopify_order_outcome:exactOrder})});
+          ...(exactOrder===null?{}:{shopify_order_outcome:exactOrder}),
+          ...(discovered===null?{}:{shopify_order_discovery:discovered})});
       }catch{return reply({error:'Read-only reconciliation unavailable'},503);}
     }
     if (u.pathname === '/admin/external-import' && req.method === 'POST') {
