@@ -10,7 +10,7 @@ const err=(reason,extra={})=>({ok:false,reason,
   order_creation_allowed:false,automatic_retry_allowed:false,...extra});
 const keyFor=async id=>{
   const hash=await crypto.subtle.digest('SHA-256',te.encode(id));
-  return 'p_'+Array.from(new Uint8Array(hash),c=>c.toString(16).padStart(2,'0')).join('');
+  return 'p_'+Array.from(new Uint8Array(hash),c=>c.toString(16).padStart(2,'0')).join('').slice(0,62);
 };
 export async function v51ReservationKey(paymentId){
  if(!validPayment(paymentId))throw Error('Invalid payment ID');
