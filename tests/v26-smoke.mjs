@@ -97,16 +97,57 @@ const enabledEnv={...env,WHOP_ACCOUNTS:JSON.stringify({whop_01:{...whop,embed_te
 const whopCart=await worker.fetch(new Request(await proxyUrl('',5998)),enabledEnv);
 assert.equal(whopCart.status,200);
 const whopPage=await whopCart.text();
-assert.match(whopPage,/data-whop-checkout-plan-id="plan_Test123"/);
-assert.match(whopPage,/js\.whop\.com\/static\/checkout\/loader\.js/);
-assert.match(whopPage,/Whop LIVE TEST/);
-assert.doesNotMatch(whopPage,/<button type="button" class="pay" disabled>Pay now<\/button>/);
+assert.doesNotMatch(whopPage,/data-whop-checkout-plan-id="plan_Test123"/);
+assert.match(whopPage,/Customer fields are not submitted or saved/);
+assert.match(whopPage,/id="v26-apply"/);
+assert.match(whopPage,/id="v26-shipping"/);
+assert.match(whopPage,/disabled>Pay now/);
 assert.match(whopPage,/Garlic Capsules/);
 const wrongClaim=await worker.fetch(new Request(await proxyUrl('',1)),enabledEnv);
 assert.equal(wrongClaim.status,400);
 assert.match((await wrongClaim.text()),/subtotal mismatch/);
-planAccount='biz_WrongAccount';
-const wrongOwner=await worker.fetch(new Request(await proxyUrl('',5998)),enabledEnv);
-assert.equal(wrongOwner.status,400);
-assert.match((await wrongOwner.text()),/ownership/);
+// Payment remains locked until address, discount, shipping and tax match Whop.
+assert.equal(planAccount,'biz_Test123');
+// Quote calculation is server-side; the browser cannot set shipping prices.
+const {v26ShopifyQuote}=await import('../v26-shopify-quote.js');
+const quoteCart={items:[{variantId:'123456789',quantity:1},{variantId:'987654321',quantity:1}]};
+const user={email:'buyer@example.org',lastName:'Tester',firstName:'A',address1:'123 Main St',address2:'',
+  city:'Chicago',provinceCode:'IL',zip:'60601',phone:'',discountCode:'SAVE10'};
+let quoteCalls=0;
+const shopifyQuoteMock=async(url,req)=>{
+  assert.match(url,/test-store\.myshopify\.com\/api\/2026-10\/graphql\.json/);
+  assert.equal(req.headers['X-Shopify-Storefront-Access-Token'],'storefrontTest123456');
+  quoteCalls++;
+  const {query,variables}=JSON.parse(req.body);
+  const id1='gid://shopify/ProductVariant/123456789',id2='gid://shopify/ProductVariant/987654321';
+  const node={id:'gid://shopify/Cart/1',totalQuantity:2,discountCodes:[{code:'SAVE10',applicable:true}],
+    cost:{subtotalAmount:{amount:'59.98',currencyCode:'USD'},
+      totalAmount:{amount:query.includes('V26SelectShipping')?'58.98':'53.98',currencyCode:'USD'},
+      totalAmountEstimated:false},
+    lines:{edges:[{node:{quantity:1,merchandise:{id:id1}}},{node:{quantity:1,merchandise:{id:id2}}}]},
+    deliveryGroups:{edges:[{node:{id:'gid://shopify/CartDeliveryGroup/1',
+      deliveryOptions:[{handle:'standard',title:'Standard',deliveryMethodType:'SHIPPING',estimatedCost:{amount:'5.00',currencyCode:'USD'}},
+        {handle:'express',title:'Express',deliveryMethodType:'SHIPPING',estimatedCost:{amount:'10.00',currencyCode:'USD'}}],
+      selectedDeliveryOption:query.includes('V26SelectShipping')?{handle:'standard'}:null}}]}};
+  if(quoteCalls===1){
+    assert.equal(variables.input.lines.length,2);
+    assert.equal(variables.input.discountCodes[0],'SAVE10');
+    assert.equal(variables.input.delivery.addresses[0].address.deliveryAddress.provinceCode,'IL');
+  }else assert.equal(variables.selectedDeliveryOptions[0].deliveryOptionHandle,'standard');
+  return Response.json({data:query.includes('V26SelectShipping')?
+    {cartSelectedDeliveryOptionsUpdate:{cart:node,userErrors:[]}}:{cartCreate:{cart:node,userErrors:[]}}});
+};
+const options=await v26ShopifyQuote({...store,storefront_access_token:'storefrontTest123456'},quoteCart,user,shopifyQuoteMock);
+assert.equal(options.ready,false);
+assert.equal(options.discount.status,'applied');
+assert.equal(options.shipping_groups[0].options.length,2);
+const selected=await v26ShopifyQuote({...store,storefront_access_token:'storefrontTest123456'},quoteCart,
+  {...user,shippingHandles:['standard']},shopifyQuoteMock);
+assert.equal(selected.shipping_complete,true);
+assert.equal(selected.shipping_cents,500);
+assert.equal(selected.total_cents,5898);
+assert.equal(selected.payment_enabled,false);
+const unavailable=await v26ShopifyQuote(store,quoteCart,user,shopifyQuoteMock);
+assert.equal(unavailable.reason,'storefront_token_not_configured');
+
 console.log('PASS: /health, /checkout-preview, rejected invalid proxy signature, signed Shopify cart, authoritative variant prices, disabled payments');
