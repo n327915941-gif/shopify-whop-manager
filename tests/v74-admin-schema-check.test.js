@@ -156,3 +156,32 @@ test('V81 Shopify GraphQL failures fail closed with no leaked token',async()=>{
  assert.equal(JSON.stringify(o).includes('v81-private-token'),false);
  assert.notEqual(o.order_creation_allowed,true);
 });
+
+test('V82 reports presence without granting order creation',async()=>{
+ const m=mock(['read_orders','write_orders']);
+ const o=await (await createStandaloneHandler(request('/schema-check'),env,m.fetcher)).json();
+ assert.equal(o.schema_readiness,'FIELDS_PRESENT');
+ assert.equal(o.paid_order_fields_verified,true);
+ assert.equal(o.order_scopes_verified,true);
+ assert.equal(o.manual_review_required,false);
+ assert.equal(o.order_creation_allowed,false);
+ assert.equal(o.automatic_order_sync,false);
+});
+test('V82 missing paid field blocks schema readiness',async()=>{
+ const m=mock(['read_orders','write_orders'],true);
+ const o=await (await createStandaloneHandler(request('/schema-check'),env,m.fetcher)).json();
+ assert.equal(o.paid_order_fields_verified,false);
+ assert.equal(o.schema_readiness,'BLOCKED');
+ assert.equal(o.manual_review_required,true);
+ assert.equal(o.order_creation_allowed,false);
+});
+test('V82 missing write_orders scope blocks readiness, not schema introspection',async()=>{
+ const m=mock(['read_orders']);
+ const o=await (await createStandaloneHandler(request('/schema-check'),env,m.fetcher)).json();
+ assert.equal(o.all_schema_fields_verified,true);
+ assert.equal(o.paid_order_fields_verified,true);
+ assert.equal(o.order_scopes_verified,false);
+ assert.equal(o.schema_readiness,'BLOCKED');
+ assert.equal(o.manual_review_required,true);
+ assert.equal(o.order_creation_allowed,false);
+});
