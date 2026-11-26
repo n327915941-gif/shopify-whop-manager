@@ -305,6 +305,18 @@ body[data-v27-mode="professional"] #accounts .v130-viewer-toolbar[hidden]{displa
     column-count:1!important
   }
 }
+
+/* v135: hide legacy duplicate title, static demo and stale status in both modes */
+main>h1,main>p:has(>a[href="/checkout-preview"]),main>small:first-of-type{display:none!important}
+#v108Inputs .v135-help{grid-column:1/-1;margin:0 0 8px}
+.v135-help{border:1px solid #dce7f4;border-radius:8px;background:#f6faff;padding:8px 10px;font-size:12px;color:#415876;line-height:1.55}
+.v135-help>summary{cursor:pointer;font-weight:600;color:#215682}
+.v135-help p{margin:6px 0 3px!important;font-size:12px!important;color:#415876}
+.v135-help a{color:#165a91}
+.v135-flow{display:grid;gap:8px;padding:12px 14px;margin:12px 0;background:#f7fafc;border:1px solid #dce7f4;border-radius:10px}
+.v135-flow strong{font-size:13px}
+.v135-flow ol{margin:0;padding-left:21px;line-height:1.65;font-size:12px;color:#526378}
+.v135-flow [role="status"]{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:#1d5074}
 </style>`;
 const EXTRA_JS=String.raw`<script id="v27-admin">
 (() => {
@@ -715,6 +727,28 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    shopify:[['domain','myshopify.com 域名'],['client_id','Shopify Client ID'],
      ['client_secret','Client Secret'],['whop_profile','绑定的 Whop 内部编号']]
  };
+ const v135Help={
+   id:['内部编号从哪里来？','这是你自己创建的管理编号，不需要在 Shopify 或 Whop 查找。Whop 可用 whop_sandbox_02，Shopify 可用 store_02；同类型不能重复。'],
+   account_id:['如何获取 Whop biz_ Account ID？','进入对应环境的 Whop 后台（Sandbox 与正式环境分开）→ 切换正确公司 → Developer / API 设置或公司详情，找到 Company / Account ID（以 biz_ 开头）。必须与创建 API Key 的公司一致。'],
+   product_id:['如何获取 Whop Product ID？','Whop 对应环境 → Products → 进入要用于结账的产品 → 查找 Product ID（prod_ 开头）。不要把 Plan ID（plan_）填在这里。'],
+   api_key:['Sandbox / 正式 API Key 在哪里创建？','Whop 对应环境 → Developer → API Keys，创建该公司所属的密钥，并授予结账配置和支付查询所需权限。Sandbox 密钥只能用于 Sandbox；密钥只填写在本页面，不要发在聊天或截图中。'],
+   webhook_secret:['Webhook Secret 在哪里获取？','Whop 对应环境 → Developer → Webhooks → 创建或打开对应 Endpoint → Signing Secret。不要把 API Key 或 Webhook URL 填入此字段。未配置签名校验前，不启用自动订单同步。'],
+   embed_test_plan_id:['测试 Plan ID（可选）从哪里获取？','Whop 对应环境 → Products → 当前产品 → Plans / Variants，复制 plan_ 开头的 ID。这是固定金额的测试 Plan，动态购物车总金额不应直接复用 $1 Plan。'],
+   domain:['Shopify 域名从哪里获取？','Shopify 管理后台 → Settings → Domains，复制以 .myshopify.com 结尾的店铺永久域名，不包含 https:// 或 /admin。'],
+   client_id:['Shopify Client ID 在哪里获取？','Shopify Dev Dashboard → Apps → 当前 App → Settings / Credentials，复制 Client ID。它不是店铺域名或 App Proxy ID。'],
+   client_secret:['Shopify Client Secret 在哪里获取？','Shopify Dev Dashboard → Apps → 当前 App → Settings / Credentials，查看或生成 Client Secret。只在此页面安全填写，切勿提交到 GitHub。'],
+   whop_profile:['绑定哪个 Whop 账户？','填写系统内已有 Whop 账户的内部编号，例如 whop_sandbox_01。它不是 biz_ Account ID；请先在账户列表中确认目标 Whop 账户已创建。']
+ };
+ const v135InsertHelp=(input,key)=>{
+   const detail=v135Help[key];
+   if(!input||!detail||input.closest('label')?.nextElementSibling?.classList.contains('v135-help'))return;
+   const d=document.createElement('details');d.className='v135-help';
+   const title=document.createElement('summary');title.textContent=detail[0];
+   const explanation=document.createElement('p');explanation.textContent=detail[1];
+   d.append(title,explanation);
+   input.closest('label')?.after(d);
+ };
+ for(const [id,key] of [['v108Id','id']])v135InsertHelp($(id),key);
  function v108Draw(){
    const root=$('v108Inputs');root.replaceChildren();
    for(const [key,title] of v108Fields[$('v108Kind').value]){
@@ -725,6 +759,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      input.type=/secret|key|client_id/.test(key)?'password':'text';
      input.autocomplete='off';
      label.append(input);root.append(label);
+     v135InsertHelp(input,key);
    }
    if($('v108Kind').value==='whop'){
      const label=document.createElement('label');
@@ -735,6 +770,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const opt=document.createElement('option');opt.value=value;opt.textContent=title;select.append(opt);
      }
      label.append(select);root.append(label);
+     const envNote=document.createElement('p');
+     envNote.className='v135-help';envNote.textContent='选择 Sandbox 时，biz_、prod_、plan_、API Key 都必须来自 Whop Sandbox；正式账户使用正式环境的对应凭证。';
+     root.append(envNote);
    }
  }
  $('v108Kind').addEventListener('change',v108Draw);v108Draw();
