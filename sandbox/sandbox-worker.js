@@ -240,10 +240,6 @@ export function summarizeSandboxReceipt(payment,expectedId,companyId) {
 // Never disclose buyers, card details, raw metadata, or raw upstream errors.
 // Absence of matches is inconclusive; this is NOT a global payment search.
 export async function findRecentSandboxPayments(env,fetchImpl=fetch) {
-  const listing=await callSandbox(env,'payments',{},fetchImpl);
-  if(!listing.ok)return {ok:false,reason:'payments_list_unavailable',
-    upstream_status:listing.status,checked:0,matches:[],
-    manual_review_required:true,automatic_order_sync:false};
   let page;
   try {
     const url=new URL('payments',base);
