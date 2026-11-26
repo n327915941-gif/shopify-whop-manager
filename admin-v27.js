@@ -807,9 +807,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const data=await resp.json();
      if(resp.ok&&data.verified===true){
        resultBox.textContent='Whop Sandbox 付款已独立验证成功：'+payment+
-         '\\n支付金额：'+(data.charged_amount||'未返回')+' '+(data.currency||'')+
-         '\\n此付款未支付 Shopify 购物车，也没有创建 Shopify 订单。'+
-         '\\n要继续测试自动建单，需使用最终金额匹配且具备商品、地址、运费及税费信息的结账付款。';
+         '\n支付金额：'+(data.charged_amount||'未返回')+' '+(data.currency||'')+
+         '\n此付款未支付 Shopify 购物车，也没有创建 Shopify 订单。'+
+         '\n要继续测试自动建单，需使用最终金额匹配且具备商品、地址、运费及税费信息的结账付款。';
        v114Toast('Whop Sandbox 付款验证成功；Shopify 订单尚未创建','success');
      } else {
        resultBox.textContent='付款无法独立验证：'+(data.reason||data.error||resp.status);
