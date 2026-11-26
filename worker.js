@@ -2110,6 +2110,34 @@ export default {
       }catch{return reply({verified:false,sandbox:true,
         reason:'WHOP_PAYMENT_VERIFICATION_UNAVAILABLE'},502);}
     }
+    // Browser receipt verification for a per-cart Sandbox dynamic checkout.
+    // Signed App Proxy, exact Whop receipt lookup, Shopify ledger CAS. No order.
+    if(u.pathname==='/proxy/dynamic-sandbox-receipt' && req.method==='POST'){
+      const checked=await proxyCheck(u,env);
+      if(!checked.ok)return checked;
+      const verified=await checked.json();
+      if(verified.proxy_verified!==true)return reply({error:'Proxy signature invalid'},401);
+      let body;
+      try{
+        const raw=await req.text();
+        if(raw.length>850)throw Error('Too large');
+        body=JSON.parse(raw);
+      }catch{return reply({error:'Invalid receipt payload'},400);}
+      const intentId=String(body?.intent_id||'');
+      const paymentId=String(body?.payment_id||'');
+      if(!/^ci_[a-f0-9]{56}$/.test(intentId)||
+         !/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId))
+        return reply({error:'Invalid intent or payment ID'},400);
+      const cfg=config(env),store=cfg.stores[verified.store];
+      const profile=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||store.whop_embed_test_enabled!==true||
+         !profile?.enabled||profile.sandbox!==true)
+        return reply({error:'Sandbox binding not enabled'},409);
+      const result=await verifySandboxDynamicReceipt({
+        storeId:verified.store,store,profile,intentId,paymentId
+      });
+      return reply(result,result.status);
+    }
     // V26 quote: same signed Shopify App Proxy URL, sensitive address only in POST body.
     if(u.pathname==='/proxy/checkout' && req.method==='POST') {
       const proxy=await proxyCheck(u,env);
