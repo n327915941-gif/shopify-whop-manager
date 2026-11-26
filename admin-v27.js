@@ -297,12 +297,12 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          throw Error('not an object');
        value=parsed;
      }catch{
-       $('v27message').textContent='商品映射必须是 JSON 对象，例如 {"plan_ABC123":"12345678901234"}';
+       $('v27message').textContent='商品映射必须是 JSON 对象，例如 {"plan_ABC123":"12345678901234"}';v114Toast($('v27message').textContent,'error');
        return;
      }
    }
    if(['enabled','use_billing_as_shipping','whop_embed_test_enabled','enable_order_import','enable_webhook_order_sync','sandbox'].includes(key)){
-     if(value!=='true'&&value!=='false'){$('v27message').textContent='布尔值只能是 true 或 false';return;}
+     if(value!=='true'&&value!=='false'){$('v27message').textContent='布尔值只能是 true 或 false';v114Toast($('v27message').textContent,'error');return;}
      value=value==='true';
    }
    if(!window.confirm('确定修改 '+id+' 的 '+key+'？这会更新 Cloudflare 加密 Secret。'))return;
@@ -314,8 +314,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        cache:'no-store',body:JSON.stringify({kind:$('v27kind').value,id,confirm,patch:{[key]:value}})
      });
      const data=await response.json();
-     $('v27message').textContent=response.ok?'保存请求成功。请重新测试对应店铺连接。':(data.error||'保存失败');
-     v114Toast(response.ok?'修改保存成功：'+id:'修改保存失败：'+(data.error||'请求失败'),response.ok?'success':'error');
+     $('v27message').textContent=response.ok&&data.success!==false?'保存请求成功。请重新测试对应店铺连接。':(data.error||'保存失败');
+     v114Toast(response.ok&&data.success!==false?'修改保存成功：'+id+' · '+key:'修改保存失败：'+(data.error||'请求失败'),response.ok&&data.success!==false?'success':'error');
      if(response.ok)await refreshCredentialInventory();
    }catch{
      $('v27message').textContent='网络异常，无法确认是否保存，请先在 Cloudflare 后台核查，勿反复提交。';v114Toast($('v27message').textContent,'warning');
@@ -475,7 +475,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
              const result=await res.json();
              $('v108Feedback').textContent=res.ok?'删除已提交到 Cloudflare。请刷新账户清单确认。':
                v111CloudflareError(result);
-             v114Toast(res.ok?'账户删除成功：'+entry.id:'账户删除失败：'+v111CloudflareError(result),res.ok?'success':'error');
+             v114Toast(res.ok&&result.success!==false?'账户删除成功：'+entry.id:'账户删除失败：'+v111CloudflareError(result),res.ok&&result.success!==false?'success':'error');
              if(res.ok){await v108Load();await refreshCredentialInventory();}
            }catch{$('v108Feedback').textContent='删除结果不确定，请先刷新账户清单，勿重复操作。';v114Toast($('v108Feedback').textContent,'warning');}
            finally{remove.disabled=!v108Writable || val('enabled')!==false || usedByStore;}
@@ -534,7 +534,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            const body=await res.json();
            notice.textContent=res.ok?'关联已保存。刷新查看最新状态。':
              (v111CloudflareError(body));
-           v114Toast(res.ok?'关联保存成功：'+store.id+' → '+next:'关联保存失败：'+v111CloudflareError(body),res.ok?'success':'error');
+           v114Toast(res.ok&&body.success!==false?'关联保存成功：'+store.id+' → '+next:'关联保存失败：'+v111CloudflareError(body),res.ok&&body.success!==false?'success':'error');
            if(res.ok){await v108Load();await refreshBindings();}
          }catch{notice.textContent='保存状态未知，请刷新核对后再操作。';v114Toast(notice.textContent,'warning');}
          finally{save.disabled=!v108Writable || select.value===current;}
@@ -569,7 +569,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        body:JSON.stringify({kind,id,confirm:id,create:true,patch})});
      const data=await res.json();
      $('v108Feedback').textContent=res.ok?'账户已保存（默认停用），请测试连接并手动启用。':v111CloudflareError(data);
-     v114Toast(res.ok?'账户创建成功：'+id+'（默认停用）':'账户创建失败：'+v111CloudflareError(data),res.ok?'success':'error');
+     v114Toast(res.ok&&data.success!==false?'账户创建成功：'+id+'（默认停用）':'账户创建失败：'+v111CloudflareError(data),res.ok&&data.success!==false?'success':'error');
      if(res.ok){
        for(const input of $('v108Inputs').querySelectorAll('input'))input.value='';
        $('v108Id').value='';$('v108Name').value='';$('v108Note').value='';
@@ -790,6 +790,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    resultBox.textContent='正在提交一次 Shopify TEST 订单，请勿重复点击…';
    try{
      const data=await importRequest('create',id);
+     v114Toast(data.http_status>=200&&data.http_status<300&&data.order_created===true&&!!data.order_id?
+       'Shopify TEST 订单创建成功：'+data.order_id:
+       '测试订单未创建：'+(data.error||JSON.stringify(data.blockers||'请查看详细结果')),
+       data.order_created===true&&!!data.order_id?'success':data.manual_reconciliation_required?'warning':'error');
      resultBox.textContent=JSON.stringify({
        created:data.order_created===true,
        order_id:data.order_id||null,
@@ -799,6 +803,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      },null,2);
    }catch{
      resultBox.textContent='状态不确定：请到 Shopify 后台核对订单，切勿重复提交。';
+     v114Toast(resultBox.textContent,'warning');
    }finally{allowedPayment='';}
  });
  if(loginSection)new MutationObserver(()=>{
