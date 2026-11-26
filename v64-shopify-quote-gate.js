@@ -20,6 +20,8 @@ export function v64ShopifyQuoteGate(quote){
   issues.push('shopify_cart_lines_or_discount_integrity_unverified');
  if(quote?.shipping_discount_evidence?.verified!==true)
   issues.push('shopify_shipping_discount_allocations_unverified');
+ if(quote?.discount_application_evidence?.verified!==true)
+  issues.push('shopify_discount_application_totals_unverified');
  if(quote?.net_shipping_reconciliation?.verified!==true)
   issues.push('shopify_net_shipping_reconciliation_unverified');
  // Residual may contain taxes / duties. A zero residual does not prove them
