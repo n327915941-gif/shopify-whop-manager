@@ -5,7 +5,7 @@ const MUTATION = `mutation Quote($input:DraftOrderInput!) {
   userErrors { message }
   calculatedDraftOrder {
    presentmentCurrencyCode
-   warnings { code }
+   warnings { errorCode }
    taxesIncluded
    lineItems { variant { id } quantity }
    totalLineItemsPriceSet { presentmentMoney { amount currencyCode } }
