@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'v26-shopify-quote.js'
+      - 'shopify-admin-draft-quote.js'
+      - 'tests/shopify-admin-draft-quote.mjs'
+      - 'worker.js'
       - 'v26-client.js'
       - 'v27-secrets.js'
       - 'admin-v27.js'
@@ -21,6 +24,8 @@ jobs:
           node-version: '22'
       - run: node --check v26-shopify-quote.js
       - run: node --check v26-client.js
+      - run: node --check shopify-admin-draft-quote.js
+      - run: node tests/shopify-admin-draft-quote.mjs
       - run: node --check v27-secrets.js
       - run: node --check admin-v27.js
       - run: node tests/checkout-financial-reconciliation.mjs
