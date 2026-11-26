@@ -2113,7 +2113,8 @@ export default {
               previewProfile,null,s.whop_profile,s.whop_embed_test_plan_id);
           } catch(error) {
             const message=String(error?.message||'');
-            whopStartStatus=message==='Whop plan lookup failed'?
+            whopStartStatus=/^WHOP_SANDBOX_[A-Z_]+_HTTP_\d+$/.test(message)?
+              message:message==='Whop plan lookup failed'?
               'WHOP_SANDBOX_PLAN_API_REJECTED':
               message.includes('ownership, currency, billing or subtotal')?
               'WHOP_SANDBOX_PLAN_MISMATCH':'WHOP_SANDBOX_PLAN_CHECK_FAILED';
@@ -2374,7 +2375,18 @@ export default {
           method:'GET',redirect:'manual',signal:AbortSignal.timeout(12000),
           headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}
         });
-        if(!resp.ok)return reply({configured:true,connected:false,http_status:resp.status,error:'Whop variant unavailable'});
+        if(!resp.ok)return reply({
+          configured:true,connected:false,http_status:resp.status,
+          error:'Whop variant unavailable',
+          reason:resp.status===401?'SANDBOX_KEY_UNAUTHORIZED':
+            resp.status===403?'PLAN_READ_PERMISSION_DENIED':
+            resp.status===404?'PLAN_NOT_FOUND_OR_INACCESSIBLE':
+            resp.status===429?'API_RATE_LIMITED':'PLAN_API_REJECTED',
+          recommended_action:resp.status===401?'Verify the Sandbox API key, not the production key':
+            resp.status===403?'Grant plan:basic:read to the Sandbox API key':
+            resp.status===404?'Verify the plan belongs to this Sandbox account and product':
+            'Review the returned HTTP status'
+        });
         const p=await resp.json();
         const account_match=p.account?.id===profile.account_id;
         const product_match=p.product?.id===profile.product_id;
@@ -2853,7 +2865,15 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
       'Accept':'application/json'
     }
   });
-  if(!response.ok) throw Error('Whop plan lookup failed');
+  if(!response.ok) {
+    // Only expose HTTP status. Never reflect upstream bodies, auth headers or keys.
+    const hint=response.status===401?'WHOP_SANDBOX_KEY_UNAUTHORIZED':
+      response.status===403?'WHOP_SANDBOX_PLAN_READ_PERMISSION_DENIED':
+      response.status===404?'WHOP_SANDBOX_PLAN_NOT_FOUND_OR_INACCESSIBLE':
+      response.status===429?'WHOP_SANDBOX_API_RATE_LIMITED':
+      'WHOP_SANDBOX_PLAN_HTTP_ERROR';
+    throw Error(hint+'_HTTP_'+response.status);
+  }
   const result=await response.json();
   const expectedPrice=totalCents===null?null:totalCents/100;
   if(result.id!==plan ||
