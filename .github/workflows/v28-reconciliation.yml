@@ -1,0 +1,32 @@
+name: V28 Reconciliation Safety Tests
+
+on:
+  pull_request:
+    paths:
+      - 'worker.js'
+      - 'v28-reconciliation.js'
+      - 'tests/v28-*.test.js'
+      - '.github/workflows/v28-reconciliation.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'worker.js'
+      - 'v28-reconciliation.js'
+      - 'tests/v28-*.test.js'
+
+permissions:
+  contents: read
+
+jobs:
+  safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check source syntax
+        run: node --check worker.js && node --check v28-reconciliation.js
+      - name: Run reconciliation tests without network or secrets
+        run: node --test tests/v28-reconciliation.test.js
