@@ -18,6 +18,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const methods = new Map();
   let shippingHandles = [];
   let busy = false;
+  let pendingQuote = false;
   let lastQuote = null;
   let quoteSequence = 0;
   let whopNode = null;
@@ -159,7 +160,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
 
   }
   async function quote() {
-    if (busy) return;
+    if (busy) {pendingQuote=true;return;}
     const f = fieldData();
     if (!complete(f)) {
       status.textContent = 'Enter email, shipping address, city, state and ZIP to calculate shipping.';
@@ -188,6 +189,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     } finally {
       busy = false;
       apply.disabled = false;
+      if(pendingQuote){pendingQuote=false;quote();}
     }
   }
   apply.addEventListener('click', () => {invalidateQuote();shippingHandles=[];methods.clear();quote();});
