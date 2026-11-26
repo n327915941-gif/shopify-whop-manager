@@ -85,6 +85,31 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    '<small>敏感字段输入仅用于当前请求；成功、失败或关闭页面后都不会保存到浏览器。建议先保持测试付款关闭，检查绑定关系后再启用。</small>'+
    '<p><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">在 Cloudflare 后台管理 Secrets</a></p>';
  $('accounts').append(container);
+ const whopSection=document.createElement('div');
+ whopSection.innerHTML='<h3>当前店铺 Whop 嵌入排查</h3>'+
+   '<p>检查所选 Shopify 店铺的 Whop Plan、账户归属、产品和一次性价格。不发起付款。</p>'+
+   '<button id="v27whopCheck" type="button">检查所选店铺的 Whop Plan</button>'+
+   '<div id="v27whopOut" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0"></div>';
+ container.append(whopSection);
+ $('v27whopCheck').addEventListener('click',async()=>{
+   const id=$('healthStore')?.value;
+   if(!id){$('v27whopOut').textContent='请选择店铺';return;}
+   $('v27whopOut').textContent='检查中…';
+   try{
+     const resp=await fetch('/admin/whop-plan-check?id='+encodeURIComponent(id),{
+       cache:'no-store',headers:{Authorization:'Bearer '+getToken()}
+     });
+     const x=await resp.json();
+     if(!resp.ok){$('v27whopOut').textContent=x.error||'Whop 检测失败';return;}
+     $('v27whopOut').textContent=!x.configured?'尚未配置 Whop Test Plan':
+       ('账户归属 '+(x.account_match?'通过':'不匹配')+
+        ' · 商品归属 '+(x.product_match?'通过':'不匹配')+
+        ' · 一次性收款 '+(x.one_time?'是':'否')+
+        ' · '+String(x.base_price??'?')+' '+String(x.currency||'')+
+        ' · 测试开关 '+(x.test_enabled?'开启':'关闭')+
+        (professional?'\\n'+JSON.stringify(x,null,2):''));
+   }catch{$('v27whopOut').textContent='请求失败，请查看专业调试模式';}
+ });
  const keys={
    shopify:['name','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token'],
    whop:['name','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id']
