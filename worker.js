@@ -2360,6 +2360,7 @@ export function checkoutPreviewHtml() {
 body{margin:0;background:#fff}
 .top{height:78px;border-bottom:1px solid #e5e5e5;display:flex;justify-content:center;align-items:center}
 .brand{font-weight:750;letter-spacing:.02em;font-size:30px}
+[hidden]{display:none!important}
 .preview{background:#fff5df;color:#705114;text-align:center;padding:11px 16px;font-size:12px;border-bottom:1px solid #f0dbad}
 .shell{display:grid;grid-template-columns:minmax(0,576px) minmax(0,464px);justify-content:center;min-height:calc(100vh - 118px)}
 .left{padding:28px 48px 46px 18px}
