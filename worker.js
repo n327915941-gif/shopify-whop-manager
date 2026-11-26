@@ -1989,24 +1989,53 @@ export default {
         } else {
           quote_proof_reason='quote_or_signing_configuration_unavailable';
         }
+        // When the live Elements metadata trial is explicitly requested, a
+        // durable encrypted Shopify snapshot MUST exist first. No silent
+        // legacy-payment fallback if the Shopify CAS write fails.
+        const metadataTrialRequested=
+          env.WHOP_ELEMENTS_METADATA_TEST==='true' &&
+          store.whop_embed_test_enabled===true;
+        let snapshotResult=null;
+        if(metadataTrialRequested) {
+          if(env.WHOP_SNAPSHOT_WRITE_TEST!=='true') {
+            snapshotResult={persisted:false,reason:'shopify_snapshot_write_test_not_enabled'};
+          } else if(!quote_proof) {
+            snapshotResult={persisted:false,reason:'signed_shopify_quote_unavailable'};
+          } else {
+            snapshotResult=await v42PersistVerifiedCheckout({
+              signingSecret:env.CHECKOUT_CORRELATION_SECRET,
+              proof:quote_proof,
+              storeId:meta.store,store,
+              whopProfileId:store.whop_profile,
+              whopAccountId:profile.account_id,
+              whopProductId:profile.product_id,
+              planId:whop_test.plan,
+              cart,form:body,quote:result
+            });
+          }
+        }
+        const validForElements=!!quote_proof &&
+          metadataTrialRequested && snapshotResult?.persisted===true;
+        const responseProof=metadataTrialRequested && !validForElements
+          ?null:quote_proof;
         return reply({
           version:VERSION,store:meta.store,...result,
           whop_test_plan_id:whop_test?.plan||null,
           whop_test_profile:whop_test?.profile||null,
           whop_test_reason,
-          checkout_reference:quote_proof?.reference||null,
-          checkout_id:quote_proof?.checkout_id||null,
-          checkout_reference_expires_at:quote_proof?.expires_at||null,
-          checkout_reference_status:quote_proof?'signed_shopify_quote':'unavailable',
+          checkout_reference:responseProof?.reference||null,
+          checkout_id:responseProof?.checkout_id||null,
+          checkout_reference_expires_at:responseProof?.expires_at||null,
+          checkout_reference_status:validForElements
+            ?'encrypted_shopify_snapshot_saved'
+            :responseProof?'signed_shopify_quote':'unavailable',
+          checkout_snapshot_status:metadataTrialRequested
+            ?snapshotResult?.reason||'snapshot_unavailable':'not_requested',
           checkout_reference_reason:quote_proof_reason,
           // Requires both the existing merchant's embed-test opt-in and the
           // separate server-only Elements metadata opt-in; default disabled.
-          whop_elements_metadata_test_requested:
-            env.WHOP_ELEMENTS_METADATA_TEST==='true' &&
-            store.whop_embed_test_enabled===true,
-          whop_elements_metadata_test_enabled:
-            env.WHOP_ELEMENTS_METADATA_TEST==='true' &&
-            store.whop_embed_test_enabled===true && !!quote_proof,
+          whop_elements_metadata_test_requested:metadataTrialRequested,
+          whop_elements_metadata_test_enabled:validForElements,
           whop_payment_ready:false,
           automatic_order_sync:false,
           order_creation_allowed:false
