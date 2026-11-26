@@ -5,6 +5,7 @@ on:
       - 'worker.js'
       - 'v26-client.js'
       - 'tests/v102-checkout-ui.mjs'
+      - 'tests/checkout-shipping-autorequote.mjs'
       - '.github/workflows/v102-checkout-ui.yml'
 permissions:
   contents: read
@@ -20,6 +21,7 @@ jobs:
       - run: node --check worker.js
       - run: node --check v26-client.js
       - run: node tests/v102-checkout-ui.mjs
+      - run: node tests/checkout-shipping-autorequote.mjs
       - run: node tests/v26-smoke.mjs
       - run: node tests/live-checkout-embed-guard.mjs
       - run: node tests/checkout-financial-reconciliation.mjs

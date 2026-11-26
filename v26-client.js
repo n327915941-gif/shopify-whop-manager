@@ -51,6 +51,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   let pendingQuote = false;
   let lastQuote = null;
   let quoteSequence = 0;
+  let autoShippingAttempt = '';
+  let autoQuoteTimer = null;
   let whopNode = null;
   let whopLoader = null;
   const originalEmbed = q('.embed')?.innerHTML || '';
@@ -177,6 +179,27 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if (group.selected_handle) methods.set(group.group_index, group.selected_handle);
     }
     showShipping(data.shipping_groups);
+    // A Shopify-selected delivery option can appear checked even though it has
+    // not been included in our next quote request. Submit it explicitly once.
+    // If no option was selected, auto-select only an unambiguous single option.
+    const wanted = data.shipping_groups.map(group => {
+      const selected = group.options.some(o => o.handle === group.selected_handle)
+        ? group.selected_handle : null;
+      return methods.get(group.group_index) || selected ||
+        (group.options.length === 1 ? group.options[0].handle : '');
+    });
+    const requestKey = JSON.stringify({
+      address: fieldData(), discount: discountInput.value.trim(), handles: wanted
+    });
+    if (wanted.length && wanted.every(Boolean) &&
+      JSON.stringify(wanted) !== JSON.stringify(shippingHandles) &&
+      requestKey !== autoShippingAttempt) {
+      autoShippingAttempt = requestKey;
+      shippingHandles = wanted;
+      setStatus('Confirming selected delivery method and final Shopify total...');
+      quote();
+      return;
+    }
     const rows = [...document.querySelectorAll('.totalrow')];
     const shipRow = rows.find(r => r.textContent.trim().startsWith('Shipping'));
     const taxRow = rows.find(r => r.textContent.trim().startsWith('Estimated taxes'));
@@ -216,15 +239,21 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       mountWhop(data);
     else {
       clearWhop();
-      if(data.whop_test_reason==='TEST_ONLY_REQUIRES_WHOP_SANDBOX_ACCOUNT')
-        status.textContent='Test checkout requires a Whop Sandbox account and plan. Configure the sandbox Whop account in /dashboard, then retry.';
+      if (data.total_estimated)
+        status.textContent='Shopify still reports an estimated total; payment is unavailable until the final amount is confirmed.';
+      else if (!data.payment_reconciliation_ready)
+        status.textContent='Shopify shipping, tax, duties or discounts have not reconciled; payment remains unavailable.';
+      else if(data.whop_test_reason==='TEST_ONLY_REQUIRES_WHOP_SANDBOX_ACCOUNT')
+        status.textContent='Payment test is sandbox-only. The linked Whop profile must use genuine Sandbox credentials and a matching plan in /dashboard.';
       else if(data.whop_test_reason)
         status.textContent='Whop checkout unavailable: '+data.whop_test_reason;
       else if(data.ready && !data.payment_reconciliation_ready)
         status.textContent='Whop checkout locked: shipping, tax or discounts do not yet reconcile.';
       else if(data.ready)
         status.textContent='Whop checkout waiting for a matching configured plan.';
-      setPaymentHint(data.ready ? 'Whop payment is unavailable until the plan and final Shopify amount match.' :
+      setPaymentHint(data.total_estimated ? 'Final total pending Shopify verification. Whop will not be loaded for an estimated amount.' :
+        !data.payment_reconciliation_ready ? 'Shipping, tax, duty and discount totals must reconcile before payment.' :
+        data.ready ? 'Whop payment requires a verified Sandbox account and a plan matching the final total.' :
         'Choose a shipping method and calculate a verified final total.');
     }
 
@@ -272,6 +301,12 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     }
   }
   calculate.addEventListener('click',()=>{invalidateQuote();quote();});
+  function scheduleAutoQuote() {
+    clearTimeout(autoQuoteTimer);
+    autoQuoteTimer = setTimeout(() => {
+      if (complete(fieldData())) quote();
+    }, 650);
+  }
   let zipTimer=null;
   let zipLast='';
   const zipInput=q('input[placeholder="ZIP code"]');
@@ -295,6 +330,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           state.value=data.state;
         zipHint.textContent='ZIP matched: '+data.city+', '+data.state+' (verify street address manually)';
         invalidateQuote();
+        shippingHandles = [];
+        methods.clear();
         quote();
       }
     }catch{zipHint.textContent='ZIP lookup unavailable; enter city/state manually.';}
@@ -319,7 +356,12 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   }
   for (const input of document.querySelectorAll('.left input, .left select')) {
     if (input.closest('.payment-slot')) continue;
-    input.addEventListener('input',invalidateQuote);
+    input.addEventListener('input',() => {
+      invalidateQuote();
+      shippingHandles = [];
+      methods.clear();
+      if (input !== discountInput && input !== zipInput) scheduleAutoQuote();
+    });
   }
   if (complete(fieldData())) quote();
 })();
