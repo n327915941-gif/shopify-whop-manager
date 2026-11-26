@@ -84,7 +84,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    '<p><small>付款自动同步属于高级开关：必须先完成 Whop Webhook、Cloudflare Queue、Shopify 建单测试。开启字段并不代表已验证真实付款。</small></p>'+
    '<div id="v27writeReady">检测写入权限中…</div>'+
    '<div class="v27row"><label>账户类型<select id="v27kind"><option value="shopify">Shopify 店铺</option><option value="whop">Whop 收款账户</option></select></label>'+
-   '<label>账户 ID<input id="v27id" placeholder="store_01 / whop_01" autocomplete="off" spellcheck="false"></label></div>'+
+   '<label>已存在账户<select id="v27id" aria-label="选择已保存账户"><option value="">登录后读取账户</option></select></label></div>'+
    '<div class="v27row"><label>修改字段<select id="v27field"></select></label>'+
    '<label>新值（旧值不会显示）<input id="v27keyvalue" type="password" autocomplete="off" spellcheck="false"></label></div>'+
    '<div class="v27row"><label>确认账户 ID<input id="v27confirm" placeholder="再次输入账户 ID" autocomplete="off" spellcheck="false"></label>'+
@@ -204,6 +204,20 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      accountSelect.append(option);
    }
    if((entries||[]).some(x=>x.id===preferred))accountSelect.value=preferred;
+   const accountIdSelect=$('v27id');
+   const savedId=accountIdSelect.value;
+   accountIdSelect.replaceChildren();
+   const placeholder=document.createElement('option');
+   placeholder.value='';placeholder.textContent='选择现有账户';
+   accountIdSelect.append(placeholder);
+   for(const entry of entries||[]){
+     const option=document.createElement('option');
+     option.value=entry.id;
+     option.textContent=(entry.name||entry.id)+' · '+entry.id;
+     accountIdSelect.append(option);
+   }
+   if((entries||[]).some(x=>x.id===savedId)) accountIdSelect.value=savedId;
+   else if((entries||[]).length===1) accountIdSelect.value=entries[0].id;
    displayInventory();
  }
  async function refreshCredentialInventory(){
@@ -220,6 +234,11 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      registryStatus.textContent='无法读取密钥状态，请确认管理员已登录';
    }
  }
+ $('v27id').addEventListener('change',()=>{
+   accountSelect.value=$('v27id').value;
+   $('v27confirm').value='';
+   displayInventory();
+ });
  accountSelect.addEventListener('change',displayInventory);
  $('v27kind').addEventListener('change',updateAccountOptions);
  $('v101reload').addEventListener('click',refreshCredentialInventory);
