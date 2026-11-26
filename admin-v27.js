@@ -508,20 +508,27 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        }
        if(whops.some(w=>w.id===current))select.value=current;
        const notice=document.createElement('span');notice.className='v110muted';
-       notice.textContent='仅更改店铺关联；不会删除旧账户，也不会自动开启付款或订单同步。';
+       notice.textContent='保存时自动同步所选 Whop 的 Plan ID；不会删除旧账户，也不会自动开启订单同步。Plan 仍须通过 Sandbox API 验证。';
        const save=document.createElement('button');
        save.type='button';save.textContent='保存关联';
-       save.disabled=!v108Writable || !whops.length || select.value===current;
-       select.addEventListener('change',()=>{save.disabled=!v108Writable||select.value===current;});
+       const planOf=whop=>String(whop?.fields?.embed_test_plan_id?.value||'');
+       const currentPlan=String(store.fields?.whop_embed_test_plan_id?.value||'');
+       const needsSync=()=>select.value===current &&
+         planOf(whops.find(w=>w.id===select.value))!==currentPlan;
+       const updateSave=()=>{
+         save.textContent=needsSync()?'同步当前关联 Plan':'保存关联';
+         save.disabled=!v108Writable||!whops.length||(select.value===current&&!needsSync());
+       };
+       select.addEventListener('change',updateSave);updateSave();
        save.addEventListener('click',async()=>{
          const next=select.value;
          const target=whops.find(w=>w.id===next);
-         if(!target||next===current)return;
+         if(!target||(next===current&&!needsSync()))return;
          const sandbox=target.fields?.sandbox?.value===true;
-         if(!confirm('确认更换 '+store.id+' 的 Whop 关联？\\n'+
-           '原来：'+current+'\\n新的：'+next+
+         if(!confirm((next===current?'确认同步当前店铺关联 Plan？':'确认更换 Whop 关联？')+'\\n'+
+           '店铺：'+store.id+'\\n目标 Whop：'+next+
            (sandbox?'（Sandbox）':'（正式）')+
-           '\\n不会删除旧 Whop，也不会自动启用付款或订单同步。'))return;
+           '\\n将同步目标账户已保存的 Plan ID，仍须通过 Whop API 验证。不会删除旧 Whop 或自动启用订单同步。'))return;
          save.disabled=true;
          notice.textContent='正在提交到 Cloudflare…';
          try{
@@ -532,12 +539,12 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                patch:{whop_profile:next}})
            });
            const body=await res.json();
-           notice.textContent=res.ok?'关联已保存。刷新查看最新状态。':
+           notice.textContent=res.ok?'关联与目标账户 Plan ID 已同步保存；下一步验证 Whop Plan API。':
              (v111CloudflareError(body));
-           v114Toast(res.ok&&body.success!==false?'关联保存成功：'+store.id+' → '+next:'关联保存失败：'+v111CloudflareError(body),res.ok&&body.success!==false?'success':'error');
+           v114Toast(res.ok&&body.success!==false?'关联与 Plan ID 已保存：'+store.id+' → '+next:'关联保存失败：'+v111CloudflareError(body),res.ok&&body.success!==false?'success':'error');
            if(res.ok){await v108Load();await refreshBindings();}
          }catch{notice.textContent='保存状态未知，请刷新核对后再操作。';v114Toast(notice.textContent,'warning');}
-         finally{save.disabled=!v108Writable || select.value===current;}
+         finally{updateSave();}
        });
        label.append(select);row.append(heading,currentText,label,save,notice);
        linksOutput.append(row);
