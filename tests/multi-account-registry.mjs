@@ -53,6 +53,14 @@ r=await add('shopify','store_03',{name:'Broken',enabled:false,
  domain:'bad.myshopify.com',client_id:'clientB',client_secret:'secretB',
  whop_profile:'missing'});
 assert.equal(r.status,400);
+const denied=await updateCredential(env,{
+ kind:'shopify',id:'store_01',confirm:'store_01',patch:{whop_profile:'whop_01'}
+},async()=>Response.json({success:false,errors:[{code:10000,message:'sensitive credentials here'}]},{status:401}));
+assert.equal(denied.status,502);
+assert.equal(denied.result.reason,'CLOUDFLARE_TOKEN_AUTH_FAILED');
+assert.equal(denied.result.cloudflare_http_status,401);
+assert.deepEqual(denied.result.cloudflare_error_codes,[10000]);
+assert.doesNotMatch(JSON.stringify(denied.result),/sensitive credentials/);
 const config=await worker.fetch(new Request('https://worker.test/admin/config',{
  headers:{Authorization:'Bearer '+env.ADMIN_TOKEN}}),env);
 assert.equal(config.status,200);
@@ -90,6 +98,7 @@ const js=enhanced.match(/<script id="v27-admin">([\s\S]*?)<\/script>/)?.[1];
 assert.ok(js);
 new Script(js);
 assert.match(js,/v108AccountRegistry/);
+assert.match(js,/CLOUDFLARE_TOKEN_AUTH_FAILED/);
 assert.match(enhanced,/#v108AccountRegistry \.v27row\{display:grid/);
 assert.match(enhanced,/#v108AccountRegistry #v108Inputs\{display:grid/);
 assert.match(enhanced,/@media\(max-width:700px\)/);

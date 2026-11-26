@@ -347,6 +347,21 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
   '<p><button type="button" id="v108Add" disabled>安全新增（默认停用）</button></p>'+
   '<p id="v108Feedback" role="status" aria-live="polite"></p></details>';
  $('accounts').insertBefore(accountsPanel,$('v27secrets'));
+ function v111CloudflareError(result) {
+   const error=String(result?.error||'保存失败');
+   if(!result?.reason)return error;
+   const hints={
+     CLOUDFLARE_TOKEN_AUTH_FAILED:'Cloudflare Token 无法认证。检查 Worker 的管理 Token 是否为完整有效值。',
+     CLOUDFLARE_PERMISSION_DENIED:'Cloudflare Token 无权修改 Worker Secrets。检查账户与 Workers Scripts 编辑权限。',
+     CLOUDFLARE_ACCOUNT_OR_WORKER_NOT_FOUND:'Cloudflare 账户 ID 或 Worker 名称不匹配，或 Token 无法访问该 Worker。',
+     CLOUDFLARE_SECRET_REQUEST_INVALID:'Cloudflare 拒绝了请求格式，请检查部署版本。',
+     CLOUDFLARE_RATE_LIMIT:'Cloudflare 请求过于频繁，请稍后手动重试。',
+     CLOUDFLARE_WRITE_REJECTED:'Cloudflare 拒绝更新，请查看下方安全错误码。'
+   };
+   return (hints[result.reason]||error)+' HTTP '+String(result.cloudflare_http_status||'?')+
+     '；Cloudflare 错误码 '+(Array.isArray(result.cloudflare_error_codes)?
+       result.cloudflare_error_codes.join(','):'未知')+'。';
+ }
  const v108Fields={
    whop:[['account_id','Whop 官方 Account ID (biz_...)'],['product_id','Product ID (prod_...)'],
      ['api_key','Sandbox / 正式 API Key'],['webhook_secret','Webhook Secret'],
@@ -444,7 +459,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                body:JSON.stringify({kind,id:entry.id,confirm:entry.id,acknowledge:exact})});
              const result=await res.json();
              $('v108Feedback').textContent=res.ok?'删除已提交到 Cloudflare。请刷新账户清单确认。':
-               result.error||'删除失败';
+               v111CloudflareError(result);
              if(res.ok){await v108Load();await refreshCredentialInventory();}
            }catch{$('v108Feedback').textContent='删除结果不确定，请先刷新账户清单，勿重复操作。';}
            finally{remove.disabled=!v108Writable || val('enabled')!==false || usedByStore;}
@@ -502,7 +517,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            });
            const body=await res.json();
            notice.textContent=res.ok?'关联已保存。刷新查看最新状态。':
-             (body.error||'保存失败');
+             (v111CloudflareError(body));
            if(res.ok){await v108Load();await refreshBindings();}
          }catch{notice.textContent='保存状态未知，请刷新核对后再操作。';}
          finally{save.disabled=!v108Writable || select.value===current;}
@@ -536,7 +551,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
        body:JSON.stringify({kind,id,confirm:id,create:true,patch})});
      const data=await res.json();
-     $('v108Feedback').textContent=res.ok?'账户已保存（默认停用），请测试连接并手动启用。':data.error||'创建失败';
+     $('v108Feedback').textContent=res.ok?'账户已保存（默认停用），请测试连接并手动启用。':v111CloudflareError(data);
      if(res.ok){
        for(const input of $('v108Inputs').querySelectorAll('input'))input.value='';
        $('v108Id').value='';$('v108Name').value='';$('v108Note').value='';
