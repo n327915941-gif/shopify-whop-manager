@@ -2066,7 +2066,7 @@ export default {
         const paymentProduct=String(d.product_id??d.product?.id??'');
         const amount=String(d.amount_charged?.amount??d.total?.amount??'');
         const currency=String(d.amount_charged?.currency??d.total?.currency??d.currency??'').toUpperCase();
-        const isUsdOne=currency==='USD' && /^(?:1|1\\.0|1\\.00)$/.test(amount);
+        const isUsdOne=currency==='USD' && /^(?:1|1\.0|1\.00)$/.test(amount);
         return reply({
           verified,sandbox:true,payment_id:payment,
           provider_status:String(d.status||'unknown'),
