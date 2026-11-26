@@ -50,8 +50,16 @@ export function validateDynamicCheckoutResponse(response,expected){
   if(!Number.isFinite(expectedPrice)||!Number.isFinite(reported)||
      Math.round(expectedPrice*100)!==Math.round(reported*100))
     throw Error('WHOP_DYNAMIC_PLAN_AMOUNT_MISMATCH');
-  if(response?.metadata?.shopify_intent_id!==expected?.metadata?.shopify_intent_id)
-    throw Error('WHOP_CHECKOUT_METADATA_UNVERIFIED');
+  // The create response can omit metadata for read-scope restrictions.
+  // Reject conflicting metadata; the final paid receipt MUST echo all fields.
+  if(response?.metadata!=null &&
+     response.metadata.shopify_intent_id!==expected?.metadata?.shopify_intent_id)
+    throw Error('WHOP_CHECKOUT_METADATA_MISMATCH');
+  if(response?.account_id!=null && response.account_id!==expected.account_id)
+    throw Error('WHOP_CHECKOUT_ACCOUNT_MISMATCH');
+  const returnedCurrency=response?.variant?.currency??response?.plan?.currency;
+  if(returnedCurrency!=null && String(returnedCurrency).toUpperCase()!=='USD')
+    throw Error('WHOP_CHECKOUT_CURRENCY_MISMATCH');
   return {checkout_id:id,plan_id:planId,
     amount_cents:Math.round(reported*100),currency:'USD'};
 }
