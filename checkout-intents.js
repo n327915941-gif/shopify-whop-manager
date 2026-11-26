@@ -1,3 +1,4 @@
+import {sealCheckoutCustomer} from './checkout-customer.js';
 // No D1: Shopify shop metafields are the durable checkout-intent ledger.
 // compareDigest:null makes the first creation a CAS write. Never overwrites.
 // This stage does not charge anyone or create an order.
@@ -82,8 +83,10 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
   // Same cart + same final quote => same ID, so retries are recognized.
   const key='ci_'+quoteHash.slice(0,56);
   const now=Math.floor(Date.now()/1000);
-  const record={v:1,store:storeId,profile:store.whop_profile,cart_hash:cartHash,
+  const sealedCustomer=await sealCheckoutCustomer(env,quoteHash,form);
+  const record={v:2,store:storeId,profile:store.whop_profile,cart_hash:cartHash,
     quote_hash:quoteHash,items,selected_shipping:selectedShipping,
+    sealed_customer:sealedCustomer,
     quote_hash_algorithm:'sha256',currency:'USD',subtotal_cents:subtotal,
     shipping_cents:shipping,tax_cents:tax,discount_cents:discount,
     total_cents:total,state:'quoted',created_at:now,expires_at:now+900};
@@ -95,7 +98,7 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
     if(shop.metafield){
       let existing;
       try{existing=JSON.parse(shop.metafield.value)}catch{}
-      if(existing?.quote_hash===quoteHash&&existing?.store===storeId)
+      if(existing?.v===2&&existing?.quote_hash===quoteHash&&existing?.store===storeId)
         return {ok:true,status:200,intent_id:key,reused:true,
           amount_cents:total,currency:'USD',
           state:existing.state,checkout_created:existing.state!=='quoted',
