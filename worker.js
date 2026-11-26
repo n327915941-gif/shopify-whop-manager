@@ -2138,6 +2138,34 @@ export default {
           }))
       });
     }
+    if(u.pathname === '/admin/whop-plan-check') {
+      const id=u.searchParams.get('id');
+      const store=c.stores[id];
+      if(!store?.enabled)return reply({error:'Store not available'},404);
+      const profile=c.whops[store.whop_profile];
+      if(!profile?.enabled)return reply({error:'Whop account not enabled'},404);
+      const plan=String(store.whop_embed_test_plan_id||profile.embed_test_plan_id||'');
+      if(!/^plan_[A-Za-z0-9]+$/.test(plan))
+        return reply({configured:false,store:id,profile:store.whop_profile,reason:'No Whop test plan configured'});
+      try {
+        const resp=await fetch('https://api.whop.com/api/v1/variants/'+encodeURIComponent(plan),{
+          method:'GET',redirect:'manual',signal:AbortSignal.timeout(12000),
+          headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}
+        });
+        if(!resp.ok)return reply({configured:true,connected:false,http_status:resp.status,error:'Whop variant unavailable'});
+        const p=await resp.json();
+        const account_match=p.account?.id===profile.account_id;
+        const product_match=p.product?.id===profile.product_id;
+        return reply({
+          configured:true,connected:true,plan_id:plan,store:id,profile:store.whop_profile,
+          account_match,product_match,one_time:p.billing_type==='one_time',
+          currency:p.currency||null,base_price:p.initial_price??null,
+          test_enabled:store.whop_embed_test_enabled===true,
+          can_quote_payment:account_match&&product_match&&p.billing_type==='one_time'&&p.currency==='usd',
+          note:'Informational only. Final Shopify shipping/tax/discount and Whop tax must still match. No order will be created.'
+        });
+      }catch{return reply({configured:true,connected:false,error:'Whop variant API could not be reached'},502);}
+    }
     if (u.pathname === '/admin/simulation') {
       const id = u.searchParams.get('id');
       if (!own(c.stores,id) || !c.stores[id].enabled) return reply({error:'Unknown or disabled store'},404);
