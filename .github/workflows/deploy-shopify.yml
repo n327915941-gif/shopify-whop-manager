@@ -12,6 +12,7 @@ on:
         options:
           - check
           - deploy-draft
+          - deploy-release
 
 permissions:
   contents: read
@@ -73,3 +74,7 @@ jobs:
       - name: Deploy unpublished Shopify app version
         if: ${{ inputs.mode == 'deploy-draft' }}
         run: npx shopify app deploy --no-release
+
+      - name: Release Shopify Theme App Extension to installed store
+        if: ${{ inputs.mode == 'deploy-release' }}
+        run: npx shopify app deploy
