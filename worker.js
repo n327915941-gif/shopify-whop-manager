@@ -6,6 +6,7 @@ import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 import {prepareSandboxCheckoutIntent} from './checkout-intents.js';
 import {buildSandboxCheckoutConfiguration} from './whop-dynamic-checkout.js';
+import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
 const VERSION = 'V26.1.0';
 const reply = (data, status = 200) =>
@@ -2255,6 +2256,28 @@ export default {
           dynamic_whop_checkout_enabled:false,order_created:false,
           note:missing.length?'SHOPIFY_APP_SCOPE_APPROVAL_REQUIRED':'REQUIRED_SCOPES_GRANTED_RECHECK_DRAFT_CALCULATION'});
       }catch{return reply({ok:false,reason:'SHOPIFY_SCOPE_INSPECTION_UNAVAILABLE'},502);}
+    }
+    // Admin-only: CREATE Sandbox checkout configuration, no payment.
+    // A strict confirmation is required. Never available in the simple dashboard.
+    if(u.pathname==='/admin/sandbox-dynamic-checkout-create' && req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      let body;
+      try{
+        const raw=await req.text();if(raw.length>750)throw Error('too large');
+        body=JSON.parse(raw);
+      }catch{return reply({error:'Invalid JSON'},400);}
+      if(body.confirm!=='CREATE_SANDBOX_CONFIGURATION_ONLY' ||
+         !/^[A-Za-z0-9_-]{1,64}$/.test(String(body.store_id||''))||
+         !/^ci_[a-f0-9]{56}$/.test(String(body.intent_id||'')))
+        return reply({error:'Invalid confirmation or checkout intent'},400);
+      const cfg=config(env),store=cfg.stores[body.store_id];
+      const profile=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||profile?.sandbox!==true||!profile.enabled)
+        return reply({error:'Sandbox-only binding required'},409);
+      const result=await createSandboxDynamicCheckout({
+        storeId:body.store_id,store,profile,intentId:body.intent_id
+      });
+      return reply(result,result.status);
     }
     // Authorized, read-only dynamic Sandbox Checkout preflight. Builds the exact
     // Whop request from a trusted Shopify metafield; never posts to Whop.
