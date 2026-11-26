@@ -2,7 +2,7 @@
 // Cloudflare token is never sent to the browser or persisted in GitHub.
 const SAFE_KIND = {shopify:'SHOPIFY_STORES',whop:'WHOP_ACCOUNTS'};
 const FIELDS = {
-  shopify:['name','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync','variant_mapping'],
+  shopify:['name','note','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync','variant_mapping'],
   whop:['name','note','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id','sandbox']
 };
 const SENSITIVE=new Set(['client_secret','api_key','webhook_secret','client_id','storefront_access_token']);
@@ -21,14 +21,16 @@ export async function updateCredential(env,body,requestFetch=fetch) {
     Object.keys(patch).some(k=>!FIELDS[kind].includes(k)))
     return {ok:false,status:400,result:{error:'Invalid credential patch or confirmation'}};
   const existing=JSON.parse(env[SAFE_KIND[kind]]);
-  if(body?.create===true && kind!=='whop')
-    return {ok:false,status:400,result:{error:'Only Whop account creation is supported here'}};
   if(body?.create===true && Object.hasOwn(existing,id))
-    return {ok:false,status:409,result:{error:'Whop profile ID already exists; use field update instead'}};
-  if(body?.create===true && (typeof patch.name!=='string'||!patch.name.trim()||
-     typeof patch.sandbox!=='boolean'||typeof patch.enabled!=='boolean'||
-     !['account_id','product_id','api_key','webhook_secret'].every(k=>typeof patch[k]==='string'&&patch[k].length>0)))
-    return {ok:false,status:400,result:{error:'Complete all required Whop account fields'}};
+    return {ok:false,status:409,result:{error:'Profile ID already exists; use field update instead'}};
+  if(body?.create===true) {
+    const required=kind==='whop'?
+      ['name','account_id','product_id','api_key','webhook_secret','sandbox','enabled']:
+      ['name','domain','client_id','client_secret','whop_profile','enabled'];
+    if(required.some(k=>!Object.hasOwn(patch,k)) || !String(patch.name||'').trim() ||
+       patch.enabled!==false || (kind==='whop' && typeof patch.sandbox!=='boolean'))
+      return {ok:false,status:400,result:{error:'Complete required profile fields; new accounts must be disabled initially'}};
+  }
   const other=JSON.parse(env[SAFE_KIND[kind==='shopify'?'whop':'shopify']]);
   if(!objectValue(existing)||!objectValue(other))return {ok:false,status:503,result:{error:'Stored configuration unavailable'}};
   const mapping=patch.variant_mapping;
@@ -43,7 +45,7 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   if(Object.entries(patch).some(([key,v])=>key!=='variant_mapping' &&
      (v===null||typeof v==='object'||(typeof v==='string'&&v.length>500))))
     return {ok:false,status:400,result:{error:'Unsupported value'}};
-  if(kind==='whop' && Object.hasOwn(patch,'note') && (typeof patch.note!=='string'||patch.note.length>160))
+  if(Object.hasOwn(patch,'note') && (typeof patch.note!=='string'||patch.note.length>160))
     return {ok:false,status:400,result:{error:'Account note must be 160 characters or fewer'}};
   const next={...existing,[id]:{...(existing[id]||{}),...patch}};
   // Preserve all other accounts and secrets, and validate all associations.
