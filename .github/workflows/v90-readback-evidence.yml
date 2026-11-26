@@ -1,0 +1,20 @@
+name: V90 Readback Schema Evidence Gate
+on:
+  pull_request:
+    paths:
+      - 'sandbox/v90-readback-evidence-gate.js'
+      - 'tests/v90-readback-evidence-gate.test.js'
+      - '.github/workflows/v90-readback-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/v90-readback-evidence-gate.js
+      - run: node --test tests/v90-readback-evidence-gate.test.js
