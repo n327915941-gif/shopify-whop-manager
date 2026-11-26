@@ -40,6 +40,18 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   calculate.setAttribute('aria-label','Calculate shipping options for the entered address');
   calculate.style.cssText='margin:10px 0;padding:12px 16px;background:#155a91;border-radius:6px;color:white;font-weight:600;cursor:pointer';
   status.before(calculate);
+  const prepare=document.createElement('button');
+  prepare.type='button';
+  prepare.id='v115-prepare-checkout';
+  prepare.textContent='Verify Shopify checkout intent (no payment)';
+  prepare.disabled=true;
+  prepare.style.cssText='display:block;width:100%;padding:10px 12px;margin:6px 0 0;border:1px solid #c2d5e6;border-radius:8px;background:#eff6ff;color:#195680;cursor:pointer;font-weight:600';
+  calculate.after(prepare);
+  const prepareInfo=document.createElement('p');
+  prepareInfo.id='v115-prepare-status';
+  prepareInfo.setAttribute('role','status');
+  prepareInfo.style.cssText='font-size:12px;line-height:1.55;color:#536579;overflow-wrap:anywhere;margin:8px 0';
+  prepare.after(prepareInfo);
   const zipHint=document.createElement('p');
   zipHint.id='v27-zip-hint';
   zipHint.style.cssText='font-size:12px;color:#64748b;margin:6px 0';
@@ -221,6 +233,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     document.head.append(script);
   }
   function invalidateQuote() {
+    prepare.disabled=true;
+    prepareInfo.textContent='Recalculate the Shopify final amount before preparing a checkout intent.';
     quoteSequence++;
     clearWhop();
     if (payment) payment.setAttribute('data-quote-verified','false');
@@ -229,6 +243,11 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   }
   function renderQuote(data) {
     lastQuote = data;
+    prepare.disabled=!(data.ready===true && data.payment_reconciliation_ready===true &&
+      data.total_estimated===false && !(data.quote_blockers||[]).length);
+    prepareInfo.textContent=prepare.disabled ?
+      'Checkout intent unavailable until Shopify has verified shipping, tax, discounts and final amount.' :
+      'Final Shopify amount verified. You may prepare a durable checkout intent; no payment is charged.';
     if (!data.shipping_groups) return;
     for (const group of data.shipping_groups) {
       if (group.selected_handle) methods.set(group.group_index, group.selected_handle);
@@ -374,6 +393,32 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if(pendingQuote){pendingQuote=false;quote();}
     }
   }
+  prepare.addEventListener('click',async()=>{
+    if(prepare.disabled || !lastQuote?.payment_reconciliation_ready)return;
+    prepare.disabled=true;
+    prepareInfo.textContent='Saving verified checkout intent in Shopify (no Whop payment)...';
+    try {
+      const body={...fieldData(),shippingHandles,
+        discountCode:discountInput.value.trim(),prepare_intent:true};
+      const resp=await fetch(window.location.pathname+window.location.search,{
+        method:'POST',credentials:'same-origin',cache:'no-store',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+      });
+      const result=await resp.json();
+      if(resp.ok && result.ok===true && result.intent_id){
+        prepareInfo.textContent='Shopify checkout intent saved: '+result.intent_id+
+          ' · '+money(result.amount_cents)+' USD · no Whop payment attempted, no Shopify order created.';
+      }else{
+        prepareInfo.textContent='Unable to prepare checkout intent: '+
+          String(result.reason||result.error||resp.status);
+      }
+    }catch{
+      prepareInfo.textContent='Checkout intent state is uncertain. Do not retry payment; refresh status first.';
+    }finally{
+      prepare.disabled=!(lastQuote?.ready && lastQuote.payment_reconciliation_ready &&
+        lastQuote.total_estimated===false);
+    }
+  });
   calculate.addEventListener('click',()=>{invalidateQuote();quote();});
   function scheduleAutoQuote() {
     clearTimeout(autoQuoteTimer);
