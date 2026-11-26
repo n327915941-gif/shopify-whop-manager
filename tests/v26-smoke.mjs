@@ -104,8 +104,8 @@ assert.match(whopPage,/id="v26-shipping"/);
 assert.match(whopPage,/disabled>Pay now/);
 assert.match(whopPage,/Garlic Capsules/);
 const wrongClaim=await worker.fetch(new Request(await proxyUrl('',1)),enabledEnv);
-assert.equal(wrongClaim.status,400);
-assert.match((await wrongClaim.text()),/subtotal mismatch/);
+assert.equal(wrongClaim.status,200);
+assert.doesNotMatch(await wrongClaim.text(),/data-whop-checkout-plan-id=/);
 // Payment remains locked until address, discount, shipping and tax match Whop.
 assert.equal(planAccount,'biz_Test123');
 // Quote calculation is server-side; the browser cannot set shipping prices.
