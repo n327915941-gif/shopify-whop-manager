@@ -5,6 +5,7 @@
 import {v51InspectReservation} from './v51-payment-reservation.js';
 import {v77RedactedPaidOrderPreview} from './v77-external-paid-state.js';
 import {v55InspectPaymentOutcome} from './v55-order-reconciliation.js';
+import {v75FindExistingOrderByMarkers} from './v75-order-marker-discovery.js';
 const validShop=x=>/^gid:\/\/shopify\/Shop\/\d{1,20}$/.test(x||'');
 const validPay=x=>/^pay_[A-Za-z0-9]{3,100}$/.test(x||'');
 const deny=(state,reason,extra={})=>({
@@ -44,6 +45,21 @@ export async function v78CheckZeroWritePreflight(args={}){
   return deny('RESERVED','prior_order_create_may_have_succeeded');
  if(lock.state!=='absent')
   return deny('LOCK_UNKNOWN','unrecognized_payment_lock_state');
+ // A missing Shopify shop lock is NOT proof the earlier orderCreate failed.
+ // Search a bounded recent sample before even showing a staging candidate.
+ // All non-empty matches, duplicates, mismatches and search failures block.
+ const discovered=await v75FindExistingOrderByMarkers({
+   paymentId,checkoutId:snapshot.checkout_id,
+   expectedCents:audit.payment_cents,graphql,maxPages:3
+ });
+ if(discovered.state!=='NOT_FOUND_IN_SAMPLE')
+   return deny('ORDER_MAY_EXIST',
+     'shopify_order_marker_search_not_clear_for_new_candidate',{
+       discovery_state:discovered.state,
+       independently_verified_order:discovered.verified===true
+     });
+ // Not-found in a bounded sample still cannot rule out orders outside the
+ // queried window. It remains manual review ONLY and never permits writes.
  // This only assembles a REDACTED paid input for review, not the private
  // address/email or the future real orderCreate mutation.
  const draft=await v77RedactedPaidOrderPreview(args);
@@ -55,6 +71,7 @@ export async function v78CheckZeroWritePreflight(args={}){
   independently_verified_payment:true,
   candidate_financial_status:draft.financial_status_preview,
   sandbox_preview:draft.sandbox_preview,
+  search_exhaustive:false,
   // Not authority to reserve or orderCreate; no atomicity guarantee.
   manual_review_required:true
  });

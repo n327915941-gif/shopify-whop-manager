@@ -26,6 +26,8 @@ async function fixture(){
   reads++;
   if(query.includes('shop{id metafield(namespace:'))
    return {shop:{id:shopId,metafield:record}};
+  if(query.includes('orders(first:'))
+   return {orders:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}};
   if(query.includes('node(id:$id)'))
    return {node:{id:'gid://shopify/Order/9',displayFinancialStatus:'PAID',currencyCode:'USD',
     currentTotalPriceSet:{shopMoney:{amount:'12.50',currencyCode:'USD'}},
@@ -42,6 +44,7 @@ test('no lock and complete evidence yields human-review candidate, never permiss
  assert.equal(r.order_creation_allowed,false);
  assert.equal(r.automatic_retry_allowed,false);
  assert.equal(r.manual_review_required,true);
+ assert.equal(r.search_exhaustive,false);
  const json=JSON.stringify(r);
  for(const secret of [f.paymentId,f.reference,'sensitive@example.invalid','100 Private Road'])
   assert.equal(json.includes(secret),false);
@@ -72,4 +75,50 @@ test('mismatched payment amount and unknown lock read fail closed',async()=>{
  const r=await v78CheckZeroWritePreflight(g);
  assert.equal(r.state,'LOCK_UNKNOWN');
  assert.equal(r.automatic_retry_allowed,false);
+});
+
+
+test('even with absent lock, a matching Shopify order blocks the new-order candidate',async()=>{
+ const f=await fixture(),base=f.graphql;
+ f.graphql=async(query,vars)=>{
+  if(query.includes('orders(first:'))return {orders:{
+   pageInfo:{hasNextPage:false,endCursor:null},
+   nodes:[{id:'gid://shopify/Order/9',payment:{value:paymentId},
+    checkout:{value:checkoutId}}]
+  }};
+  return base(query,vars);
+ };
+ const r=await v78CheckZeroWritePreflight(f);
+ assert.equal(r.state,'ORDER_MAY_EXIST');
+ assert.equal(r.discovery_state,'MATCHED_ORDER');
+ assert.equal(r.independently_verified_order,true);
+ assert.equal(r.order_creation_allowed,false);
+ assert.equal(r.automatic_retry_allowed,false);
+});
+test('Shopify order search timeout blocks candidate even when lock appears absent',async()=>{
+ const f=await fixture(),base=f.graphql;
+ f.graphql=async(query,vars)=>{
+  if(query.includes('orders(first:'))throw Error('Shopify unavailable');
+  return base(query,vars);
+ };
+ const r=await v78CheckZeroWritePreflight(f);
+ assert.equal(r.state,'ORDER_MAY_EXIST');
+ assert.equal(r.discovery_state,'UNKNOWN');
+ assert.equal(r.verified,false);
+ assert.equal(r.automatic_retry_allowed,false);
+});
+test('payment marker in Shopify order bound to a different checkout is a hard conflict',async()=>{
+ const f=await fixture(),base=f.graphql;
+ f.graphql=async(query,vars)=>{
+  if(query.includes('orders(first:'))return {orders:{
+   pageInfo:{hasNextPage:false,endCursor:null},
+   nodes:[{id:'gid://shopify/Order/9',payment:{value:paymentId},
+    checkout:{value:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'}}]
+  }};
+  return base(query,vars);
+ };
+ const r=await v78CheckZeroWritePreflight(f);
+ assert.equal(r.state,'ORDER_MAY_EXIST');
+ assert.equal(r.discovery_state,'CONFLICT');
+ assert.equal(r.order_creation_allowed,false);
 });
