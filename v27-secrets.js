@@ -2,7 +2,7 @@
 // Cloudflare token is never sent to the browser or persisted in GitHub.
 const SAFE_KIND = {shopify:'SHOPIFY_STORES',whop:'WHOP_ACCOUNTS'};
 const FIELDS = {
-  shopify:['name','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync'],
+  shopify:['name','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync','variant_mapping'],
   whop:['name','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id']
 };
 const SENSITIVE=new Set(['client_secret','api_key','webhook_secret','client_id','storefront_access_token']);
@@ -23,7 +23,17 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   const existing=JSON.parse(env[SAFE_KIND[kind]]);
   const other=JSON.parse(env[SAFE_KIND[kind==='shopify'?'whop':'shopify']]);
   if(!objectValue(existing)||!objectValue(other))return {ok:false,status:503,result:{error:'Stored configuration unavailable'}};
-  if(Object.values(patch).some(v=>v===null || typeof v==='object' || (typeof v==='string'&&v.length>500)))
+  const mapping=patch.variant_mapping;
+  if(Object.hasOwn(patch,'variant_mapping')){
+    if(kind!=='shopify'||!objectValue(mapping) ||
+       Object.keys(mapping).length>100 ||
+       Object.entries(mapping).some(([key,value])=>
+         !/^(plan|prod|var)_[A-Za-z0-9]{1,100}$/.test(key) ||
+         typeof value!=='string'|| !/^[0-9]{1,20}$/.test(value)))
+      return {ok:false,status:400,result:{error:'Invalid Whop-to-Shopify variant mapping'}};
+  }
+  if(Object.entries(patch).some(([key,v])=>key!=='variant_mapping' &&
+     (v===null||typeof v==='object'||(typeof v==='string'&&v.length>500))))
     return {ok:false,status:400,result:{error:'Unsupported value'}};
   const next={...existing,[id]:{...(existing[id]||{}),...patch}};
   // Preserve all other accounts and secrets, and validate all associations.
