@@ -830,6 +830,11 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        allowedPayment=paymentInput.value.trim();
        createBtn.disabled=false;
        resultBox.textContent='核对通过：可创建 Shopify TEST 订单。请确保付款金额、商品、地址与订单预览一致。';
+     }else if(data.reason==='SEPARATE_SANDBOX_TEST_NOT_SHOPIFY_CART'){
+       resultBox.textContent='✓ Whop 独立 Sandbox 付款已验证：'+data.payment_id+
+         '\\n金额：$1.00 USD；用途：测试 Whop 嵌入收银组件。'+
+         '\\n这笔付款没有支付 Shopify 购物车，不能据此创建已付款 Shopify 订单。'+
+         '\\n下一步：按 Shopify 最终金额生成专属 Whop Checkout，并绑定商品、地址、运费、税费及支付 ID。';
      }else{
        resultBox.textContent='测试订单暂不可创建：'+
          JSON.stringify({reason:data.error||data.blockers||'条件未满足',
