@@ -17,6 +17,7 @@ on:
       - 'whop-dynamic-checkout.js'
       - 'sandbox-checkout-create.js'
       - 'sandbox-dynamic-receipt.js'
+      - 'sandbox-locked-reconcile.js'
       - 'scripts/check-runtime.mjs'
       - 'package.json'
       - 'sandbox-elements-client.js'
