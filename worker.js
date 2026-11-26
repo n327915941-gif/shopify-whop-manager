@@ -1,4 +1,5 @@
 import {enhanceAdminHtml} from './admin-v27.js';
+import {processWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
@@ -1783,15 +1784,26 @@ async function webhookDiagnostic(req,env,id) {
         event: event.type
       }
     );
+    console.log('[' + VERSION + '] Webhook verified', {
+      profile:id,event:event.type
+    });
+    const sync=await processWhopPaymentEvent(event,id,c,env,async payload=>{
+      // Only the shared v25Import Shopify/Whop revalidation and CAS lock code
+      // may write. Never accept order input or totals from the webhook body.
+      const internal=new Request('https://internal.invalid/admin/external-import',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(payload)
+      });
+      const response=await v25Import(internal,c,env);
+      return response.json();
+    });
     return reply({
-      success: true,
-      verified: true,
-      version: VERSION,
-      profile: id,
-      event: event.type,
-      order_sync: false,
-      persisted: false,
-      deduplication: false
+      success:true,verified:true,version:VERSION,profile:id,
+      event:event.type,order_sync:sync.reason,
+      order_created:sync.order_created===true,
+      manual_reconciliation_required:sync.manual_reconciliation_required===true,
+      automatic_retry_allowed:false,
+      order_id:sync.order_id||null
     });
   } catch {
     return reply({
