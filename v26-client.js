@@ -140,6 +140,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     }
   }
   function clearWhop() {
+    // The independent $1 Sandbox Elements receipt test must survive Shopify address/quote changes.
+    if (q('.embed[data-initial-sandbox-preview="true"] #whop-sandbox-elements')) return;
     whopLoadSequence++;
     whopMountKey = null;
     if (whopNode) {whopNode.remove();whopNode = null;}
@@ -163,6 +165,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     if (pay) pay.hidden = false; // Remains disabled (not a real payment button).
   }
   function mountWhop(data) {
+    if (q('.embed[data-initial-sandbox-preview="true"] #whop-sandbox-elements')) return;
     const plan=String(data.whop_test_plan_id||'');
     if (!data.ready || !data.payment_reconciliation_ready ||
       !data.whop_payment_ready || data.whop_test_environment!=='sandbox' ||
