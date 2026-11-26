@@ -1917,13 +1917,24 @@ export default {
         if (!s?.enabled) return reply({error:'Store unavailable'},404);
         const cart = v26ParseCart(u.searchParams.get('data'));
         const verified = await v26CartSnapshot(s,cart);
-        return new Response(v26RenderCartPreview(verified),{
+        const whopProfile = c.whops[s.whop_profile];
+        // Explicit, per-account test opt-in. No cross-store/global plan fallback.
+        let whopEmbed=null;
+        if(whopProfile?.embed_test_enabled===true && whopProfile?.enabled===true) {
+          if(verified.claimedSubtotal!==verified.total) {
+            throw Error('Shopify cart discount or subtotal mismatch; Whop payment not enabled');
+          }
+          whopEmbed=await v26VerifyWhopEmbedPlan(whopProfile,verified.total,s.whop_profile);
+        }
+        return new Response(v26RenderCartPreview(verified,whopEmbed),{
           headers:{
             'Content-Type':'text/html; charset=utf-8',
             'Cache-Control':'no-store',
             'X-Content-Type-Options':'nosniff',
             'Referrer-Policy':'no-referrer',
-            'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            'Content-Security-Policy':whopEmbed
+              ? "default-src 'none'; script-src https://js.whop.com; style-src 'unsafe-inline' https:; img-src https: data:; frame-src https:; connect-src https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+              : "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
           }
         });
       } catch(e) {
@@ -2452,7 +2463,8 @@ function v26ParseCart(raw) {
       throw Error('Invalid cart variant/quantity');
     return {variantId,quantity:qty};
   });
-  return {items};
+  const claimedSubtotal=Number(cart.totalCents);
+  return {items,claimedSubtotal:Number.isSafeInteger(claimedSubtotal)&&claimedSubtotal>0?claimedSubtotal:null};
 }
 async function v26CartSnapshot(store,cart) {
   const auth=await fetch('https://'+store.domain+'/admin/oauth/access_token',{
@@ -2485,12 +2497,40 @@ async function v26CartSnapshot(store,cart) {
   });
   const total=rows.reduce((sum,x)=>sum+x.cents*x.quantity,0);
   if(!Number.isSafeInteger(total)||total<=0)throw Error('Invalid subtotal');
-  return {items:rows,total,store:store.domain};
+  return {items:rows,total,store:store.domain,claimedSubtotal:cart.claimedSubtotal};
 }
 function v26Escape(v) {
   return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function v26RenderCartPreview(cart) {
+
+async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId) {
+  const plan=String(profile.embed_test_plan_id||'');
+  if(!/^plan_[A-Za-z0-9]+$/.test(plan)) throw Error('Bound Whop embed test plan missing');
+  const response=await fetch('https://api.whop.com/api/v1/variants/'+encodeURIComponent(plan),{
+    method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
+    headers:{
+      'Authorization':'Bearer '+profile.api_key,
+      'Api-Version-Date':'2026-11-23-3',
+      'Accept':'application/json'
+    }
+  });
+  if(!response.ok) throw Error('Whop plan lookup failed');
+  const result=await response.json();
+  const expectedPrice=totalCents/100;
+  if(result.id!==plan ||
+     result.account?.id!==profile.account_id ||
+     result.product?.id!==profile.product_id ||
+     result.currency?.toLowerCase()!=='usd' ||
+     result.billing_type!=='one_time' ||
+     result.billing_period!=null ||
+     Number(result.initial_price)!==expectedPrice ||
+     Number(result.renewal_price||0)!==0) {
+    throw Error('Whop plan ownership, currency, billing or subtotal mismatch');
+  }
+  return {plan,profile:profileId};
+}
+
+function v26RenderCartPreview(cart, whop = null) {
   const money=c=>'$'+(c/100).toFixed(2);
   const items=cart.items.map(x=>{
     const img=typeof x.image==='string'&&/^https:\/\//.test(x.image)
@@ -2504,10 +2544,24 @@ function v26RenderCartPreview(cart) {
   const start=base.indexOf('<div class="items">'),end=base.indexOf('<div class="discount">',start);
   if(start<0||end<0)throw Error('Preview layout unavailable');
   const html=base.slice(0,start)+'<div class="items">'+items+'</div>\n'+base.slice(end);
-  return html
+  let rendered=html
     .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
     .replaceAll('$59.98',money(cart.total))
     .replace('V26 layout preview only.','V26 verified Shopify cart preview — '+v26Escape(cart.store)+'.')
     .replace('Customer fields can be edited for visual testing; data is not submitted or saved. Payments and orders remain disabled.','Prices are Shopify Admin base prices only; discounts, taxes, and shipping are not verified. Customer fields are not submitted or saved. Payment and order creation remain disabled.')
     .replace('Estimated taxes</span><span>$0.00','Estimated taxes</span><span>Not calculated');
+  // Whop's official component is used as-is. No custom card collection.
+  if(whop?.plan) {
+    const mount='<div class="whop-checkout-embed" data-whop-checkout-plan-id="'+v26Escape(whop.plan)+'" data-whop-color-scheme="light" style="min-height:410px;width:100%"></div>';
+    rendered=rendered
+      .replace('</head>','<script async defer src="https://js.whop.com/static/checkout/loader.js"></script></head>')
+      .replace('<section class="express">','<section class="express" hidden>')
+      .replace('<div class="payment-choice"><label><input type="radio" checked disabled> Credit card</label><div class="brands">VISA · Mastercard · AMEX</div></div>','')
+      .replace(/<div class="embed"><div><strong>Whop official payment component<\/strong>[\s\S]*?<\/small><\/div><\/div>/,mount)
+      .replace('<div class="secondary-choice"><label><input type="radio" disabled> Google Pay</label></div>','')
+      .replace('<button type="button" class="pay" disabled>Pay now</button>','')
+      .replace('<p class="terms">Payment powered by Whop (integration pending verification)</p>','<p class="terms">Whop official payment UI. Whop calculates its own taxes and final amount; Shopify order creation is not connected in this test.</p>')
+      .replace('Payment and order creation remain disabled.','Whop LIVE TEST available for '+v26Escape(whop.profile)+'. Payments can charge real money; no Shopify order is created.');
+  }
+  return rendered;
 }
