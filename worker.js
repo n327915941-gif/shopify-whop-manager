@@ -1,3 +1,4 @@
+import {signCheckoutReference} from './v34-checkout-correlation.js';
 import {verifyWhopPaymentEvent} from './v32-whop-payment.js';
 import {enhanceAdminHtml} from './admin-v27.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
@@ -1947,11 +1948,31 @@ export default {
             whop_test_reason=err.message;
           }
         }
+        // Optional short-lived non-PII reference, minted only after verified
+        // Shopify quote AND Whop plan ownership/amount check.
+        // This alone does not link a payment or permit creating an order.
+        let checkout_reference=null;
+        if(whop_test && result.ready===true && result.total_estimated===false &&
+           typeof env.CHECKOUT_CORRELATION_SECRET==='string' &&
+           env.CHECKOUT_CORRELATION_SECRET.length>=32) {
+          const digest=await crypto.subtle.digest('SHA-256',
+            new TextEncoder().encode(JSON.stringify(cart.items)));
+          const cart_digest=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+          const issued_at=Date.now();
+          checkout_reference=await signCheckoutReference(env.CHECKOUT_CORRELATION_SECRET,{
+            v:1,checkout_id:'co_'+crypto.randomUUID().replace(/-/g,''),
+            store_id:meta.store,whop_profile:store.whop_profile,
+            plan_id:whop_test.plan,cart_digest,currency:'USD',
+            total_cents:result.total_cents,issued_at,expires_at:issued_at+10*60*1000
+          });
+        }
         return reply({
           version:VERSION,store:meta.store,...result,
           whop_test_plan_id:whop_test?.plan||null,
           whop_test_profile:whop_test?.profile||null,
           whop_test_reason,
+          checkout_reference,
+          checkout_reference_usage:'not_connected_to_live_embed_or_order_creation',
           whop_payment_ready:false,
           automatic_order_sync:false
         });
