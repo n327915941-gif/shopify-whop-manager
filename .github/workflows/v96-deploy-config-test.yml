@@ -1,0 +1,22 @@
+name: V96 Isolated Deploy Configuration Regression
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/v96-isolated-deploy.yml'
+      - '.github/workflows/v96-deploy-config-test.yml'
+      - 'tests/v96-isolated-deploy.test.js'
+      - 'sandbox/wrangler.v95.jsonc'
+      - 'sandbox/v95-readonly-entrypoint.js'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/v95-readonly-boundary.test.js tests/v96-isolated-deploy.test.js
+      - run: npx --yes wrangler@4 deploy --dry-run --config sandbox/wrangler.v95.jsonc --outdir /tmp/v96-isolated-bundle
