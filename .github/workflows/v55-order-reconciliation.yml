@@ -1,0 +1,20 @@
+name: V55 Exact Shopify Order Outcome Reconciliation
+on:
+  pull_request:
+    paths:
+      - 'v55-order-reconciliation.js'
+      - 'tests/v55-order-reconciliation.test.js'
+      - '.github/workflows/v55-order-reconciliation.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v55-order-reconciliation.js
+      - run: node --test tests/v41-snapshot.test.js tests/v51-payment-reservation.test.js tests/v52-privacy-cleanup.test.js tests/v55-order-reconciliation.test.js
