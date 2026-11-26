@@ -4,8 +4,9 @@
     id="storefront-manager-{{ block.id }}"
     data-storefront-manager
     data-shop="{{ shop.permanent_domain | escape }}"
-    data-version="12.1.0"
+    data-version="26.0.0"
     data-debug="{{ block.settings.debug }}"
+    data-checkout-preview="{{ block.settings.checkout_preview }}"
     hidden
   ></div>
 {% endif %}
@@ -21,6 +22,12 @@
       "id": "enabled",
       "label": "Enable Storefront Manager",
       "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "checkout_preview",
+      "label": "Test checkout redirect to V26 preview (payments disabled)",
+      "default": false
     },
     {
       "type": "checkbox",

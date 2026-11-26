@@ -1,0 +1,49 @@
+name: V26 Checkout Smoke Tests
+
+on:
+  push:
+    branches:
+      - v26-checkout
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'worker.js'
+      - 'checkout-v26.js'
+      - 'tests/v26-smoke.mjs'
+      - 'extensions/storefront-extension/assets/storefront.js'
+      - 'extensions/storefront-extension/blocks/app-embed.liquid'
+      - '.github/workflows/v26-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Worker syntax
+        run: node --check worker.js
+      - name: Check UI component syntax
+        run: node --check checkout-v26.js
+      - name: Check storefront extension script syntax
+        run: node --check extensions/storefront-extension/assets/storefront.js
+      - name: Run isolated checkout smoke tests (mocked upstream only)
+        run: node tests/v26-smoke.mjs
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save --ignore-scripts playwright
+          npx playwright install --with-deps chromium
+      - name: Run desktop and mobile browser visual tests
+        run: node tests/v26-visual.mjs
+      - name: Upload desktop/mobile screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v26-layout-screenshots
+          path: artifacts/v26-visual/*.png
+          if-no-files-found: warn
