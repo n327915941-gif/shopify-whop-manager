@@ -70,11 +70,19 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   let quoteSequence = 0;
   let autoShippingAttempt = '';
   let autoQuoteTimer = null;
-  let whopNode = null;
+  let whopNode = q('.embed[data-initial-sandbox-preview="true"] .whop-checkout-embed');
   let whopLoader = null;
-  let whopMountKey = null;
+  let whopMountKey = whopNode ? 'sandbox-preview' : null;
   let whopLoadSequence = 0;
-  const originalEmbed = q('.embed')?.innerHTML || '';
+  const originalEmbed = whopNode ?
+    '<div><strong>Whop official payment component</strong><small>Verify delivery and Shopify final amount to enable checkout for this cart.</small></div>' :
+    (q('.embed')?.innerHTML || '');
+  if(whopNode) {
+    // A provider-owned Sandbox preview was rendered on the server.
+    // Its Plan is deliberately unrelated to the Shopify cart total.
+    const hint=q('#v102-payment-hint');
+    if(hint) hint.textContent='Whop Sandbox payment methods are available for testing only. This does not pay the Shopify order.';
+  }
   const money = cents => '$' + (cents / 100).toFixed(2);
   const fieldData = () => ({
     email:val('input[placeholder="Email"]'),
@@ -135,6 +143,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     whopLoadSequence++;
     whopMountKey = null;
     if (whopNode) {whopNode.remove();whopNode = null;}
+    const previewShell=q('.embed[data-initial-sandbox-preview="true"]');
+    if(previewShell) previewShell.removeAttribute('data-initial-sandbox-preview');
     if (whopLoader) {
       whopLoader.onload = null;
       whopLoader.onerror = null;
