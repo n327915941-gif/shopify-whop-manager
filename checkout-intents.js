@@ -1,55 +1,93 @@
-// Create-only, sandbox-only checkout intent preparation.
-// This does not create a Whop checkout, charge a customer or mark any Shopify order paid.
-// D1 is required for durable one-to-one payment/Shopify-order reconciliation.
-const digest = async value => {
-  const bytes=new TextEncoder().encode(JSON.stringify(value));
-  const hash=await crypto.subtle.digest('SHA-256',bytes);
-  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+// No D1: Shopify shop metafields are the durable checkout-intent ledger.
+// compareDigest:null makes the first creation a CAS write. Never overwrites.
+// This stage does not charge anyone or create an order.
+const sha = async value => {
+  const raw=new TextEncoder().encode(JSON.stringify(value));
+  const h=await crypto.subtle.digest('SHA-256',raw);
+  return [...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('');
 };
-const safeCents=value=>Number.isSafeInteger(value)&&value>=0&&value<=100000000;
-export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,cart,quote,form}){
+const safe=n=>Number.isSafeInteger(n)&&n>=0&&n<=100000000;
+const respond=(status,reason,extra={})=>({ok:false,status,reason,...extra});
+async function shopifyAdmin(store,query,variables,fetcher=fetch){
+  const auth=await fetcher('https://'+store.domain+'/admin/oauth/access_token',{
+    method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({grant_type:'client_credentials',
+      client_id:store.client_id,client_secret:store.client_secret})
+  });
+  if(!auth.ok)throw Error('SHOPIFY_AUTH_UNAVAILABLE');
+  const token=(await auth.json()).access_token;
+  if(typeof token!=='string'||!token)throw Error('SHOPIFY_AUTH_UNAVAILABLE');
+  const r=await fetcher('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
+    method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+    headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+    body:JSON.stringify({query,variables})
+  });
+  if(!r.ok)throw Error('SHOPIFY_GRAPHQL_HTTP_'+r.status);
+  const obj=await r.json();
+  if(obj.errors?.length||!obj.data)throw Error('SHOPIFY_GRAPHQL_REJECTED');
+  return obj.data;
+}
+export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,cart,quote,form},fetcher=fetch){
   if(profile?.sandbox!==true||profile.enabled!==true||
      store?.enabled!==true||store.whop_embed_test_enabled!==true)
-    return {ok:false,status:409,reason:'ACTIVE_SANDBOX_ASSOCIATION_REQUIRED'};
-  const db=env.CHECKOUT_DB;
-  if(!db?.prepare)return {ok:false,status:503,reason:'CHECKOUT_D1_BINDING_REQUIRED'};
+    return respond(409,'ACTIVE_SANDBOX_ASSOCIATION_REQUIRED');
   if(!quote?.ready||quote.payment_reconciliation_ready!==true||
      quote.total_estimated!==false||quote.shipping_complete!==true||
-     quote.quote_blockers?.length)
-    return {ok:false,status:409,reason:'SHOPIFY_FINAL_QUOTE_NOT_VERIFIED',
-      blockers:quote.quote_blockers||[]};
+     (quote.quote_blockers||[]).length)
+    return respond(409,'SHOPIFY_FINAL_QUOTE_NOT_VERIFIED',{
+      blockers:quote?.quote_blockers||[]});
   const {subtotal_cents:subtotal,shipping_cents:shipping,tax_cents:tax,
     discount_cents:discount,total_cents:total,duty_cents:duty}=quote;
-  if([subtotal,shipping,tax,discount,total,duty].some(v=>!safeCents(v))||
+  if([subtotal,shipping,tax,discount,total,duty].some(v=>!safe(v))||
      duty!==0||total<=0||subtotal+shipping+tax-discount!==total||
      quote.currency!=='USD')
-    return {ok:false,status:409,reason:'SHOPIFY_AMOUNT_COMPONENTS_NOT_RECONCILED'};
+    return respond(409,'SHOPIFY_AMOUNT_COMPONENTS_NOT_RECONCILED');
   if(!Array.isArray(cart.items)||!cart.items.length||cart.items.length>25||
-     cart.items.some(v=>!/^\\d+$/.test(String(v.variantId))||
+     cart.items.some(v=>!/^\d+$/.test(String(v.variantId))||
        !Number.isSafeInteger(v.quantity)||v.quantity<1))
-    return {ok:false,status:400,reason:'CART_ITEMS_INVALID'};
-  const sanitizedItems=cart.items.map(v=>({variantId:String(v.variantId),quantity:v.quantity}));
-  const cartDigest=await digest({store:storeId,items:sanitizedItems});
-  // Address hash only, never PII in D1. A later checkout stage must
-  // retain consented shipping information via an appropriate encrypted store.
-  const quoteDigest=await digest({cartDigest,subtotal,shipping,tax,discount,total,
-    shippingHandles:form.shippingHandles||[],postal:form.zip||'',
+    return respond(400,'CART_ITEMS_INVALID');
+  const items=cart.items.map(v=>({variantId:String(v.variantId),quantity:v.quantity}));
+  const cartHash=await sha({storeId,items});
+  const quoteHash=await sha({cartHash,subtotal,shipping,tax,discount,total,
+    handles:form.shippingHandles||[],postal:form.zip||'',
     province:form.provinceCode||'',country:'US'});
-  const id='ci_'+crypto.randomUUID().replace(/-/g,'');
+  // Same cart + same final quote => same ID, so retries are recognized.
+  const key='ci_'+quoteHash.slice(0,56);
   const now=Math.floor(Date.now()/1000);
+  const record={v:1,store:storeId,profile:store.whop_profile,cart_hash:cartHash,
+    quote_hash:quoteHash,currency:'USD',subtotal_cents:subtotal,
+    shipping_cents:shipping,tax_cents:tax,discount_cents:discount,
+    total_cents:total,state:'quoted',created_at:now,expires_at:now+900};
   try{
-    await db.prepare(`INSERT INTO checkout_intents
-      (id,store_id,whop_profile_id,shop_domain,cart_digest,quote_digest,
-       currency,subtotal_cents,shipping_cents,tax_cents,discount_cents,total_cents,
-       created_at,updated_at,expires_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .bind(id,storeId,store.whop_profile,store.domain,cartDigest,quoteDigest,
-        'USD',subtotal,shipping,tax,discount,total,now,now,now+900).run();
-    return {ok:true,status:201,intent_id:id,amount_cents:total,currency:'USD',
-      expires_at:now+900,checkout_created:false,payment_attempted:false,
+    const current=await shopifyAdmin(store,
+      'query{shop{id metafield(namespace:"whop_checkout",key:"'+key+'"){value compareDigest}}}',{},fetcher);
+    const shop=current.shop;
+    if(!shop?.id)throw Error('SHOPIFY_SHOP_ID_MISSING');
+    if(shop.metafield){
+      let existing;
+      try{existing=JSON.parse(shop.metafield.value)}catch{}
+      if(existing?.quote_hash===quoteHash&&existing?.store===storeId)
+        return {ok:true,status:200,intent_id:key,reused:true,
+          amount_cents:total,currency:'USD',
+          state:existing.state,checkout_created:existing.state!=='quoted',
+          payment_attempted:false,shopify_order_created:false,
+          next_requirement:'DYNAMIC_WHOP_CHECKOUT_NOT_YET_ENABLED'};
+      return respond(409,'CHECKOUT_INTENT_KEY_COLLISION');
+    }
+    const data=await shopifyAdmin(store,
+      'mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){metafields{id key compareDigest}userErrors{code message}}}',
+      {m:[{ownerId:shop.id,namespace:'whop_checkout',key,
+        type:'json',value:JSON.stringify(record),compareDigest:null}]},fetcher);
+    if(data.metafieldsSet?.userErrors?.length||
+       !data.metafieldsSet?.metafields?.[0]?.id)
+      return respond(409,'CHECKOUT_INTENT_CONCURRENT_WRITE_OR_REJECTED');
+    return {ok:true,status:201,intent_id:key,reused:false,
+      amount_cents:total,currency:'USD',expires_at:now+900,
+      checkout_created:false,payment_attempted:false,
       shopify_order_created:false,
-      next_requirement:'WHOP_SANDBOX_DYNAMIC_CHECKOUT_AND_DURABLE_PAYMENT_BINDING'};
+      next_requirement:'DYNAMIC_WHOP_CHECKOUT_NOT_YET_ENABLED'};
   }catch{
-    return {ok:false,status:503,reason:'CHECKOUT_INTENT_DATABASE_UNAVAILABLE'};
+    return respond(503,'SHOPIFY_CHECKOUT_INTENT_PERSISTENCE_UNAVAILABLE');
   }
 }
