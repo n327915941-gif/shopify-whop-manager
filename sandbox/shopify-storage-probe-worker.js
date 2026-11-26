@@ -197,4 +197,6 @@ export async function createStandaloneHandler(request,env,requestFetch=fetch){
  });
  return json(result);
 }
-export default {fetch:createStandaloneHandler};
+// Cloudflare fetch receives (request, env, executionContext). Do NOT treat
+// the executionContext as a dependency-injected fetch function.
+export default {fetch(request,env){return createStandaloneHandler(request,env,fetch);}};
