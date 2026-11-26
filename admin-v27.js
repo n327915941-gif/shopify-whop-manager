@@ -785,6 +785,19 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    '<div id="v118scopeResult" role="status" style="padding:10px 0;white-space:pre-wrap"></div>';
  lab.append(checkPanel);
  const checkButton=$('v118check'),checkResult=$('v118result');
+ let checkoutPreflight=null;
+ const sandboxCreateButton=document.createElement('button');
+ sandboxCreateButton.id='v119sandboxCreate';
+ sandboxCreateButton.type='button';
+ sandboxCreateButton.textContent='创建 Whop Sandbox 动态收银配置（不付款）';
+ sandboxCreateButton.disabled=true;
+ const sandboxCreateStatus=document.createElement('div');
+ sandboxCreateStatus.setAttribute('role','status');
+ sandboxCreateStatus.style.cssText='margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere';
+ checkPanel.append(sandboxCreateButton,sandboxCreateStatus);
+ $('v118intent').addEventListener('input',()=>{checkoutPreflight=null;sandboxCreateButton.disabled=true;});
+ $('v100store').addEventListener('change',()=>{checkoutPreflight=null;sandboxCreateButton.disabled=true;});
+
  checkResult.textContent='预检按钮已就绪；不会付款或创建 Shopify 订单。';
  const diagnosticPost=async(endpoint,payload,button,status)=>{
    button.disabled=true;status.textContent='正在查询 Shopify…';
@@ -804,6 +817,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    }finally{clearTimeout(timer);button.disabled=false;}
  };
  checkButton.addEventListener('click',async()=>{
+   checkoutPreflight=null;sandboxCreateButton.disabled=true;
    checkResult.textContent='已收到点击，正在核对 ID…';
    const id=$('v118intent').value.trim(),store=$('v100store')?.value;
    if(!/^ci_[a-f0-9]{56}$/.test(id)||!store){
@@ -812,10 +826,34 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    const r=await diagnosticPost('/admin/dynamic-checkout-preflight',
      {store_id:store,intent_id:id},checkButton,checkResult);
    if(!r)return;
+   if(r.response.ok&&r.data.ok===true){checkoutPreflight={id,store,amount:r.data.amount_cents};sandboxCreateButton.disabled=false;}
    checkResult.textContent=r.response.ok&&r.data.ok?
      'Shopify 预检通过：$'+(r.data.amount_cents/100).toFixed(2)+
      ' '+r.data.currency+'；'+r.data.items+' 行商品；未付款。':
      '预检失败 HTTP '+r.response.status+'：'+String(r.data.reason||r.data.error||'未知错误');
+ });
+ sandboxCreateButton.addEventListener('click',async()=>{
+   const cur=checkoutPreflight;
+   if(!cur||cur.id!==$('v118intent').value.trim()||cur.store!==$('v100store').value){
+     sandboxCreateStatus.textContent='请先对当前 ci_ 意图执行只读预检。';return;
+   }
+   const amount=(cur.amount/100).toFixed(2);
+   if(!confirm('仅在 Whop Sandbox 创建 $'+amount+
+       ' USD 的收银配置，不会扣款，也不会创建 Shopify 订单。确定继续吗？'))return;
+   const r=await diagnosticPost('/admin/sandbox-dynamic-checkout-create',{
+     store_id:cur.store,intent_id:cur.id,
+     confirm:'CREATE_SANDBOX_CONFIGURATION_ONLY'
+   },sandboxCreateButton,sandboxCreateStatus);
+   if(!r)return;
+   sandboxCreateStatus.textContent=r.response.ok&&r.data.ok?
+     'Sandbox 配置已创建：'+String(r.data.checkout_id||'')+
+       '；金额 $'+(r.data.amount_cents/100).toFixed(2)+
+       ' USD。付款和 Shopify 自动建单尚未开放。':
+     '创建未完成 HTTP '+r.response.status+': '+String(r.data.reason||r.data.error||'未知错误')+
+       (r.data.locked_for_review?'（结果需人工核对，勿重复提交）':'');
+   if(r.response.ok&&r.data.ok){sandboxCreateButton.disabled=true;
+     v114Toast('Whop Sandbox 收银配置已创建（没有扣款）','success');
+   }else{v114Toast(sandboxCreateStatus.textContent,'warning');}
  });
  $('v118scope').addEventListener('click',async()=>{
    const b=$('v118scope'),out=$('v118scopeResult'),store=$('v100store')?.value;
