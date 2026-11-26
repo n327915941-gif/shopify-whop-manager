@@ -968,6 +968,46 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    v114Toast(dynamicReceiptStatus.textContent,
      r.response.ok&&r.data.ok?'success':'warning');
  });
+
+ // Contextual ID guide and compact action rows. Never request secrets in the UI.
+ if(professional){
+   const hint=(target,title,description)=>{
+     if(!target)return;
+     const d=document.createElement('details');
+     d.className='v125-help';
+     const summary=document.createElement('summary');
+     summary.textContent=title;
+     const p=document.createElement('p');
+     p.textContent=description;
+     d.append(summary,p);
+     target.after(d);
+   };
+   hint($('v100payment'),'在哪里找 pay_ Sandbox 支付 ID？',
+     'Whop Sandbox → Bright Loom → Payments → 已完成的付款详情 → Payment ID。示例格式：pay_后跟字母数字。它不是 Shopify 订单号；请勿填写正式环境的支付记录。');
+   hint($('v118intent'),'在哪里找 ci_ Checkout Intent ID？',
+     '从 Shopify 店铺购物车进入我们自定义 Checkout，填写配送资料并完成自动报价后，点击 Verify Shopify checkout intent (no payment)。页面会显示 Shopify checkout intent saved: ci_...，复制整段。旧意图如果因 Whop 创建失败进入 checkout_preparing，必须先核对状态，不能重复创建。');
+   hint($('v119sandboxCreate'),'动态 Checkout 的 ch_ 和 plan_ 从哪里来？',
+     '先使用上面的 ci_ 预检，再创建 Whop Sandbox 动态收银配置。成功返回 checkout_id（ch_...）和 variant_id（plan_...）；这两个 ID 由服务器保存，通常不需要手工填写，也不应使用固定 $1 测试 Plan 冒充 Shopify 购物车付款。');
+   hint($('v118scope'),'Shopify 店铺权限从哪里看？',
+     'Shopify Dev Dashboard → 当前 App → Versions → Active 版本查看声明的 scopes。实际授权使用本按钮核验；缺失时从 Shopify Admin → Settings → Apps → Open app 批准 Update data access。');
+   const paymentActions=document.createElement('div');
+   paymentActions.className='v125-sandbox-actions';
+   $('v100confirm').before(paymentActions);
+   for(const id of ['v100confirm','v100preview','v100create'])
+     paymentActions.append($(id));
+   const checkActions=document.createElement('div');
+   checkActions.className='v125-sandbox-actions';
+   $('v118check').before(checkActions);
+   checkActions.append($('v118check'));
+   const sandboxActions=document.createElement('div');
+   sandboxActions.className='v125-sandbox-actions';
+   sandboxCreateButton.before(sandboxActions);
+   sandboxActions.append(sandboxCreateButton);
+   const receiptActions=document.createElement('div');
+   receiptActions.className='v125-sandbox-actions';
+   dynamicReceiptButton.before(receiptActions);
+   receiptActions.append(dynamicReceiptButton);
+ }
  const storePick=$('v100store'),paymentInput=$('v100payment'),
    createBtn=$('v100create'),resultBox=$('v100result');
  let allowedPayment='';
