@@ -26,7 +26,7 @@ function mock(scopes=['read_orders'],omitField=false){
   assert.equal(body.query.includes('mutation'),false);
   const all={
    a:['lineItems','shippingLines','metafields','transactions',
-      'sourceIdentifier','shippingAddress','currency'],
+      'sourceIdentifier','shippingAddress','currency','financialStatus','test'],
    b:['amountSet','gateway','kind','status','test'],
    c:['variantId','quantity','priceSet'],
    d:['title','priceSet','code'],
@@ -47,7 +47,7 @@ test('V74 isolated Worker is read-only by default with existing secrets',async()
  const r=await createStandaloneHandler(
   new Request('https://isolated.example.workers.dev/health'),env);
  const o=await r.json();
- assert.equal(o.build,'v74-readonly-admin-schema-readiness');
+ assert.equal(o.build,'v80-readonly-paid-order-field-check');
  assert.equal(o.write_probe_enabled,false);
  assert.equal(o.shopify_order_creation,false);
  assert.equal(o.no_whop_access,true);
@@ -73,7 +73,7 @@ test('missing Shopify schema input field is reported but never guessed',async()=
  const r=await createStandaloneHandler(request('/schema-check'),env,m.fetcher);
  const o=await r.json();
  assert.equal(o.all_schema_fields_verified,false);
- assert.ok(o.schema.OrderCreateOrderInput.missing_fields.includes('currency'));
+ assert.ok(o.schema.OrderCreateOrderInput.missing_fields.includes('test'));
  assert.equal(o.order_creation_allowed,false);
 });
 test('auth required, no Shopify traffic when denied',async()=>{

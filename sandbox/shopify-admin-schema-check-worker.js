@@ -551,7 +551,7 @@ $('write').onclick=()=>inspect(true);
 // V74: ONLY Shopify Admin read queries. This works even with
 // SHOPIFY_TEST_ALLOW_WRITE=false. No Whop, no Shopify mutations or orders.
 async function v74ShopifyAdminSchemaAudit({env,requestFetch}){
- const flags={version:'v74-shopify-admin-schema-readiness',
+ const flags={version:'v80-shopify-admin-paid-fields-readiness',
   read_only:true,shopify_order_created:false,whop_payment_attempted:false,
   database_required:false,write_test_required:false};
  const fail=reason=>({...flags,ok:false,reason,
@@ -585,7 +585,7 @@ async function v74ShopifyAdminSchemaAudit({env,requestFetch}){
  };
  const requested={
   OrderCreateOrderInput:['lineItems','shippingLines','metafields','transactions',
-   'sourceIdentifier','shippingAddress','currency'],
+   'sourceIdentifier','shippingAddress','currency','financialStatus','test'],
   OrderCreateOrderTransactionInput:['amountSet','gateway','kind','status','test'],
   OrderCreateLineItemInput:['variantId','quantity','priceSet'],
   OrderCreateShippingLineInput:['title','priceSet','code'],
@@ -672,7 +672,7 @@ async function authorized(request,env){
 export async function createStandaloneHandler(request,env,requestFetch=fetch){
  const url=new URL(request.url);
  if(url.pathname==='/health'&&request.method==='GET')
-  return json({mode:'shopify_storage_isolated',build:'v74-readonly-admin-schema-readiness',
+  return json({mode:'shopify_storage_isolated',build:'v80-readonly-paid-order-field-check',
    read_only_default:true,no_whop_access:true,automatic_order_sync:false,
    database_required:false,shopify_order_creation:false,
    configured:!!(env.SHOPIFY_TEST_DOMAIN&&env.SHOPIFY_TEST_CLIENT_ID&&
