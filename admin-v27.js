@@ -288,8 +288,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  $('v27save').addEventListener('click',async()=>{
    const id=$('v27id').value.trim(),confirm=$('v27confirm').value.trim(),key=$('v27field').value;
    let value=$('v27keyvalue').value;
-   if(!id||id!==confirm){$('v27message').textContent='两次账户 ID 不一致';return;}
-   if(value===''){ $('v27message').textContent='新值不能留空';return;}
+   if(!id||id!==confirm){$('v27message').textContent='两次账户 ID 不一致';v114Toast($('v27message').textContent,'error');return;}
+   if(value===''){ $('v27message').textContent='新值不能留空';v114Toast($('v27message').textContent,'error');return;}
    if(key==='variant_mapping'){
      try{
        const parsed=JSON.parse(value);
@@ -315,9 +315,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      });
      const data=await response.json();
      $('v27message').textContent=response.ok?'保存请求成功。请重新测试对应店铺连接。':(data.error||'保存失败');
+     v114Toast(response.ok?'修改保存成功：'+id:'修改保存失败：'+(data.error||'请求失败'),response.ok?'success':'error');
      if(response.ok)await refreshCredentialInventory();
    }catch{
-     $('v27message').textContent='网络异常，无法确认是否保存，请先在 Cloudflare 后台核查，勿反复提交。';
+     $('v27message').textContent='网络异常，无法确认是否保存，请先在 Cloudflare 后台核查，勿反复提交。';v114Toast($('v27message').textContent,'warning');
    }finally{
      $('v27keyvalue').value='';
      $('v27confirm').value='';
@@ -347,6 +348,20 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
   '<p><button type="button" id="v108Add" disabled>安全新增（默认停用）</button></p>'+
   '<p id="v108Feedback" role="status" aria-live="polite"></p></details>';
  $('accounts').insertBefore(accountsPanel,$('v27secrets'));
+ // Operation feedback popups.
+ const v114Toasts=document.createElement('div');
+ v114Toasts.style.cssText='position:fixed;top:20px;right:20px;z-index:2147483647;display:grid;gap:10px;width:min(390px,calc(100vw - 40px));pointer-events:none';
+ v114Toasts.setAttribute('aria-live','polite');document.body.append(v114Toasts);
+ function v114Toast(message,type='success'){
+   const node=document.createElement('div');node.setAttribute('role',type==='error'?'alert':'status');
+   node.style.cssText='pointer-events:auto;display:flex;align-items:start;gap:10px;padding:12px 14px;border:1px solid '+(type==='error'?'#e9a5a5':type==='warning'?'#edcf93':'#a9dabc')+';border-radius:10px;background:white;color:#203149;box-shadow:0 8px 24px #10243a2b;font-size:13px;line-height:1.5;overflow-wrap:anywhere';
+   const text=document.createElement('span');text.textContent=(type==='error'?'✕ ':type==='warning'?'! ':'✓ ')+String(message);
+   const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','关闭提示');
+   close.style.cssText='margin-left:auto;background:none;border:0;padding:0;color:#64748b;font-size:18px;cursor:pointer';
+   close.addEventListener('click',()=>node.remove());node.append(text,close);v114Toasts.prepend(node);
+   while(v114Toasts.children.length>4)v114Toasts.lastElementChild.remove();
+   setTimeout(()=>node.remove(),type==='error'?7000:4500);
+ }
  function v111CloudflareError(result) {
    const error=String(result?.error||'保存失败');
    if(!result?.reason)return error;
@@ -460,8 +475,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
              const result=await res.json();
              $('v108Feedback').textContent=res.ok?'删除已提交到 Cloudflare。请刷新账户清单确认。':
                v111CloudflareError(result);
+             v114Toast(res.ok?'账户删除成功：'+entry.id:'账户删除失败：'+v111CloudflareError(result),res.ok?'success':'error');
              if(res.ok){await v108Load();await refreshCredentialInventory();}
-           }catch{$('v108Feedback').textContent='删除结果不确定，请先刷新账户清单，勿重复操作。';}
+           }catch{$('v108Feedback').textContent='删除结果不确定，请先刷新账户清单，勿重复操作。';v114Toast($('v108Feedback').textContent,'warning');}
            finally{remove.disabled=!v108Writable || val('enabled')!==false || usedByStore;}
          });
          card.append(title,subtitle,button,remove);(kind==='shopify'?output:whopOutput).append(card);
@@ -518,8 +534,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            const body=await res.json();
            notice.textContent=res.ok?'关联已保存。刷新查看最新状态。':
              (v111CloudflareError(body));
+           v114Toast(res.ok?'关联保存成功：'+store.id+' → '+next:'关联保存失败：'+v111CloudflareError(body),res.ok?'success':'error');
            if(res.ok){await v108Load();await refreshBindings();}
-         }catch{notice.textContent='保存状态未知，请刷新核对后再操作。';}
+         }catch{notice.textContent='保存状态未知，请刷新核对后再操作。';v114Toast(notice.textContent,'warning');}
          finally{save.disabled=!v108Writable || select.value===current;}
        });
        label.append(select);row.append(heading,currentText,label,save,notice);
@@ -542,7 +559,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    }
    if(kind==='whop')patch.sandbox=$('v108Environment').value==='sandbox';
    if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)||!patch.name){
-     $('v108Feedback').textContent='请填写有效的内部编号和显示名称';return;
+     $('v108Feedback').textContent='请填写有效的内部编号和显示名称';v114Toast($('v108Feedback').textContent,'error');return;
    }
    if(!confirm('确认新增已停用的 '+kind+' 账户 '+id+'？不会覆盖已有账户。'))return;
    $('v108Add').disabled=true;$('v108Feedback').textContent='正在安全创建…';
@@ -552,12 +569,13 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        body:JSON.stringify({kind,id,confirm:id,create:true,patch})});
      const data=await res.json();
      $('v108Feedback').textContent=res.ok?'账户已保存（默认停用），请测试连接并手动启用。':v111CloudflareError(data);
+     v114Toast(res.ok?'账户创建成功：'+id+'（默认停用）':'账户创建失败：'+v111CloudflareError(data),res.ok?'success':'error');
      if(res.ok){
        for(const input of $('v108Inputs').querySelectorAll('input'))input.value='';
        $('v108Id').value='';$('v108Name').value='';$('v108Note').value='';
        await v108Load();await refreshCredentialInventory();
      }
-   }catch{$('v108Feedback').textContent='保存状态未知，请先刷新账户清单，勿重复创建。';}
+   }catch{$('v108Feedback').textContent='保存状态未知，请先刷新账户清单，勿重复创建。';v114Toast($('v108Feedback').textContent,'warning');}
    finally{$('v108Add').disabled=!v108Writable;}
  });
  if(loginSection)new MutationObserver(()=>{
