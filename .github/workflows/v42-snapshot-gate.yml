@@ -1,0 +1,22 @@
+name: V42 Gate Elements on Shopify Snapshot CAS
+on:
+  pull_request:
+    paths:
+      - 'worker.js'
+      - 'v42-persist-checkout.js'
+      - 'tests/v42-persist-checkout.test.js'
+      - '.github/workflows/v42-snapshot-gate.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.js
+      - run: node --check v42-persist-checkout.js
+      - run: node --test tests/v37-order-preflight.test.js tests/v38-shopify-quote-proof.test.js tests/v39-payment-audit.test.js tests/v40-whop-elements.test.js tests/v41-snapshot.test.js tests/v42-persist-checkout.test.js
