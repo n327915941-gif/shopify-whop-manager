@@ -5,6 +5,7 @@ import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 import {prepareSandboxCheckoutIntent} from './checkout-intents.js';
+import {buildSandboxCheckoutConfiguration} from './whop-dynamic-checkout.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
 const VERSION = 'V26.1.0';
 const reply = (data, status = 200) =>
@@ -2225,6 +2226,64 @@ export default {
         dynamic_checkout_enabled:false,
         payment_webhook_order_sync_enabled:false,
         reason:'NO_D1_SHOPIFY_LEDGER_ENABLED_DYNAMIC_CHECKOUT_NOT_YET_IMPLEMENTED'});
+    }
+    // Authorized, read-only dynamic Sandbox Checkout preflight. Builds the exact
+    // Whop request from a trusted Shopify metafield; never posts to Whop.
+    if(u.pathname==='/admin/dynamic-checkout-preflight' && req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      let body;
+      try {
+        const raw=await req.text();
+        if(raw.length>1000)throw Error('too long');
+        body=JSON.parse(raw);
+      }catch{return reply({error:'Invalid input'},400);}
+      const storeId=String(body?.store_id||'');
+      const intentId=String(body?.intent_id||'');
+      if(!/^[A-Za-z0-9_-]{1,64}$/.test(storeId)||
+         !/^ci_[a-f0-9]{56}$/.test(intentId))
+        return reply({error:'Invalid store or intent ID'},400);
+      const cfg=config(env),store=cfg.stores[storeId],profile=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||!profile?.enabled||profile.sandbox!==true)
+        return reply({error:'Active Sandbox binding required'},409);
+      try{
+        const tokenResponse=await fetch('https://'+store.domain+'/admin/oauth/access_token',{
+          method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({grant_type:'client_credentials',
+            client_id:store.client_id,client_secret:store.client_secret})
+        });
+        if(!tokenResponse.ok)throw Error('SHOPIFY_AUTH_FAILED');
+        const access=(await tokenResponse.json()).access_token;
+        if(!access)throw Error('SHOPIFY_AUTH_FAILED');
+        const g=await fetch('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
+          method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+          headers:{'Content-Type':'application/json','X-Shopify-Access-Token':access},
+          body:JSON.stringify({query:'query($key:String!){shop{metafield(namespace:"whop_checkout",key:$key){value}}}',variables:{key:intentId}})
+        });
+        if(!g.ok)throw Error('SHOPIFY_QUERY_FAILED');
+        const payload=await g.json();
+        const raw=payload?.data?.shop?.metafield?.value;
+        if(typeof raw!=='string')return reply({error:'Checkout intent not found'},404);
+        const record=JSON.parse(raw);
+        if(record.store!==storeId||record.profile!==store.whop_profile ||
+           !intentId.endsWith(record.quote_hash?.slice(0,56)))
+          return reply({error:'Checkout intent binding mismatch'},409);
+        const proposed=buildSandboxCheckoutConfiguration({intentId,record,profile});
+        return reply({ok:true,read_only:true,sandbox:true,
+          intent_id:intentId,amount_cents:record.total_cents,
+          currency:record.currency,items:record.items?.length||0,
+          dynamic_checkout_created:false,shopify_order_created:false,
+          whop_request_preview:{
+            account_id:proposed.account_id,
+            plan:proposed.plan,
+            mode:proposed.mode,
+            metadata:proposed.metadata
+          },
+          reason:'PREVIEW_ONLY_WAITS_FOR_PAYMENT_ORDER_CORRELATION'});
+      }catch(error){
+        return reply({ok:false,read_only:true,
+          reason:String(error?.message||'DYNAMIC_CHECKOUT_PREFLIGHT_FAILED').slice(0,120)},409);
+      }
     }
     // V26 signed cart preview. App Proxy performs HMAC verification first.
     if (u.pathname === '/proxy/checkout' && u.searchParams.has('signature')) {
