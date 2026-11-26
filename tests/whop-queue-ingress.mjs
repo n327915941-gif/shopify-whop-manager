@@ -42,7 +42,7 @@ assert.equal(j.order_sync,'queued');
 assert.equal(j.order_created,false);
 assert.equal(sent.length,1);
 assert.deepEqual(Object.keys(sent[0]).sort(),
- ['kind','message_id','payment_id','profile','store_id']);
+ ['account_id','kind','message_id','payment_id','profile','store_id']);
 assert.equal(sent[0].payment_id,'pay_TestPayment111');
 r=await worker.fetch(await sign(event),{
  ...initial,WHOP_AUTO_ORDER_SYNC_ENABLED:'false',WHOP_ORDER_QUEUE:queue
