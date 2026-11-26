@@ -144,6 +144,89 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  $('v27field').addEventListener('change',changeField);
  setupFields();
  const getToken=()=>{try{return sessionStorage.getItem('shopify-whop-admin-session')||'';}catch{return '';}};
+ // Safe, authenticated credential metadata. Never prefill secret values.
+ const registry=document.createElement('div');
+ registry.id='v101credentialRegistry';
+ registry.style.cssText='padding:12px;border:1px solid #dce3ed;border-radius:10px;margin:12px 0;background:#f8fafc';
+ registry.innerHTML='<h3>现有账户与密钥识别</h3>'+
+   '<p>选择账户查看各字段的保存状态。密钥只显示「已配置」与辨识码；不会返回原值、末尾字符或复制密钥。</p>'+
+   '<label>已配置账户 <select id="v101account"></select></label> '+
+   '<button type="button" id="v101reload">刷新已保存配置</button>'+
+   '<div id="v101status" role="status">登录后读取配置</div>'+
+   '<div id="v101fields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-top:10px"></div>';
+ container.insertBefore(registry,container.firstElementChild?.nextSibling||null);
+ let inventory=null;
+ const accountSelect=$('v101account'),fieldOutput=$('v101fields'),
+   registryStatus=$('v101status');
+ function displayInventory(){
+   fieldOutput.replaceChildren();
+   const kind=$('v27kind').value;
+   const entries=kind==='shopify'?inventory?.stores:inventory?.whops;
+   const chosen=entries?.find(x=>x.id===accountSelect.value);
+   if(!chosen){registryStatus.textContent='请选择已配置的账户';return;}
+   registryStatus.textContent='账户 '+chosen.id+' · '+(chosen.name||chosen.id)+
+     ' · 只显示字段状态，不显示原始密钥';
+   $('v27id').value=chosen.id;
+   $('v27confirm').value='';
+   for(const [field,state] of Object.entries(chosen.fields||{})){
+     const row=document.createElement('div');
+     row.style.cssText='padding:8px;border:1px solid #e2e8f0;background:white;border-radius:7px';
+     const title=document.createElement('strong');title.textContent=field;
+     const detail=document.createElement('div');
+     detail.style.cssText='font-size:12px;color:#536579;overflow-wrap:anywhere';
+     if(state.fingerprint)detail.textContent='已配置 · 识别码 '+state.fingerprint;
+     else if(!state.configured)detail.textContent='未配置';
+     else if(field==='variant_mapping')detail.textContent=
+       '已配置 · '+(state.count||0)+' 项映射';
+     else detail.textContent='当前值：'+String(state.value);
+     const use=document.createElement('button');
+     use.type='button';use.textContent='更新此字段';
+     use.style.cssText='margin-top:5px;font-size:12px';
+     use.addEventListener('click',()=>{
+       $('v27field').value=field;changeField();
+       $('v27message').textContent='准备更新 '+chosen.id+' 的 '+field+
+         '。已保存密钥不会预填；请在下方输入新值。';
+       $('v27keyvalue').focus();
+     });
+     row.append(title,detail,use);fieldOutput.append(row);
+   }
+ }
+ function updateAccountOptions(){
+   const kind=$('v27kind').value;
+   const entries=kind==='shopify'?inventory?.stores:inventory?.whops;
+   const preferred=accountSelect.value||$('v27id').value;
+   accountSelect.replaceChildren();
+   for(const item of entries||[]){
+     const option=document.createElement('option');
+     option.value=item.id;
+     option.textContent=(item.name||item.id)+' ('+item.id+')';
+     accountSelect.append(option);
+   }
+   if((entries||[]).some(x=>x.id===preferred))accountSelect.value=preferred;
+   displayInventory();
+ }
+ async function refreshCredentialInventory(){
+   if($('accounts').hidden)return;
+   registryStatus.textContent='正在读取已配置字段…';
+   try {
+     const res=await fetch('/admin/credentials/inventory',{
+       cache:'no-store',headers:{Authorization:'Bearer '+getToken()}});
+     if(!res.ok)throw Error('Unauthorized');
+     inventory=await res.json();
+     updateAccountOptions();
+   }catch{
+     inventory=null;accountSelect.replaceChildren();fieldOutput.replaceChildren();
+     registryStatus.textContent='无法读取密钥状态，请确认管理员已登录';
+   }
+ }
+ accountSelect.addEventListener('change',displayInventory);
+ $('v27kind').addEventListener('change',updateAccountOptions);
+ $('v101reload').addEventListener('click',refreshCredentialInventory);
+ if(loginSection)new MutationObserver(()=>{
+   if(!$('accounts').hidden)refreshCredentialInventory();
+   else{inventory=null;fieldOutput.replaceChildren();accountSelect.replaceChildren();}
+ }).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
+ if(!$('accounts').hidden)refreshCredentialInventory();
  async function checkWrite(){
    if($('accounts').hidden)return;
    try {
@@ -186,6 +269,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      });
      const data=await response.json();
      $('v27message').textContent=response.ok?'保存请求成功。请重新测试对应店铺连接。':(data.error||'保存失败');
+     if(response.ok)await refreshCredentialInventory();
    }catch{
      $('v27message').textContent='网络异常，无法确认是否保存，请先在 Cloudflare 后台核查，勿反复提交。';
    }finally{
