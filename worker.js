@@ -3134,10 +3134,14 @@ body{color:var(--checkout-ink)}
   // methods without customer address, but must never be represented as a paid
   // Shopify order or used with production Whop credentials.
   if(whop?.plan) {
-    const mount='<div class="embed" data-provider-mounted="true" data-initial-sandbox-preview="true">'+
+    const mount='<div class="embed" data-provider-mounted="true" data-initial-sandbox-preview="true"'+
+      ' style="display:block!important;width:100%!important;max-width:100%;min-width:0;'+
+      'height:auto!important;overflow:visible;padding:0!important;text-align:left!important">'+
       '<div id="whop-sandbox-elements" data-plan="'+v26Escape(whop.plan)+'"'+
-      ' style="min-height:410px;width:100%"></div>'+ 
-      '<p id="whop-sandbox-elements-status" role="status" style="font-size:12px;padding:8px 0"></p></div>';
+      ' style="display:block;width:100%;min-width:0;max-width:100%;min-height:440px"></div></div>'+
+      '<p id="whop-sandbox-elements-status" role="status"'+
+      ' style="display:block;clear:both;width:100%;font-size:12px;line-height:1.5;'+
+      'padding:10px 12px;margin:12px 0;border-radius:8px;background:#eff6ff;text-align:left"></p>';
     rendered=rendered
       .replace(/<div class="embed"><div><strong>Whop official payment component<\/strong>[\s\S]*?<\/small><\/div><\/div>/,mount)
       .replace('<p class="desc">Secure checkout powered by Whop.</p>',
@@ -3158,8 +3162,12 @@ body{color:var(--checkout-ink)}
   display:block!important;width:100%!important;min-width:0;
   max-width:100%;min-height:440px;margin:0 auto;
 }
-.shell #whop-sandbox-elements>*{max-width:100%;min-width:0}
-.shell #whop-sandbox-elements iframe{max-width:100%;border:0}
+.shell #whop-sandbox-elements>*{
+  display:block;box-sizing:border-box;min-width:0!important;
+  width:100%!important;max-width:100%!important;
+}
+.shell #whop-sandbox-elements iframe{width:100%;max-width:100%;border:0}
+.shell #whop-sandbox-elements-status{clear:both!important}
 .shell #whop-sandbox-elements-status{
   display:block;width:100%;max-width:100%;text-align:left;
   padding:10px 12px!important;margin:12px 0 0!important;
