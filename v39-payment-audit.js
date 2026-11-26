@@ -60,6 +60,8 @@ export async function v39PaymentAudit({
  if(cents===null||cents!==quote.total_cents)blockers.push('whop_amount_vs_shopify_quote_mismatch');
  const meta=payment?.metadata?.shopify_checkout_reference;
  const metadataMatch=typeof meta==='string'&&meta===reference;
+ const paymentIdentityVerified=statusMatch&&cents!==null&&
+   cents===quote.total_cents&&metadataMatch;
  if(!metadataMatch)blockers.push('shopify_checkout_reference_not_in_whop_payment');
  // The Shopify lock must be checked even if the payment is valid; absence alone
  // would not prove durable checkout details or race-safe order recovery.
@@ -105,6 +107,7 @@ export async function v39PaymentAudit({
   whop_substatus:typeof payment.substatus==='string'?payment.substatus.slice(0,25):null,
   quoted_cents:quote.total_cents,payment_cents:cents,
   quote_signature_verified:true,
+  payment_identity_verified:paymentIdentityVerified,
   metadata_reference_matched:metadataMatch,
   shopify_lock_checked:lockState==='checked',
   shopify_lock_present:existingLock,

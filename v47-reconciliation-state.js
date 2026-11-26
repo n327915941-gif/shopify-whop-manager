@@ -10,9 +10,11 @@ export function v47ReconciliationState(audit){
  if(!audit||typeof audit!=='object')
    return result('UNVERIFIED','missing_reconciliation_evidence');
  const blockers=Array.isArray(audit.blockers)?audit.blockers:[];
+ // Payment identity is separately established by Whop's server response.
+ // Shopify lock or an observed order is NOT itself evidence of a bad payment.
  if(audit.quote_signature_verified!==true||
     audit.metadata_reference_matched!==true||
-    audit.payment_quote_checks_passed!==true)
+    audit.payment_identity_verified!==true)
    return result('PAYMENT_UNVERIFIED','payment_or_signed_quote_not_independently_verified');
  if(audit.shopify_lock_checked!==true)
    return result('SHOPIFY_STATE_UNKNOWN','shopify_lock_lookup_not_confirmed');

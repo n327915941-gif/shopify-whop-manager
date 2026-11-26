@@ -1,0 +1,23 @@
+name: V48 Independent Payment and Shopify Lock Evidence
+on:
+  pull_request:
+    paths:
+      - 'v39-payment-audit.js'
+      - 'v47-reconciliation-state.js'
+      - 'tests/v47-reconciliation-state.test.js'
+      - 'tests/v48-payment-lock.test.js'
+      - '.github/workflows/v48-payment-lock.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v39-payment-audit.js
+      - run: node --check v47-reconciliation-state.js
+      - run: node --test tests/v39-payment-audit.test.js tests/v43-payment-snapshot-audit.test.js tests/v47-reconciliation-state.test.js tests/v48-payment-lock.test.js
