@@ -92,4 +92,23 @@ assert.equal(upstreamUrl,'https://api.zippopotam.us/us/97301');
 const invalidZip=await worker.fetch(new Request('https://worker.test/proxy/zip?'+params.toString().replace('zip=97301','zip=99999')),env);
 assert.equal(invalidZip.status,401);
 globalThis.fetch=originalFetch;
+const whopPlanEnv={...env,SHOPIFY_STORES:JSON.stringify({store_01:{
+  ...store,whop_embed_test_enabled:true,whop_embed_test_plan_id:'plan_Test123'}})};
+globalThis.fetch=async(url,options)=>{
+  assert.equal(String(url),'https://api.whop.com/api/v1/variants/plan_Test123');
+  assert.equal(options.headers.Authorization,'Bearer apiKey123');
+  return Response.json({id:'plan_Test123',account:{id:'biz_Test123'},product:{id:'prod_Test123'},
+    billing_type:'one_time',currency:'usd',initial_price:59.98});
+};
+const checked=await worker.fetch(new Request('https://worker.test/admin/whop-plan-check?id=store_01',{
+  headers:{Authorization:'Bearer '+admin}
+}),whopPlanEnv);
+assert.equal(checked.status,200);
+const checkResult=await checked.json();
+assert.equal(checkResult.account_match,true);
+assert.equal(checkResult.product_match,true);
+assert.equal(checkResult.can_quote_payment,true);
+assert.equal(checkResult.test_enabled,true);
+assert.doesNotMatch(JSON.stringify(checkResult),/apiKey123|client123/);
+globalThis.fetch=originalFetch;
 console.log('PASS: admin mode UI, login hiding selectors, safe masked config, optional Cloudflare encrypted write, validation');
