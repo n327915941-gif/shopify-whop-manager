@@ -91,6 +91,38 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    '<button id="v27whopCheck" type="button">检查所选店铺的 Whop Plan</button>'+
    '<div id="v27whopOut" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0"></div>';
  container.append(whopSection);
+ const auditSection=document.createElement('div');
+ auditSection.innerHTML='<h3>Whop 付款与 Shopify 订单关联检查（无数据库）</h3>'+
+   '<p>只读查询 Shopify 现有锁记录及最近 50 笔标记为 whop_external 的订单。未发现记录<strong>不代表</strong>全店无重复，不能据此自动创建订单。</p>'+
+   '<div class="v27row"><label>Whop Payment ID<input id="v30payment" placeholder="pay_..." autocomplete="off" spellcheck="false"></label>'+
+   '<button id="v30audit" type="button">检查付款关联</button></div>'+
+   '<div id="v30auditOut" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0"></div>';
+ container.append(auditSection);
+ $('v30audit').addEventListener('click',async()=>{
+   const paymentId=$('v30payment').value.trim();
+   const id=$('healthStore')?.value;
+   const out=$('v30auditOut'),button=$('v30audit');
+   if(!id){out.textContent='请先选择店铺';return;}
+   if(!/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId)){
+     out.textContent='请输入有效的 pay_ 付款 ID';return;
+   }
+   button.disabled=true;out.textContent='正在只读查询 Shopify…';
+   try {
+     const resp=await fetch('/admin/payment-link-audit?id='+encodeURIComponent(id)+
+       '&payment_id='+encodeURIComponent(paymentId),{
+       cache:'no-store',headers:{Authorization:'Bearer '+getToken()}
+     });
+     const d=await resp.json();
+     if(!resp.ok){out.textContent=d.error||'查询失败，不能自动创建订单';return;}
+     const summary='锁状态：'+d.lock_status+
+       ' · 匹配订单：'+d.matching_orders.length+
+       ' · 已扫描：'+d.scanned_orders+
+       ' · '+(d.scan_complete?'该次列表已扫描完':'还有更多历史订单未扫描')+
+       ' · 仍需人工审核，禁止自动建单';
+     out.textContent=professional?summary+'\\n'+JSON.stringify(d,null,2):summary;
+   }catch {out.textContent='查询失败，请检查网络或切换专业调试模式';}
+   finally {button.disabled=false;}
+ });
  $('v27whopCheck').addEventListener('click',async()=>{
    const id=$('healthStore')?.value;
    if(!id){$('v27whopOut').textContent='请选择店铺';return;}
