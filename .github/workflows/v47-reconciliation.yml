@@ -1,0 +1,22 @@
+name: V47 No-DB Reconciliation State Machine
+on:
+  pull_request:
+    paths:
+      - 'worker.js'
+      - 'v47-reconciliation-state.js'
+      - 'tests/v47-reconciliation-state.test.js'
+      - '.github/workflows/v47-reconciliation.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.js
+      - run: node --check v47-reconciliation-state.js
+      - run: node --test tests/v37-order-preflight.test.js tests/v38-shopify-quote-proof.test.js tests/v39-payment-audit.test.js tests/v40-whop-elements.test.js tests/v41-snapshot.test.js tests/v42-persist-checkout.test.js tests/v43-payment-snapshot-audit.test.js tests/v44-storage-probe.test.js tests/v45-isolated-storage-worker.test.js tests/v46-probe-cleanup.test.js tests/v47-reconciliation-state.test.js

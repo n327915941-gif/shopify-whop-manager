@@ -4,6 +4,7 @@ import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v38IssueQuoteProof} from './v38-shopify-quote-proof.js';
 import {v42PersistVerifiedCheckout} from './v42-persist-checkout.js';
 import {v43PaymentSnapshotAudit} from './v43-payment-snapshot-audit.js';
+import {v47ReconciliationState} from './v47-reconciliation-state.js';
 import {v44ShopifyStorageProbe} from './v44-shopify-storage-probe.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 const VERSION = 'V26.1.0';
@@ -1955,11 +1956,12 @@ export default {
         return reply({error:'Checkout correlation signing unavailable'},503);
       try{
         const cfg=config(env);
-        return reply(await v43PaymentSnapshotAudit({
+        const audit=await v43PaymentSnapshotAudit({
           secret:env.CHECKOUT_CORRELATION_SECRET,
           reference:body.checkout_reference,
           paymentId:body.payment_id,stores:cfg.stores,whops:cfg.whops
-        }));
+        });
+        return reply({...audit,reconciliation_state:v47ReconciliationState(audit)});
       }catch{return reply({error:'Read-only reconciliation unavailable'},503);}
     }
     if (u.pathname === '/admin/external-import' && req.method === 'POST') {
