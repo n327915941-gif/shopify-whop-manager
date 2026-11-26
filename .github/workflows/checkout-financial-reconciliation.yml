@@ -1,0 +1,29 @@
+name: Checkout Financial Breakdown and Mapping
+on:
+  pull_request:
+    paths:
+      - 'v26-shopify-quote.js'
+      - 'v26-client.js'
+      - 'v27-secrets.js'
+      - 'admin-v27.js'
+      - 'tests/checkout-financial-reconciliation.mjs'
+      - '.github/workflows/checkout-financial-reconciliation.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v26-shopify-quote.js
+      - run: node --check v26-client.js
+      - run: node --check v27-secrets.js
+      - run: node --check admin-v27.js
+      - run: node tests/checkout-financial-reconciliation.mjs
+      - run: node tests/v26-smoke.mjs
+      - run: node tests/v27-smoke.mjs
+      - run: node tests/dashboard-binding-flow.mjs

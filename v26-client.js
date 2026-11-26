@@ -158,13 +158,33 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     const taxRow = rows.find(r => r.textContent.trim().startsWith('Estimated taxes'));
     if (shipRow) shipRow.lastElementChild.textContent =
       data.shipping_cents === null ? 'Select a method' : money(data.shipping_cents);
-    if (taxRow) taxRow.lastElementChild.textContent = 'Calculated by Shopify';
+    if (taxRow) taxRow.lastElementChild.textContent =
+      data.tax_amount_verified && Number.isSafeInteger(data.tax_cents)
+        ? money(data.tax_cents) : 'Calculated by Shopify (unverified)';
+    const discountRow=q('#v27-verified-discount');
+    if (discountRow) discountRow.remove();
+    if(data.discount_amount_verified && data.discount_cents>0){
+      const totalRows=q('.totals');
+      const newRow=document.createElement('div');
+      newRow.id='v27-verified-discount';
+      newRow.className='totalrow';
+      const caption=document.createElement('span');
+      caption.textContent='Discounts';
+      const amount=document.createElement('span');
+      amount.textContent='-'+money(data.discount_cents);
+      newRow.append(caption,amount);
+      totalRows?.insertBefore(newRow,totalRows.querySelector('.grand'));
+    }
     const total = q('.grand span:last-child');
     if (total && Number.isSafeInteger(data.total_cents)) total.textContent = 'USD ' + money(data.total_cents) + (data.total_estimated ? ' (estimated)' : '');
     if (data.discount?.status === 'applied') discountStatus.textContent = 'Discount code ' + data.discount.code + ' applied by Shopify.';
     else if (data.discount?.status === 'invalid_or_inapplicable') discountStatus.textContent = 'Discount code not valid for this cart.';
     else discountStatus.textContent = '';
-    status.textContent = data.total_estimated ? 'Shopify total is estimated. Payment unavailable.' : 'Shipping quote from Shopify. Payment remains disabled.';
+    status.textContent = data.total_estimated ?
+      'Shopify total is estimated. Payment unavailable.' :
+      data.payment_reconciliation_ready ?
+        'Shopify shipping, tax and discounts reconciled. Whop plan still requires exact match.' :
+        'Shopify quote received. Tax/discount breakdown is not fully verified; paid order import remains disabled.';
     if (payment) payment.setAttribute('data-quote-verified',data.ready ? 'true' : 'false');
     if (data.whop_test_plan_id) mountWhop(data);
     else if (data.whop_test_reason) status.textContent = 'Whop test payment unavailable: ' + data.whop_test_reason;

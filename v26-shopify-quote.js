@@ -8,14 +8,21 @@ const CART_FIELDS = `fragment V26CartQuote on Cart {
     subtotalAmount { amount currencyCode }
     totalAmount { amount currencyCode }
     totalAmountEstimated
+    totalTaxAmount { amount currencyCode }
+    totalTaxAmountEstimated
+    totalDutyAmount { amount currencyCode }
+    totalDutyAmountEstimated
   }
   lines(first: 25) {
-    edges { node { quantity merchandise { ... on ProductVariant { id } } } }
+    edges { node { quantity merchandise { ... on ProductVariant { id } }
+      discountAllocations(lineLevelOnly:false) { discountedAmount { amount currencyCode } }
+    } }
   }
   deliveryGroups(first: 10) {
     edges { node {
       id
       groupType
+      discountAllocations { discountedAmount { amount currencyCode } }
       deliveryOptions {
         handle title deliveryMethodType
         estimatedCost { amount currencyCode }
@@ -153,13 +160,32 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
   const subtotal_cents=moneyUSD(cartResult.cost?.subtotalAmount);
   const total_cents=moneyUSD(cartResult.cost?.totalAmount);
   const estimate=cartResult.cost?.totalAmountEstimated!==false;
+  const taxValue=cartResult.cost?.totalTaxAmount;
+  const tax_known=taxValue!=null && cartResult.cost?.totalTaxAmountEstimated===false;
+  const tax_cents=tax_known?moneyUSD(taxValue):null;
+  const dutyValue=cartResult.cost?.totalDutyAmount;
+  const duties_known=dutyValue!=null && cartResult.cost?.totalDutyAmountEstimated===false;
+  const duty_cents=duties_known?moneyUSD(dutyValue):null;
+  const allocations=[...cartResult.lines.edges.map(x=>x.node?.discountAllocations),
+    ...groups.map(g=>g.discountAllocations)];
+  const allAllocationsKnown=allocations.every(Array.isArray);
+  const discounts_cents=allAllocationsKnown?allocations.reduce((sum,arr)=>
+    sum+arr.reduce((s,x)=>s+moneyUSD(x.discountedAmount),0),0):null;
+  const equationValid=tax_cents!==null && duty_cents!==null &&
+    discounts_cents!==null && shipping_cents!==null &&
+    subtotal_cents+shipping_cents+tax_cents+duty_cents-discounts_cents===total_cents;
+  const monetaryBreakdownVerified=!estimate && shipping_complete &&
+    equationValid && discount.status!=='invalid_or_inapplicable';
   return {
     ready:shipping_complete && !estimate && discount.status!=='invalid_or_inapplicable',
     currency:'USD',subtotal_cents,total_cents,shipping_cents,
     total_estimated:estimate,shipping_complete,
     discount,shipping_groups,
-    // Tax and discount breakdown can differ; do not infer individual amounts.
-    tax_amount_verified:false,discount_amount_verified:false,
+    tax_cents,discount_cents:discounts_cents,duty_cents,
+    tax_amount_verified:tax_known && !estimate,
+    discount_amount_verified:allAllocationsKnown && !estimate,
+    amount_equation_verified:equationValid,
+    payment_reconciliation_ready:monetaryBreakdownVerified,
     payment_enabled:false
   };
 }

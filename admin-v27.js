@@ -117,7 +117,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    }catch{$('v27whopOut').textContent='请求失败，请查看专业调试模式';}
  });
  const keys={
-   shopify:['name','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync'],
+   shopify:['name','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync','variant_mapping'],
    whop:['name','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id']
  };
  function setupFields(){
@@ -137,7 +137,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    input.value='';
    const hidden=/secret|api_key|token|client_id/.test(key);
    input.type=hidden?'password':'text';
-   input.placeholder=key==='enabled'||key.endsWith('_enabled')||key==='use_billing_as_shipping'||key==='enable_order_import'||key==='enable_webhook_order_sync'?'true 或 false':'输入新的 '+key;
+   input.placeholder=key==='variant_mapping'?'{"plan_ABC123":"12345678901234"}':key==='enabled'||key.endsWith('_enabled')||key==='use_billing_as_shipping'||key==='enable_order_import'||key==='enable_webhook_order_sync'?'true 或 false':'输入新的 '+key;
  }
  $('v27kind').addEventListener('change',setupFields);
  $('v27field').addEventListener('change',changeField);
@@ -160,6 +160,17 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    let value=$('v27keyvalue').value;
    if(!id||id!==confirm){$('v27message').textContent='两次账户 ID 不一致';return;}
    if(value===''){ $('v27message').textContent='新值不能留空';return;}
+   if(key==='variant_mapping'){
+     try{
+       const parsed=JSON.parse(value);
+       if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))
+         throw Error('not an object');
+       value=parsed;
+     }catch{
+       $('v27message').textContent='商品映射必须是 JSON 对象，例如 {"plan_ABC123":"12345678901234"}';
+       return;
+     }
+   }
    if(['enabled','use_billing_as_shipping','whop_embed_test_enabled','enable_order_import','enable_webhook_order_sync'].includes(key)){
      if(value!=='true'&&value!=='false'){$('v27message').textContent='布尔值只能是 true 或 false';return;}
      value=value==='true';
