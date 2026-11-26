@@ -2272,8 +2272,8 @@ export default {
         return reply({error:'Invalid confirmation or checkout intent'},400);
       const cfg=config(env),store=cfg.stores[body.store_id];
       const profile=cfg.whops[store?.whop_profile];
-      if(!store?.enabled||profile?.sandbox!==true||!profile.enabled)
-        return reply({error:'Sandbox-only binding required'},409);
+      if(!store?.enabled||store.whop_embed_test_enabled!==true||profile?.sandbox!==true||!profile.enabled)
+        return reply({error:'Enabled Sandbox checkout association required'},409);
       const result=await createSandboxDynamicCheckout({
         storeId:body.store_id,store,profile,intentId:body.intent_id
       });
