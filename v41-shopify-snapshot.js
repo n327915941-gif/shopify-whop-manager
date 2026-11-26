@@ -146,8 +146,11 @@ export async function v41DeleteShopifySnapshot({
   const data=await graphql(shop,accessToken,GQL_DELETE,{
     m:[{ownerId:shopId,namespace:NS,key}]
   },requestFetch);
-  if(data.metafieldsDelete?.userErrors?.length)
-    return {deleted:false,reason:'shopify_snapshot_delete_rejected'};
+  const output=data.metafieldsDelete;
+  const matched=output?.deletedMetafields?.some(x=>
+    x?.ownerId===shopId&&x.namespace===NS&&x.key===key)===true;
+  if(output?.userErrors?.length||!matched)
+    return {deleted:false,reason:'shopify_snapshot_delete_not_confirmed'};
   return {deleted:true};
  }catch{return {deleted:false,reason:'shopify_snapshot_delete_failed'};}
 }
