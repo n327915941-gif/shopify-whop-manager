@@ -62,3 +62,15 @@ Production payments and automatic Shopify order synchronization must remain off.
   persisted record and returns a safe Whop request preview without a payment.
 - A successful earlier $1 Sandbox test does not authorize creating a paid
   Shopify order for a different amount or customer.
+
+## Professional-only diagnostics and Sandbox checkout configuration
+
+- `/dashboard` retains the three-column account, secrets, and store-binding workspace.
+- `/manager` retains all connection tests, Webhook/Whop payment diagnostics, Shopify preflight and JSON tools. Nothing is deleted.
+- After a successful read-only checkout-intent preflight, `/manager` enables **创建 Whop Sandbox 动态收银配置（不付款）**.
+- This creates a Whop Sandbox checkout configuration from Shopify-verified USD cents with one-time billing and intent metadata; it does NOT charge a card.
+- The server requires authorized admin, Sandbox-only profile, store opt-in, unexpired checkout intent, and an explicit confirmation.
+- The Shopify metafield is claimed via compareDigest before the Whop API call. An idempotency key binds retries. Ambiguous outcomes remain locked for manual reconciliation.
+- The $1 Sandbox demo plan is never reused or repriced for a Shopify cart.
+- No customer checkout is activated and no paid Shopify order is automatically created by this stage.
+- Checkout intents expire after 15 minutes; prepare a fresh intent if a previous one has expired.
