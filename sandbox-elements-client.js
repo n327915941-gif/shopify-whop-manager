@@ -21,7 +21,10 @@ export const SANDBOX_ELEMENTS_CLIENT = String.raw`<script>
     completed = true;
     say('Whop returned a payment receipt. Verifying independently...');
     try {
-      const response = await fetch('/a/checkouts/proxy/sandbox-receipt', {
+      const signedReceiptUrl = new URL(location.href);
+      signedReceiptUrl.pathname = '/a/checkouts/proxy/sandbox-receipt';
+      // Preserve signed App Proxy query parameters without exposing credentials.
+      const response = await fetch(signedReceiptUrl.pathname + signedReceiptUrl.search, {
         method:'POST', cache:'no-store', credentials:'same-origin',
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({payment_id:paymentId})
@@ -43,7 +46,22 @@ export const SANDBOX_ELEMENTS_CLIENT = String.raw`<script>
       if (typeof window.WhopElements !== 'function') throw Error('Elements library unavailable');
       const checkout = window.WhopElements({environment:'sandbox'}).checkout.create({plan,onComplete});
       checkout.create('checkout').mount('#whop-sandbox-elements');
-      say('Whop Sandbox Elements initialized. Use Sandbox test card only. This is a separate $1 test, not payment for Shopify items.');
+      say('Whop Sandbox Elements initialized. Waiting for provider payment fields…');
+      let observed=false;
+      const checkMounted=()=>{
+        if (test.querySelector('iframe, input, [data-whop-element], form')) {
+          observed=true;
+          say('Whop Sandbox payment fields detected. Use Sandbox test card only. This is a separate $1 test, not payment for Shopify items.');
+        }
+      };
+      const observer=new MutationObserver(checkMounted);
+      observer.observe(test,{childList:true,subtree:true});
+      checkMounted();
+      setTimeout(()=>{
+        observer.disconnect();
+        if(!observed && test.getAttribute('data-payment-verified')!=='true')
+          say('Whop SDK initialized but payment fields have not appeared. Inspect Console and Network for blocked Whop resources or a rejected checkout Plan.',true);
+      },12000);
     } catch (e) {
       say('Whop Elements initialization failed: ' + String(e?.message || 'unknown'),true);
     }
