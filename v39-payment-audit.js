@@ -1,6 +1,7 @@
 // V39 – authenticated, READ-ONLY Whop payment-to-Shopify quote diagnostics.
 // No payments, no Shopify order writes, no D1/KV/database. Fails closed.
 import {v38VerifyQuoteProof} from './v38-shopify-quote-proof.js';
+import {v49PaymentTimeWindow} from './v49-payment-time-window.js';
 const PAYMENT=/^pay_[A-Za-z0-9]{3,100}$/;
 const decimalCents=money=>{
  if(!money||typeof money!=='object'||String(money.currency||'').toLowerCase()!=='usd')
@@ -20,10 +21,11 @@ const fail=(blockers,extra={})=>({
 const getMoney=p=>p?.total??p?.amount;
 export async function v39PaymentAudit({
   secret,reference,paymentId,stores,whops,requestFetch=fetch,
-  now=Date.now()
+  now=Date.now(),historicalAudit=false
 }){
  if(!PAYMENT.test(paymentId||''))return fail(['payment_id_invalid']);
- const quote=await v38VerifyQuoteProof({secret,reference,now});
+ const quote=await v38VerifyQuoteProof({secret,reference,now,
+  purpose:historicalAudit?'historical_audit':'checkout'});
  if(!quote.verified)return fail(['signed_shopify_quote_invalid'],{
    quote_verification_reason:quote.reason
  });
@@ -45,6 +47,15 @@ export async function v39PaymentAudit({
     whop_http_status:response.status});
   payment=await response.json();
  }catch{return fail(['whop_payment_lookup_failed']);}
+ const historicalTime=historicalAudit?v49PaymentTimeWindow({
+   signedQuote:quote,payment,now
+ }):null;
+ if(historicalAudit && !historicalTime.verified)
+   return fail(['whop_payment_time_window_invalid'],{
+     reason:historicalTime.reason,
+     quote_signature_verified:true,
+     payment_identity_verified:false
+   });
  const blockers=[];
  const owner=payment?.account_id??payment?.company?.id??payment?.company_id??null;
  const plan=payment?.variant_id??payment?.plan?.id??payment?.plan_id??null;
@@ -108,6 +119,8 @@ export async function v39PaymentAudit({
   quoted_cents:quote.total_cents,payment_cents:cents,
   quote_signature_verified:true,
   payment_identity_verified:paymentIdentityVerified,
+  payment_time_window_verified:historicalAudit?historicalTime.verified:null,
+  historical_audit_only:historicalAudit,
   metadata_reference_matched:metadataMatch,
   shopify_lock_checked:lockState==='checked',
   shopify_lock_present:existingLock,
