@@ -74,3 +74,12 @@ Production payments and automatic Shopify order synchronization must remain off.
 - The $1 Sandbox demo plan is never reused or repriced for a Shopify cart.
 - No customer checkout is activated and no paid Shopify order is automatically created by this stage.
 - Checkout intents expire after 15 minutes; prepare a fresh intent if a previous one has expired.
+
+## Per-cart Whop Elements Sandbox checkout (next testing stage)
+
+- In the professional `/manager` page, run preflight for a newly verified Shopify `ci_...` and create the matching Sandbox checkout configuration (`ch_...`) with exact USD total. Creation does not charge.
+- Return to the *same* signed Shopify App Proxy checkout (same cart and buyer details), click **Verify Shopify checkout intent (no payment)** again. Only if its Shopify metafield state is `checkout_created` and the exact quote matches does the response expose the already-stored Sandbox variant ID and checkout amount.
+- An opt-in **Load $X Sandbox payment (test only)** button becomes available. A second explicit confirmation is required before loading Whop Elements; use only Sandbox payment methods. The old fixed $1 test is replaced in the visible embed area after opting in.
+- `onComplete` sends the `ci_...` and returned `pay_...` to the signed App Proxy POST `/proxy/dynamic-sandbox-receipt`. Worker fetches the Whop Sandbox receipt and verifies paid/succeeded, account, checkout configuration, plan variant, exact total/currency, no refund, intent ID and digest metadata, and stores verified status by Shopify metafield compare-and-set.
+- **Never create or mark a Shopify paid order on the basis of this test alone.** The Shopify TEST-order creation, shipping/tax allocation and live fulfillment remain disabled and require a separate carefully audited stage. A receipt rejected due to missing Whop metadata/checkout linkage must be reviewed, not silently accepted.
+- If the shipping address, shipping method, discount or cart quote changes, the currently displayed dynamic payment component is invalidated and removed; reverify the final quote and intent. Do not retry payment automatically after an uncertain result.
