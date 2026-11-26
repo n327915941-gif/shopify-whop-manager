@@ -1,0 +1,21 @@
+name: Dashboard Multi-Store Whop Binding Regression
+on:
+  pull_request:
+    paths:
+      - 'admin-v27.js'
+      - 'tests/dashboard-binding-flow.mjs'
+      - '.github/workflows/dashboard-binding-flow.yml'
+permissions:
+  contents: read
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check admin-v27.js
+      - run: node tests/dashboard-binding-flow.mjs
+      - run: node tests/v27-smoke.mjs

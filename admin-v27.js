@@ -19,6 +19,11 @@ main{max-width:1160px!important;margin:24px auto!important}
 #v27secrets button{font-size:13px}
 #v27keyvalue{max-width:100%}
 #v27secrets [data-sensitive]{font-variant-numeric:tabular-nums}
+#v28associations{border:1px solid #dce3ed;background:#fff;border-radius:12px;padding:14px;margin:12px 0}
+#v28associations .v28bindingRow{display:grid;grid-template-columns:minmax(200px,1fr) minmax(130px,1fr) auto;gap:10px;align-items:center}
+#v28associations .v28bindingRow div{min-width:0;overflow-wrap:anywhere}
+#v28associations select{min-width:0;width:100%;padding:10px}
+@media(max-width:720px){#v28associations .v28bindingRow{grid-template-columns:1fr}}
 #v27modebadge{display:inline-block;margin-top:12px;padding:5px 10px;background:#eaf2fc;color:#194c83;border-radius:16px;font-size:12px}
 body[data-v27-mode="simple"] #accounts>section{display:none!important}
 body[data-v27-mode="simple"] #accounts>h2{font-size:17px}
@@ -178,6 +183,94 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  });
  if(loginSection) new MutationObserver(()=>{if(!$('accounts').hidden)checkWrite();}).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
  if(!$('accounts').hidden)checkWrite();
+
+ // Primary merchant workflow: manage Shopify -> Whop bindings on /dashboard.
+ // Existing admin/config is the only source; never expose any credential.
+ const associations=document.createElement('section');
+ associations.id='v28associations';
+ associations.innerHTML='<h2>Shopify 店铺与 Whop 收款关联</h2>'+
+   '<p>从现有账户中选择绑定关系。账户密钥不显示。保存仍使用现有加密写入权限。</p>'+
+   '<div id="v28bindingStatus" role="status">登录后加载关联…</div>'+
+   '<div id="v28bindingList"></div>'+
+   '<p><small>购物车 Checkout 转向：已有 Shopify Theme App Extension，但需每家店铺安装并启用。'+
+   'Whop 嵌入测试与实际支付成功后自动建单尚未整体联调完成，不把预览当作已启用收款。</small></p>';
+ $('accounts').insertBefore(associations,container);
+ const bindingStatus=$('v28bindingStatus'),bindingList=$('v28bindingList');
+ const button=(label,click)=>{
+   const b=document.createElement('button');
+   b.type='button';b.textContent=label;b.addEventListener('click',click);
+   return b;
+ };
+ const labelCell=(text,weight)=>{
+   const el=document.createElement('span');
+   el.textContent=text;el.style.fontWeight=weight?'600':'400';
+   return el;
+ };
+ async function refreshBindings(){
+   if($('accounts').hidden)return;
+   bindingStatus.textContent='正在读取店铺关联…';
+   bindingList.replaceChildren();
+   try{
+     const response=await fetch('/admin/config',{cache:'no-store',
+      headers:{Authorization:'Bearer '+getToken()}});
+     if(!response.ok)throw Error('读取关联失败');
+     const data=await response.json();
+     if(!Array.isArray(data.stores)||!Array.isArray(data.whops))
+       throw Error('配置格式不正确');
+     const whops=data.whops.filter(x=>typeof x.id==='string'&&x.id.length);
+     const knownWhops=new Map(whops.map(x=>[x.id,x]));
+     for(const store of data.stores){
+       if(typeof store.id!=='string')continue;
+       const row=document.createElement('article');
+       row.className='v28bindingRow';
+       const title=document.createElement('div');
+       title.append(labelCell(store.name||store.id,true));
+       const meta=document.createElement('div');
+       const bound=knownWhops.get(store.whop_profile);
+       meta.textContent=(store.domain||'未设置域名')+' → '+
+         (bound?(bound.name||bound.id):'无效绑定：'+String(store.whop_profile||''))+
+         ' · 店铺 '+(store.enabled?'已启用':'已禁用')+
+         ' · Whop '+(bound?.enabled?'已启用':'未启用');
+       row.append(title,meta);
+       const choice=document.createElement('select');
+       choice.setAttribute('aria-label','选择 '+store.id+' 的 Whop 收款账户');
+       for(const account of whops){
+         const option=document.createElement('option');
+         option.value=account.id;
+         option.textContent=(account.name||account.id)+' ('+account.id+')';
+         choice.append(option);
+       }
+       if(knownWhops.has(store.whop_profile))
+         choice.value=store.whop_profile;
+       const save=button('编辑该店铺绑定',()=>{
+         if(!choice.value){bindingStatus.textContent='请先配置 Whop 账户';return;}
+         $('v27kind').value='shopify';setupFields();
+         $('v27id').value=store.id;
+         $('v27field').value='whop_profile';changeField();
+         $('v27keyvalue').value=choice.value;
+         $('v27confirm').value=store.id;
+         $('v27message').textContent='已填入 '+store.id+' → '+choice.value+
+           '，请在下方确认并点击安全保存至 Cloudflare。';
+         container.scrollIntoView({behavior:'smooth',block:'start'});
+       });
+       save.disabled=!whops.length;
+       row.append(choice,save);
+       bindingList.append(row);
+     }
+     bindingStatus.textContent='已加载 '+data.stores.length+' 个 Shopify 店铺、'+
+       whops.length+' 个 Whop 账户。绑定更改需要保存权限。';
+   }catch{
+     bindingStatus.textContent='无法读取关联配置，请确认管理员已登录。';
+   }
+ }
+ associations.append(button('刷新店铺与 Whop 关联',refreshBindings));
+ if(loginSection){
+   new MutationObserver(()=>{
+     if(!$('accounts').hidden)refreshBindings();
+     else{bindingList.replaceChildren();bindingStatus.textContent='登录后加载关联…';}
+   }).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
+ }
+ if(!$('accounts').hidden)refreshBindings();
 })();
 </script>`;
 export function enhanceAdminHtml(html) {
