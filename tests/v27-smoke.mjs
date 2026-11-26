@@ -71,4 +71,25 @@ const forbidden=await worker.fetch(new Request('https://worker.test/admin/creden
   body:JSON.stringify({kind:'shopify',id:'store_01',confirm:'store_01',patch:{enabled:true}})
 }),secure);
 assert.equal(forbidden.status,401);
+// Signed ZIP endpoint returns a city/state suggestion without sending street address.
+const params=new URLSearchParams({shop:store.domain,timestamp:String(Math.floor(Date.now()/1000)),path_prefix:'/a/checkouts',zip:'97301'});
+const message=[...params].map(([k,v])=>k+'='+v).sort().join('');
+const hmac=await crypto.subtle.importKey('raw',new TextEncoder().encode(store.client_secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+params.set('signature',Buffer.from(await crypto.subtle.sign('HMAC',hmac,new TextEncoder().encode(message))).toString('hex'));
+const originalFetch=globalThis.fetch;
+let upstreamUrl='';
+globalThis.fetch=async(url)=>{
+  upstreamUrl=String(url);
+  return Response.json({places:[{'place name':'Salem','state abbreviation':'OR'}]});
+};
+const zip=await worker.fetch(new Request('https://worker.test/proxy/zip?'+params.toString()),env);
+assert.equal(zip.status,200);
+const zipData=await zip.json();
+assert.equal(zipData.city,'Salem');
+assert.equal(zipData.state,'OR');
+assert.equal(zipData.street_verified,false);
+assert.equal(upstreamUrl,'https://api.zippopotam.us/us/97301');
+const invalidZip=await worker.fetch(new Request('https://worker.test/proxy/zip?'+params.toString().replace('zip=97301','zip=99999')),env);
+assert.equal(invalidZip.status,401);
+globalThis.fetch=originalFetch;
 console.log('PASS: admin mode UI, login hiding selectors, safe masked config, optional Cloudflare encrypted write, validation');
