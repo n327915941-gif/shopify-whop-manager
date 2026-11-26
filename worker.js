@@ -4,6 +4,7 @@ import {credentialWriteReady,updateCredential,deleteCredentialProfile} from './v
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
+import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
 const VERSION = 'V26.1.0';
 const reply = (data, status = 200) =>
   Response.json(data, {
@@ -1982,6 +1983,52 @@ export default {
       if (!await authorized(req,env)) return reply({error:'Unauthorized'},401);
       try { return await v25Import(req,config(env),env); } catch { return reply({error:'Invalid configuration'},400); }
     }
+    // Read-only Sandbox payment receipt verification. Never creates Shopify orders.
+    if(u.pathname==='/proxy/sandbox-receipt' && req.method==='POST'){
+      const verified=await proxyCheck(u,env);
+      if(!verified.ok)return verified;
+      const info=await verified.json();
+      if(info.proxy_verified!==true)return reply({error:'Proxy verification required'},401);
+      if(Number(req.headers.get('content-length')||0)>1024)return reply({error:'Invalid request'},413);
+      let body;
+      try {
+        const raw=await req.text();
+        if(raw.length>1024)throw Error('Too large');
+        body=JSON.parse(raw);
+      }catch{return reply({error:'Invalid receipt request'},400);}
+      const payment=String(body?.payment_id||'');
+      if(!/^pay_[A-Za-z0-9]{1,100}$/.test(payment))return reply({error:'Invalid payment ID'},400);
+      const cfg=config(env),store=cfg.stores[info.store];
+      const whop=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||!whop?.enabled||whop.sandbox!==true)
+        return reply({error:'Sandbox store unavailable'},403);
+      const plan=String(store.whop_embed_test_plan_id||whop.embed_test_plan_id||'');
+      if(!/^plan_[A-Za-z0-9]+$/.test(plan))return reply({error:'Sandbox Plan unconfigured'},409);
+      try{
+        const response=await fetch('https://sandbox-api.whop.com/api/v1/payments/'+encodeURIComponent(payment),{
+          method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
+          headers:{Authorization:'Bearer '+whop.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}
+        });
+        if(!response.ok)return reply({paid:false,sandbox:true,reason:'payment_lookup_http_'+response.status},409);
+        const data=await response.json();
+        const owner=data.company?.id??data.company_id??data.account_id;
+        const paid=data.id===payment && owner===whop.account_id &&
+          data.status==='paid' && data.substatus==='succeeded';
+        const sourcePlan=data.variant_id??data.variant?.id;
+        const sourceProduct=data.product_id??data.product?.id;
+        const amt=data.amount_charged?.amount??data.total?.amount;
+        const cur=String(data.amount_charged?.currency??data.total?.currency??data.currency??'').toUpperCase();
+        const amountVerified=cur==='USD' && typeof amt==='string' &&
+          /^(?:0|[1-9]\\d*)(?:\\.\\d{1,2})?$/.test(amt) && Number(amt)===1;
+        const unrefunded=data.refunded_amount?.amount==='0.00' ||
+          data.refunded_amount?.amount==='0' || data.refunded_amount?.amount===0;
+        if(!paid||sourcePlan!==plan||sourceProduct!==whop.product_id||!amountVerified||!unrefunded)
+          return reply({paid:false,sandbox:true,reason:'payment_identity_plan_amount_or_refund_unverified'},409);
+        return reply({paid:true,sandbox:true,payment_id:payment,
+          note:'Separate USD 1.00 Sandbox test only. Shopify order not created.',
+          shopify_order_created:false});
+      }catch{return reply({paid:false,sandbox:true,reason:'whop_payment_verification_unavailable'},502);}
+    }
     // V26 quote: same signed Shopify App Proxy URL, sensitive address only in POST body.
     if(u.pathname==='/proxy/checkout' && req.method==='POST') {
       const proxy=await proxyCheck(u,env);
@@ -2126,7 +2173,7 @@ export default {
             'Cache-Control':'no-store',
             'X-Content-Type-Options':'nosniff',
             'Referrer-Policy':'no-referrer',
-            'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' https://js.whop.com; style-src 'unsafe-inline'; img-src https: data:; frame-src https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' https://js.whop.com https://cdn.whop.com; style-src 'unsafe-inline'; img-src https: data:; frame-src https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
           }
         });
       } catch(e) {
@@ -3088,11 +3135,10 @@ body{color:var(--checkout-ink)}
   // Shopify order or used with production Whop credentials.
   if(whop?.plan) {
     const mount='<div class="embed" data-provider-mounted="true" data-initial-sandbox-preview="true">'+
-      '<div class="whop-checkout-embed" data-whop-checkout-plan-id="'+v26Escape(whop.plan)+'"'+
-      ' data-whop-checkout-environment="sandbox" data-whop-color-scheme="light"'+
-      ' style="min-height:410px;width:100%"></div></div>';
+      '<div id="whop-sandbox-elements" data-plan="'+v26Escape(whop.plan)+'"'+
+      ' style="min-height:410px;width:100%"></div>'+ 
+      '<p id="whop-sandbox-elements-status" role="status" style="font-size:12px;padding:8px 0"></p></div>';
     rendered=rendered
-      .replace('</head>', '<script async defer src="https://js.whop.com/static/checkout/loader.js"></script></head>')
       .replace(/<div class="embed"><div><strong>Whop official payment component<\/strong>[\s\S]*?<\/small><\/div><\/div>/,mount)
       .replace('<p class="desc">Secure checkout powered by Whop.</p>',
         '<p class="desc">Secure checkout powered by Whop.</p>'+
@@ -3144,5 +3190,5 @@ body{color:var(--checkout-ink)}
     .replace('placeholder="Discount code" disabled','placeholder="Discount code"')
     .replace('<button disabled>Apply</button>','<button type="button" id="v26-apply">Apply</button>')
     .replace('<div class="ship">Shipping methods are not calculated in this preview.</div>', '<div class="ship" id="v26-shipping">Enter your shipping address to calculate delivery options.</div>');
-  return rendered.replace('</body>', () => V26_CLIENT_SCRIPT+'</body>');
+  return rendered.replace('</body>', () => V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+'</body>');
 }
