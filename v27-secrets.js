@@ -21,6 +21,14 @@ export async function updateCredential(env,body,requestFetch=fetch) {
     Object.keys(patch).some(k=>!FIELDS[kind].includes(k)))
     return {ok:false,status:400,result:{error:'Invalid credential patch or confirmation'}};
   const existing=JSON.parse(env[SAFE_KIND[kind]]);
+  if(body?.create===true && kind!=='whop')
+    return {ok:false,status:400,result:{error:'Only Whop account creation is supported here'}};
+  if(body?.create===true && Object.hasOwn(existing,id))
+    return {ok:false,status:409,result:{error:'Whop profile ID already exists; use field update instead'}};
+  if(body?.create===true && (typeof patch.name!=='string'||!patch.name.trim()||
+     typeof patch.sandbox!=='boolean'||typeof patch.enabled!=='boolean'||
+     !['account_id','product_id','api_key','webhook_secret'].every(k=>typeof patch[k]==='string'&&patch[k].length>0)))
+    return {ok:false,status:400,result:{error:'Complete all required Whop account fields'}};
   const other=JSON.parse(env[SAFE_KIND[kind==='shopify'?'whop':'shopify']]);
   if(!objectValue(existing)||!objectValue(other))return {ok:false,status:503,result:{error:'Stored configuration unavailable'}};
   const mapping=patch.variant_mapping;
