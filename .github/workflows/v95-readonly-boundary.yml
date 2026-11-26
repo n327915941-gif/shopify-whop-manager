@@ -1,0 +1,20 @@
+name: V95 Deployable Read-only Boundary
+on:
+  pull_request:
+    paths:
+      - 'sandbox/v95-readonly-entrypoint.js'
+      - 'tests/v95-readonly-boundary.test.js'
+      - '.github/workflows/v95-readonly-boundary.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/v95-readonly-entrypoint.js
+      - run: node --test tests/v95-readonly-boundary.test.js tests/v94-readback-panel.test.js tests/v89-readback-schema.test.js
