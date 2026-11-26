@@ -618,8 +618,19 @@ async function v74ShopifyAdminSchemaAudit({env,requestFetch}){
   };
   // This is visibility only; write_orders scope is NEVER permission to
   // automatically send an orderCreate mutation from this Worker.
+  const allVerified=Object.values(schema).every(x=>x.fields_verified);
+  const paidFieldsVerified=['financialStatus','test'].every(
+   name=>!schema.OrderCreateOrderInput.missing_fields.includes(name));
+  const scopesVerified=scopes.read_orders&&scopes.write_orders;
+  // Schema readiness is NOT authorization to write orders: live API
+  // introspection confirms field names only, not payment correctness.
+  const manualReviewRequired=!allVerified||!scopesVerified;
   return {...flags,ok:true,reason:'shopify_admin_schema_inspected',
-   all_schema_fields_verified:Object.values(schema).every(x=>x.fields_verified),
+   all_schema_fields_verified:allVerified,
+   paid_order_fields_verified:paidFieldsVerified,
+   order_scopes_verified:scopesVerified,
+   schema_readiness:allVerified&&scopesVerified?'FIELDS_PRESENT':'BLOCKED',
+   manual_review_required:manualReviewRequired,
    schema,scopes,order_creation_allowed:false,automatic_order_sync:false};
  }catch{return fail('shopify_admin_schema_or_scopes_query_unavailable');}
 }
