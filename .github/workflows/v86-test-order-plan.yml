@@ -1,0 +1,20 @@
+name: V86 Dedicated Shopify Test Order Plan
+on:
+  pull_request:
+    paths:
+      - 'sandbox/v86-test-order-plan.js'
+      - 'tests/v86-test-order-plan.test.js'
+      - '.github/workflows/v86-test-order-plan.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/v86-test-order-plan.js
+      - run: node --test tests/v86-test-order-plan.test.js
