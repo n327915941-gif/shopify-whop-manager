@@ -79,6 +79,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  container.id='v27secrets';
  container.innerHTML='<h2>Cloudflare 安全密钥管理</h2>'+
    '<p>按账户修改一个字段。原密钥不会回显；其他店铺、Whop 账户及已有字段保持原样。<strong>只有配置独立的管理权限后才允许写入。</strong></p>'+
+   '<p><small>付款自动同步属于高级开关：必须先完成 Whop Webhook、Cloudflare Queue、Shopify 建单测试。开启字段并不代表已验证真实付款。</small></p>'+
    '<div id="v27writeReady">检测写入权限中…</div>'+
    '<div class="v27row"><label>账户类型<select id="v27kind"><option value="shopify">Shopify 店铺</option><option value="whop">Whop 收款账户</option></select></label>'+
    '<label>账户 ID<input id="v27id" placeholder="store_01 / whop_01" autocomplete="off" spellcheck="false"></label></div>'+
@@ -116,7 +117,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    }catch{$('v27whopOut').textContent='请求失败，请查看专业调试模式';}
  });
  const keys={
-   shopify:['name','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token'],
+   shopify:['name','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync'],
    whop:['name','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id']
  };
  function setupFields(){
@@ -136,7 +137,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    input.value='';
    const hidden=/secret|api_key|token|client_id/.test(key);
    input.type=hidden?'password':'text';
-   input.placeholder=key==='enabled'||key.endsWith('_enabled')||key==='use_billing_as_shipping'?'true 或 false':'输入新的 '+key;
+   input.placeholder=key==='enabled'||key.endsWith('_enabled')||key==='use_billing_as_shipping'||key==='enable_order_import'||key==='enable_webhook_order_sync'?'true 或 false':'输入新的 '+key;
  }
  $('v27kind').addEventListener('change',setupFields);
  $('v27field').addEventListener('change',changeField);
@@ -159,7 +160,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    let value=$('v27keyvalue').value;
    if(!id||id!==confirm){$('v27message').textContent='两次账户 ID 不一致';return;}
    if(value===''){ $('v27message').textContent='新值不能留空';return;}
-   if(['enabled','use_billing_as_shipping','whop_embed_test_enabled'].includes(key)){
+   if(['enabled','use_billing_as_shipping','whop_embed_test_enabled','enable_order_import','enable_webhook_order_sync'].includes(key)){
      if(value!=='true'&&value!=='false'){$('v27message').textContent='布尔值只能是 true 或 false';return;}
      value=value==='true';
    }

@@ -1,0 +1,24 @@
+name: Dashboard Paid Order Sync Settings
+on:
+  pull_request:
+    paths:
+      - 'admin-v27.js'
+      - 'v27-secrets.js'
+      - 'tests/dashboard-paid-sync-switches.mjs'
+      - '.github/workflows/dashboard-paid-sync-switches.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check admin-v27.js
+      - run: node --check v27-secrets.js
+      - run: node tests/dashboard-paid-sync-switches.mjs
+      - run: node tests/v27-smoke.mjs
+      - run: node tests/merchant-payment-status.mjs
