@@ -65,7 +65,9 @@ async function storefront(store, query, variables, requestFetch = fetch) {
     method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{
       'Content-Type':'application/json',
-      'X-Shopify-Storefront-Access-Token':store.storefront_access_token
+      ...(typeof store.storefront_access_token==='string' && store.storefront_access_token
+        ? {'X-Shopify-Storefront-Access-Token':store.storefront_access_token}
+        : {})
     },
     body:JSON.stringify({query,variables})
   });
@@ -102,8 +104,6 @@ function linesMatch(cart,expected) {
   return left.size===right.size && [...left].every(([id,n])=>right.get(id)===n);
 }
 export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
-  if(!/^[A-Za-z0-9_-]{10,}$/.test(String(store?.storefront_access_token||'')))
-    return {ready:false,reason:'storefront_token_not_configured',shipping_groups:[],discount:{status:'not_checked'}};
   const identity=checkAddress(form);
   const promo=field(form.discountCode,100);
   if (promo && !/^[A-Za-z0-9_-]{1,100}$/.test(promo)) throw Error('Invalid discount code format');
