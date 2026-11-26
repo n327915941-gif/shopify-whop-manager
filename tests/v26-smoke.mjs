@@ -90,7 +90,7 @@ assert.match(html,/Garlic Capsules/);
 assert.match(html,/Amla Capsules/);
 assert.doesNotMatch(html,/Forged title/);
 assert.match(html,/\$59\.98/);
-assert.match(html,/Payment and order creation remain disabled/);
+assert.match(html,/Whop payment and order creation remain disabled/);
 assert.match(html,/disabled>Pay now/);
 assert.equal(upstreamCalls,2);
 const enabledEnv={...env,WHOP_ACCOUNTS:JSON.stringify({whop_01:{...whop,embed_test_enabled:true,embed_test_plan_id:'plan_Test123'}})};
@@ -98,7 +98,7 @@ const whopCart=await worker.fetch(new Request(await proxyUrl('',5998)),enabledEn
 assert.equal(whopCart.status,200);
 const whopPage=await whopCart.text();
 assert.doesNotMatch(whopPage,/data-whop-checkout-plan-id="plan_Test123"/);
-assert.match(whopPage,/Customer fields are not submitted or saved/);
+assert.match(whopPage,/Contact and address data will be sent to Shopify/);
 assert.match(whopPage,/id="v26-apply"/);
 assert.match(whopPage,/id="v26-shipping"/);
 assert.match(whopPage,/disabled>Pay now/);
