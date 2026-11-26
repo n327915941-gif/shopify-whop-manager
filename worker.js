@@ -2,7 +2,8 @@ import {enhanceAdminHtml} from './admin-v27.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v38IssueQuoteProof} from './v38-shopify-quote-proof.js';
-import {v39PaymentAudit} from './v39-payment-audit.js';
+import {v42PersistVerifiedCheckout} from './v42-persist-checkout.js';
+import {v43PaymentSnapshotAudit} from './v43-payment-snapshot-audit.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 const VERSION = 'V26.1.0';
 const reply = (data, status = 200) =>
@@ -1924,7 +1925,7 @@ export default {
         return reply({error:'Checkout correlation signing unavailable'},503);
       try{
         const cfg=config(env);
-        return reply(await v39PaymentAudit({
+        return reply(await v43PaymentSnapshotAudit({
           secret:env.CHECKOUT_CORRELATION_SECRET,
           reference:body.checkout_reference,
           paymentId:body.payment_id,stores:cfg.stores,whops:cfg.whops
