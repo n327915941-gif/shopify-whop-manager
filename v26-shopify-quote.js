@@ -1,5 +1,6 @@
 import {v59VerifyShopifyCartLineCosts} from './v59-shopify-line-cost.js';
 import {v60CartTotalResidual} from './v60-cart-total-residual.js';
+import {v61VerifyDeliveryDiscounts} from './v61-shipping-discount.js';
 // Shopify Storefront Cart quotes for V26 (no Whop charge, no Shopify order).
 // Uses each store's own Storefront token. Never trust browser-supplied totals.
 const CART_FIELDS = `fragment V26CartQuote on Cart {
@@ -34,7 +35,8 @@ const CART_FIELDS = `fragment V26CartQuote on Cart {
         handle title deliveryMethodType
         estimatedCost { amount currencyCode }
       }
-      selectedDeliveryOption { handle }
+      selectedDeliveryOption { handle estimatedCost { amount currencyCode } }
+      discountAllocations { discountedAmount { amount currencyCode } targetType }
     } }
   }
 }`;
@@ -164,6 +166,10 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
       return sum+(opt?.price_cents||0);
     },0);
   }
+  // Shipping discounts are observed independently from selected delivery
+  // options. Keep V26's legacy shipping_cents unmodified for compatibility.
+  const shipping_discount_evidence=v61VerifyDeliveryDiscounts(
+    groups,chosen.length?chosen:null);
   const line_cost_evidence=v59VerifyShopifyCartLineCosts(cartResult,cart);
   const subtotal_cents=moneyUSD(cartResult.cost?.subtotalAmount);
   const total_cents=moneyUSD(cartResult.cost?.totalAmount);
@@ -173,7 +179,7 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
     currency:'USD',subtotal_cents,total_cents,shipping_cents,
     total_estimated:estimate,shipping_complete,
     discount,shipping_groups,
-    line_cost_evidence,
+    line_cost_evidence,shipping_discount_evidence,
     // Tax and discount breakdown can differ; do not infer individual amounts.
     tax_amount_verified:false,discount_amount_verified:false,
     payment_enabled:false
