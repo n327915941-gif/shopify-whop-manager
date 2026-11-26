@@ -329,10 +329,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  const accountsPanel=document.createElement('section');
  accountsPanel.id='v108AccountRegistry';
  accountsPanel.style.cssText='padding:18px;background:#fff;border:1px solid #dce3ed;border-radius:12px;margin:14px 0';
- accountsPanel.innerHTML='<h2>Shopify / Whop 多账户管理</h2>'+
+ accountsPanel.innerHTML='<h2>Shopify / Whop 多账户管理 <small id="v113LayoutBuild" style="font-size:11px;color:#64748b;font-weight:400">三列界面 v113 · 2026-11-27</small></h2>'+
   '<p>区分内部编号与官方账户标识。每个账户都支持备注，已有密钥绝不会回显。</p>'+
   '<button type="button" id="v108Reload">刷新所有账户</button>'+
-  '<div class="v110columns" id="v110columns">'+
+  '<div class="v110columns" id="v110columns" data-layout-version="v113-three-column">'+
   '<section class="v110column"><h3>Shopify 店铺</h3><div id="v110Shopify" class="v110stack"></div></section>'+
   '<section class="v110column"><h3>Whop 账户</h3><div id="v110Whop" class="v110stack"></div></section>'+
   '<section class="v110column"><h3>店铺关联</h3><div id="v110Associations" class="v110stack"></div></section>'+
