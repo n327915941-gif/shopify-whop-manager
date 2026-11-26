@@ -2222,6 +2222,57 @@ export default {
         queue_configured:queue,global_auto_sync_enabled:armed,
         stores:storeRows,credentials_exposed:false});
     }
+    // Authorized safe inventory: never return plaintext credentials or
+    // original value suffixes. HMAC fingerprint lets merchants distinguish
+    // which credential changed without disclosing its value.
+    if (u.pathname === '/admin/credentials/inventory') {
+      const sensitive=new Set([
+        'client_id','client_secret','storefront_access_token',
+        'api_key','webhook_secret'
+      ]);
+      const fields={
+        shopify:['name','domain','client_id','client_secret',
+          'storefront_access_token','whop_profile','enabled',
+          'whop_embed_test_enabled','whop_embed_test_plan_id',
+          'enable_order_import','enable_webhook_order_sync','variant_mapping'],
+        whop:['name','account_id','product_id','api_key',
+          'webhook_secret','embed_test_plan_id','enabled','sandbox']
+      };
+      const key=await crypto.subtle.importKey('raw',
+        new TextEncoder().encode(env.ADMIN_TOKEN),
+        {name:'HMAC',hash:'SHA-256'},false,['sign']);
+      async function snapshot(kind,recordId,data) {
+        const values={};
+        for(const field of fields[kind]){
+          const value=data[field];
+          const set=value!==undefined&&value!==null&&value!=='';
+          if(sensitive.has(field)){
+            if(!set){values[field]={configured:false};continue;}
+            const msg=kind+':'+recordId+':'+field+':'+String(value);
+            const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,
+              new TextEncoder().encode(msg)));
+            values[field]={configured:true,
+              fingerprint:Array.from(bytes.slice(0,5),x=>
+                x.toString(16).padStart(2,'0')).join('')};
+          }else if(field==='variant_mapping'){
+            values[field]={configured:!!value&&Object.keys(value).length>0,
+              count:value&&typeof value==='object'&&!Array.isArray(value)?
+                Object.keys(value).length:0};
+          }else{
+            values[field]={configured:set,value:
+              typeof value==='string'||typeof value==='boolean'?value:null};
+          }
+        }
+        return {id:recordId,name:data.name||recordId,fields:values};
+      }
+      const stores=await Promise.all(Object.entries(c.stores).map(
+        ([id,data])=>snapshot('shopify',id,data)));
+      const whops=await Promise.all(Object.entries(c.whops).map(
+        ([id,data])=>snapshot('whop',id,data)));
+      return reply({read_only:true,credential_values_exposed:false,
+        fingerprint_type:'account_scoped_hmac_short',
+        stores,whops});
+    }
     // 管理账户配置
     if (u.pathname === '/admin/config') {
       return reply({
