@@ -2566,7 +2566,7 @@ function v26RenderCartPreview(cart, whop = null) {
     .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
     .replaceAll('$59.98',money(cart.total))
     .replace('V26 layout preview only.','V26 verified Shopify cart preview — '+v26Escape(cart.store)+'.')
-    .replace('Customer fields can be edited for visual testing; data is not submitted or saved. Payments and orders remain disabled.','Prices are Shopify Admin base prices only; discounts, taxes, and shipping are not verified. Customer fields are not submitted or saved. Payment and order creation remain disabled.')
+    .replace('Customer fields can be edited for visual testing; data is not submitted or saved. Payments and orders remain disabled.','Base product prices are from Shopify. Contact and address data will be sent to Shopify when calculating shipping. Whop payment and order creation remain disabled.')
     .replace('Estimated taxes</span><span>$0.00','Estimated taxes</span><span>Not calculated');
   // Whop's official component is used as-is. No custom card collection.
   if(whop?.plan) {
