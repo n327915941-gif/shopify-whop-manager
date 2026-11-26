@@ -2258,7 +2258,7 @@ export default {
       if(!/^plan_[A-Za-z0-9]+$/.test(plan))
         return reply({configured:false,store:id,profile:store.whop_profile,reason:'No Whop test plan configured'});
       try {
-        const resp=await fetch('https://sandbox-api.whop.com/api/v1/variants/'+encodeURIComponent(plan),{
+        const resp=await fetch((profile.sandbox===true?'https://sandbox-api.whop.com/api/v1/variants/':'https://api.whop.com/api/v1/variants/')+encodeURIComponent(plan),{
           method:'GET',redirect:'manual',signal:AbortSignal.timeout(12000),
           headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}
         });
@@ -2733,7 +2733,7 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
   if (profile.sandbox!==true) throw Error('TEST_ONLY_REQUIRES_WHOP_SANDBOX_ACCOUNT');
   const plan=String(storePlan||profile.embed_test_plan_id||'');
   if(!/^plan_[A-Za-z0-9]+$/.test(plan)) throw Error('Bound Whop embed test plan missing');
-  const response=await fetch('https://api.whop.com/api/v1/variants/'+encodeURIComponent(plan),{
+  const response=await fetch('https://sandbox-api.whop.com/api/v1/variants/'+encodeURIComponent(plan),{
     method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{
       'Authorization':'Bearer '+profile.api_key,
