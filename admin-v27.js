@@ -157,6 +157,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
         ' · Whop 状态 '+(x.provider_variant_status||'未返回')+
         ' · 可用标志 '+(x.provider_variant_available===null?'未返回':String(x.provider_variant_available))+
         ' · 启用标志 '+(x.provider_variant_active===null?'未返回':String(x.provider_variant_active))+
+        ' · 可购买链接 '+(x.provider_purchase_url_available?'存在':'未返回')+
+        ' · 发布方式 '+(x.provider_release_method||'未返回')+
+        ' · 库存 '+(x.provider_stock_available===null?'未返回':x.provider_stock_available?'可用':'不可用')+
         (professional?'\\n'+JSON.stringify(x,null,2):''));
    }catch{$('v27whopOut').textContent='请求失败，请查看专业调试模式';}
  });
