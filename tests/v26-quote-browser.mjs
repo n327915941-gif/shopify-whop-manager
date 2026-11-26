@@ -125,7 +125,8 @@ try{
   await page.locator('input[name="v26-shipping-0"][value="standard"]').check();
   await page.getByText('Discount code SAVE10 applied by Shopify.').waitFor({timeout:10000});
   await page.getByText('USD $51.99',{exact:false}).waitFor({timeout:10000});
-  assert.equal(await page.getByRole('button',{name:'Pay now'}).isDisabled(),true);
+  assert.equal(await page.locator('button.pay').isDisabled(),true);
+  assert.equal(await page.locator('button.pay').isVisible(),false,'Mock payment must not be shown');
   await page.screenshot({path:'artifacts/v26-visual/discount-shipping-interactive.png',fullPage:true,animations:'disabled'});
   console.log('PASS: browser Apply, Shopify discount status, live shipping options, selection, right-hand total, disabled payment');
   await page.close();

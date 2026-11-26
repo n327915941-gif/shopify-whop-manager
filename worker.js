@@ -1,3 +1,5 @@
+import {enhanceAdminHtml} from './admin-v27.js';
+import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 const VERSION = 'V26.0.0';
@@ -1946,6 +1948,20 @@ export default {
         return reply({error:'Shipping/discount quote unavailable',reason:err.message},422);
       }
     }
+    if (u.pathname === '/admin/credentials/upsert' && req.method==='POST') {
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!credentialWriteReady(env))return reply({error:'Secure credential editing not configured'},503);
+      const type=req.headers.get('Content-Type')||'';
+      if(!type.toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
+      let body;
+      try{
+        const raw=await req.text();
+        if(raw.length>5000) return reply({error:'Payload too large'},413);
+        body=JSON.parse(raw);
+      }catch{return reply({error:'Invalid JSON'},400);}
+      const result=await updateCredential(env,body);
+      return reply(result.result,result.status);
+    }
     if (req.method !== 'GET') {
       return reply({
         error: 'Method not allowed'
@@ -1988,6 +2004,25 @@ export default {
     ) {
       return proxyCheck(u,env);
     }
+    // US ZIP city/state suggestion; the upstream service receives ZIP only.
+    if(u.pathname==='/proxy/zip' && req.method==='GET') {
+      const proxy=await proxyCheck(u,env);
+      if(!proxy.ok)return proxy;
+      const zip=u.searchParams.get('zip')||'';
+      if(!/^\d{5}$/.test(zip))return reply({error:'Valid five-digit ZIP required'},400);
+      try{
+        const upstream=await fetch('https://api.zippopotam.us/us/'+zip,{
+          redirect:'manual',signal:AbortSignal.timeout(4500),
+          headers:{Accept:'application/json'}
+        });
+        if(!upstream.ok)return reply({error:'ZIP unavailable'},404);
+        const data=await upstream.json(),first=data?.places?.[0];
+        const city=String(first?.['place name']||'').slice(0,100);
+        const state=String(first?.['state abbreviation']||'');
+        if(!city||!/^[A-Z]{2}$/.test(state))return reply({error:'ZIP unavailable'},404);
+        return reply({zip,city,state,source:'US ZIP directory',street_verified:false});
+      }catch{return reply({error:'ZIP lookup failed'},502);}
+    }
     if (u.pathname === '/checkout-preview') {
       return new Response(checkoutPreviewHtml(), {
         headers: {
@@ -1997,6 +2032,15 @@ export default {
           'Referrer-Policy': 'no-referrer',
           'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         }
+      });
+    }
+    if(u.pathname==='/admin/credentials/status') {
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      return reply({
+        write_enabled:credentialWriteReady(env),
+        credential_values_exposed:false,
+        mode:credentialWriteReady(env)?'secure_cloudflare_write':'read_only',
+        allowed_kinds:['shopify','whop']
       });
     }
     // Health 健康检测接口
@@ -2025,9 +2069,7 @@ export default {
       u.pathname === '/dashboard'
     ) {
       return new Response(
-        u.pathname === '/dashboard'
-          ? DASHBOARD
-          : PAGE,
+        enhanceAdminHtml(u.pathname === '/dashboard' ? DASHBOARD : PAGE),
         {
           headers: {
             'Content-Type':
@@ -2095,6 +2137,34 @@ export default {
             enabled: w.enabled
           }))
       });
+    }
+    if(u.pathname === '/admin/whop-plan-check') {
+      const id=u.searchParams.get('id');
+      const store=c.stores[id];
+      if(!store?.enabled)return reply({error:'Store not available'},404);
+      const profile=c.whops[store.whop_profile];
+      if(!profile?.enabled)return reply({error:'Whop account not enabled'},404);
+      const plan=String(store.whop_embed_test_plan_id||profile.embed_test_plan_id||'');
+      if(!/^plan_[A-Za-z0-9]+$/.test(plan))
+        return reply({configured:false,store:id,profile:store.whop_profile,reason:'No Whop test plan configured'});
+      try {
+        const resp=await fetch('https://api.whop.com/api/v1/variants/'+encodeURIComponent(plan),{
+          method:'GET',redirect:'manual',signal:AbortSignal.timeout(12000),
+          headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}
+        });
+        if(!resp.ok)return reply({configured:true,connected:false,http_status:resp.status,error:'Whop variant unavailable'});
+        const p=await resp.json();
+        const account_match=p.account?.id===profile.account_id;
+        const product_match=p.product?.id===profile.product_id;
+        return reply({
+          configured:true,connected:true,plan_id:plan,store:id,profile:store.whop_profile,
+          account_match,product_match,one_time:p.billing_type==='one_time',
+          currency:p.currency||null,base_price:p.initial_price??null,
+          test_enabled:store.whop_embed_test_enabled===true,
+          can_quote_payment:account_match&&product_match&&p.billing_type==='one_time'&&p.currency==='usd',
+          note:'Informational only. Final Shopify shipping/tax/discount and Whop tax must still match. No order will be created.'
+        });
+      }catch{return reply({configured:true,connected:false,error:'Whop variant API could not be reached'},502);}
     }
     if (u.pathname === '/admin/simulation') {
       const id = u.searchParams.get('id');
@@ -2550,7 +2620,7 @@ function v26Escape(v) {
 async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
   const plan=String(storePlan||profile.embed_test_plan_id||'');
   if(!/^plan_[A-Za-z0-9]+$/.test(plan)) throw Error('Bound Whop embed test plan missing');
-  const response=await fetch('https://api.whop.com/api/v1/plans/'+encodeURIComponent(plan),{
+  const response=await fetch('https://api.whop.com/api/v1/variants/'+encodeURIComponent(plan),{
     method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{
       'Authorization':'Bearer '+profile.api_key,
@@ -2562,10 +2632,10 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
   const result=await response.json();
   const expectedPrice=totalCents/100;
   if(result.id!==plan ||
-     result.company?.id!==profile.account_id ||
+     result.account?.id!==profile.account_id ||
      result.product?.id!==profile.product_id ||
      result.currency?.toLowerCase()!=='usd' ||
-     result.plan_type!=='one_time' ||
+     result.billing_type!=='one_time' ||
      result.billing_period!=null ||
      Number(result.initial_price)!==expectedPrice ||
      Number(result.renewal_price||0)!==0) {
@@ -2589,6 +2659,23 @@ function v26RenderCartPreview(cart, whop = null) {
   if(start<0||end<0)throw Error('Preview layout unavailable');
   const html=base.slice(0,start)+'<div class="items">'+items+'</div>\n'+base.slice(end);
   let rendered=html
+    .replace('<div class="brand">Your store</div>',
+      '<div class="brand">Secure checkout <small style="font-size:12px;font-weight:400;color:#607080">· Shopify × Whop</small></div>')
+    .replace('</style>',() => `
+.v27-steps{display:flex;justify-content:center;gap:28px;padding:12px 16px;border-bottom:1px solid #e5ebf2;background:#fff;color:#536579;font-size:12px;font-weight:600}
+.v27-steps span:first-child{color:#1476b8}
+.shell .payment-choice,.shell .secondary-choice,.shell button.pay,.shell .express{display:none!important}
+.shell .embed{border-radius:8px;min-height:180px;height:auto;padding:26px 20px;background:#f6f9fc}
+.shell .payment-slot{border-color:#dce4ed}
+.shell .field input:focus,.shell .field select:focus{box-shadow:0 0 0 3px #8ac6ec55;border-color:#1875b4}
+.shell .left{padding-top:30px}
+.shell .right{background:#f7f9fc}
+.shell .discount input{border-radius:7px}
+.shell #v27-calculate-shipping{width:100%}
+.shell .cartlink{font-weight:600}
+@media(max-width:640px){.v27-steps{gap:12px;font-size:11px;justify-content:space-around}}
+</style>`)
+    .replace('<div class="preview">','<div class="v27-steps" aria-label="Checkout steps"><span>1 · Contact</span><span>2 · Delivery</span><span>3 · Payment</span></div><div class="preview">')
     .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
     .replaceAll('$59.98',money(cart.total))
     .replace('V26 layout preview only.','V26 verified Shopify cart preview — '+v26Escape(cart.store)+'.')
@@ -2608,6 +2695,16 @@ function v26RenderCartPreview(cart, whop = null) {
       .replace('Payment and order creation remain disabled.','Whop LIVE TEST available for '+v26Escape(whop.profile)+'. Payments can charge real money; no Shopify order is created.');
   }
   rendered=rendered
+    .replace('<section class="express">','<section class="express" hidden>')
+    .replace('placeholder="Email">','placeholder="Email" autocomplete="email" inputmode="email">')
+    .replace('placeholder="First name">','placeholder="First name" autocomplete="given-name">')
+    .replace('placeholder="Last name">','placeholder="Last name" autocomplete="family-name">')
+    .replace('placeholder="Address">','placeholder="Address" autocomplete="address-line1">')
+    .replace('placeholder="Apartment, suite, etc.">','placeholder="Apartment, suite, etc." autocomplete="address-line2">')
+    .replace('placeholder="City">','placeholder="City" autocomplete="address-level2">')
+    .replace('aria-label="State">','aria-label="State" autocomplete="address-level1">')
+    .replace('placeholder="ZIP code">','placeholder="ZIP code" autocomplete="postal-code" inputmode="numeric" maxlength="10">')
+    .replace('placeholder="+1">','placeholder="+1" autocomplete="tel">')
     .replace('placeholder="Discount code" disabled','placeholder="Discount code"')
     .replace('<button disabled>Apply</button>','<button type="button" id="v26-apply">Apply</button>')
     .replace('<div class="ship">Shipping methods are not calculated in this preview.</div>', '<div class="ship" id="v26-shipping">Enter your shipping address to calculate delivery options.</div>');
