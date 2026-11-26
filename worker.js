@@ -2508,6 +2508,6 @@ function v26RenderCartPreview(cart) {
     .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
     .replaceAll('$59.98',money(cart.total))
     .replace('V26 layout preview only.','V26 verified Shopify cart preview — '+v26Escape(cart.store)+'.')
-    .replace('Example products and amounts below are not connected to a cart. Payment and order creation are disabled.','Prices are Shopify Admin base prices only; discounts, taxes, and shipping are not verified. Payment and order creation remain disabled.')
+    .replace('Customer fields can be edited for visual testing; data is not submitted or saved. Payments and orders remain disabled.','Prices are Shopify Admin base prices only; discounts, taxes, and shipping are not verified. Customer fields are not submitted or saved. Payment and order creation remain disabled.')
     .replace('Estimated taxes</span><span>$0.00','Estimated taxes</span><span>Not calculated');
 }
