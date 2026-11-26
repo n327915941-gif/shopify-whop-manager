@@ -1,0 +1,48 @@
+// Independent dashboard UI for the Shopify intent -> Whop checkout read-only preflight.
+// It reads the same sessionStorage auth already used by the manager.
+export const DYNAMIC_CHECKOUT_ADMIN_UI = String.raw`<script id="dynamic-checkout-preflight-ui">
+(() => {
+  'use strict';
+  const lab=document.getElementById('v100sandboxLab');
+  const stores=document.getElementById('v100store');
+  if(!lab||!stores)return;
+  const panel=document.createElement('details');
+  panel.style.cssText='padding:12px;margin:12px 0;border:1px solid #dae3ed;border-radius:9px;background:#f9fbff';
+  const summary=document.createElement('summary');
+  summary.textContent='动态 Shopify → Whop 结账预检（不付款）';
+  const hint=document.createElement('p');
+  hint.textContent='先在 Shopify Checkout 计算最终金额并生成 ci_ 意图，再在此验证 Sandbox 动态收款配置。';
+  const input=document.createElement('input');
+  input.placeholder='ci_...';input.setAttribute('aria-label','Shopify checkout intent');
+  input.style.cssText='width:min(100%,400px);margin:4px';
+  const button=document.createElement('button');
+  button.type='button';button.textContent='检查结账配置';
+  const result=document.createElement('pre');
+  result.setAttribute('role','status');
+  result.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px';
+  panel.append(summary,hint,input,button,result);
+  lab.append(panel);
+  button.addEventListener('click',async()=>{
+    if(!/^ci_[a-f0-9]{56}$/.test(input.value.trim())||!stores.value){
+      result.textContent='请选择 Sandbox 店铺并填写有效的 ci_ 意图。';return;
+    }
+    button.disabled=true;result.textContent='正在从 Shopify 核对意图…';
+    try{
+      const token=sessionStorage.getItem('shopify-whop-admin-session')||'';
+      const response=await fetch('/admin/dynamic-checkout-preflight',{
+        method:'POST',cache:'no-store',headers:{
+          Authorization:'Bearer '+token,'Content-Type':'application/json'
+        },body:JSON.stringify({store_id:stores.value,intent_id:input.value.trim()})
+      });
+      const data=await response.json();
+      result.textContent=response.ok&&data.ok?
+        'Shopify 已验证：$'+(data.amount_cents/100).toFixed(2)+' '+
+        data.currency+'；商品行数 '+data.items+
+        '；Whop 配置可预览，尚未创建也未付款。':
+        '预检未通过：'+String(data.reason||data.error||response.status);
+    }catch{
+      result.textContent='网络异常，无法确认预检状态。';
+    }finally{button.disabled=false;}
+  });
+})();
+</script>`;
