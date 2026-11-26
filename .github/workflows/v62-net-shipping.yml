@@ -1,0 +1,21 @@
+name: V62 Shopify Net Shipping Total Reconciliation
+on:
+  pull_request:
+    paths:
+      - 'v62-net-shipping-reconciliation.js'
+      - 'v26-shopify-quote.js'
+      - 'tests/v62-net-shipping-reconciliation.test.js'
+      - '.github/workflows/v62-net-shipping.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v26-shopify-quote.js
+      - run: node --test tests/v59-shopify-line-cost.test.js tests/v60-cart-total-residual.test.js tests/v61-shipping-discount.test.js tests/v62-net-shipping-reconciliation.test.js
