@@ -135,6 +135,19 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      });
      const x=await resp.json();
      if(!resp.ok){$('v27whopOut').textContent=x.error||'Whop 检测失败';return;}
+     if(x.connected===false){
+       const candidates=Array.isArray(x.candidate_plans)?x.candidate_plans:[];
+       $('v27whopOut').textContent='Whop Plan 查询失败 · HTTP '+String(x.http_status||'?')+
+         ' · '+String(x.reason||x.error||'未知')+
+         '\\n已保存 Plan：'+String(x.saved_plan_id||'未配置')+
+         '\\nSandbox 同账户/商品候选 Plan：'+
+         (candidates.length?candidates.map(p=>p.id+' ('+String(p.billing_type||'?')+
+           ', '+String(p.initial_price??'?')+' '+String(p.currency||'?')+')').join('；'):'未找到或无法列出')+
+         '\\n候选查询：'+String(x.candidates_check||'未执行')+
+         '\\n注意：候选 Plan 仅供诊断，不能自动替换配置或跳过金额与归属验证。'+
+         (professional?'\\n'+JSON.stringify(x,null,2):'');
+       return;
+     }
      $('v27whopOut').textContent=!x.configured?'尚未配置 Whop Test Plan':
        ('账户归属 '+(x.account_match?'通过':'不匹配')+
         ' · 商品归属 '+(x.product_match?'通过':'不匹配')+
