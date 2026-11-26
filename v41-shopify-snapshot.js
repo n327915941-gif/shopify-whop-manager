@@ -72,7 +72,11 @@ export async function v41UnsealSnapshot({
   const snapshot=JSON.parse(td.decode(bytes));
   if(snapshot?.v!==41||snapshot.shop_id!==shopId||
     snapshot.checkout_id!==checkoutId)throw Error('Snapshot identity mismatch');
-  if(!allowExpired)validateSnapshot(snapshot,now);
+  // Historical audit may inspect an expired snapshot only after external
+  // Whop paid_at verification. Keep structural validation in BOTH modes.
+  // The caller never receives customer PII in its public JSON response.
+  validateSnapshot(snapshot,allowExpired
+    ?Math.min(now,snapshot.expires_at):now);
   return {ok:true,snapshot};
  }catch{return {ok:false,reason:'snapshot_missing_or_invalid'};}
 }
@@ -113,7 +117,8 @@ export async function v41WriteShopifySnapshot({
  }catch{return {written:false,reason:'shopify_snapshot_write_unknown_check_before_retry'};}
 }
 export async function v41ReadShopifySnapshot({
- shop,accessToken,shopId,checkoutId,secret,now=Date.now(),requestFetch=fetch
+ shop,accessToken,shopId,checkoutId,secret,now=Date.now(),requestFetch=fetch,
+ allowExpired=false
 }){
  try{
   const key=await v41SnapshotKey(checkoutId);
@@ -121,7 +126,7 @@ export async function v41ReadShopifySnapshot({
   if(data.shop?.id!==shopId||typeof data.shop.metafield?.value!=='string')
     return {ok:false,reason:'shopify_snapshot_not_found'};
   const result=await v41UnsealSnapshot({
-    secret,shopId,checkoutId,record:data.shop.metafield.value,now
+    secret,shopId,checkoutId,record:data.shop.metafield.value,now,allowExpired
   });
   if(!result.ok)return result;
   return {ok:true,snapshot:result.snapshot,
