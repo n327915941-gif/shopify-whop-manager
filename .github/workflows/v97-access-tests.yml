@@ -1,0 +1,23 @@
+name: V97 Cloudflare Access No Manual Admin Token
+on:
+  pull_request:
+    paths:
+      - 'sandbox/v97-cloudflare-access-entrypoint.js'
+      - 'sandbox/wrangler.v95.jsonc'
+      - 'tests/v97-cloudflare-access.test.js'
+      - 'tests/v96-isolated-deploy.test.js'
+      - '.github/workflows/v96-isolated-deploy.yml'
+      - '.github/workflows/v97-access-tests.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/v95-readonly-boundary.test.js tests/v96-isolated-deploy.test.js tests/v97-cloudflare-access.test.js
+      - run: npx --yes wrangler@4 deploy --dry-run --config sandbox/wrangler.v95.jsonc --outdir /tmp/v97-dry-run
