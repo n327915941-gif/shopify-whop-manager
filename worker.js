@@ -2256,21 +2256,6 @@ export default {
           note:missing.length?'SHOPIFY_APP_SCOPE_APPROVAL_REQUIRED':'REQUIRED_SCOPES_GRANTED_RECHECK_DRAFT_CALCULATION'});
       }catch{return reply({ok:false,reason:'SHOPIFY_SCOPE_INSPECTION_UNAVAILABLE'},502);}
     }
-    if (req.method !== 'GET') {
-      return reply({
-        error: 'Method not allowed'
-      },405);
-    }
-    // No D1/KV: shop-owned metafields persist a CAS-guarded checkout intent.
-    if(u.pathname==='/admin/checkout-pipeline-status' && req.method==='GET'){
-      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
-      return reply({database_required:false,d1_required:false,
-        ledger:'shopify_shop_metafields_compare_digest',
-        quote_preflight_available:true,
-        dynamic_checkout_enabled:false,
-        payment_webhook_order_sync_enabled:false,
-        reason:'NO_D1_SHOPIFY_LEDGER_ENABLED_DYNAMIC_CHECKOUT_NOT_YET_IMPLEMENTED'});
-    }
     // Authorized, read-only dynamic Sandbox Checkout preflight. Builds the exact
     // Whop request from a trusted Shopify metafield; never posts to Whop.
     if(u.pathname==='/admin/dynamic-checkout-preflight' && req.method==='POST'){
@@ -2328,6 +2313,21 @@ export default {
         return reply({ok:false,read_only:true,
           reason:String(error?.message||'DYNAMIC_CHECKOUT_PREFLIGHT_FAILED').slice(0,120)},409);
       }
+    }
+    if (req.method !== 'GET') {
+      return reply({
+        error: 'Method not allowed'
+      },405);
+    }
+    // No D1/KV: shop-owned metafields persist a CAS-guarded checkout intent.
+    if(u.pathname==='/admin/checkout-pipeline-status' && req.method==='GET'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      return reply({database_required:false,d1_required:false,
+        ledger:'shopify_shop_metafields_compare_digest',
+        quote_preflight_available:true,
+        dynamic_checkout_enabled:false,
+        payment_webhook_order_sync_enabled:false,
+        reason:'NO_D1_SHOPIFY_LEDGER_ENABLED_DYNAMIC_CHECKOUT_NOT_YET_IMPLEMENTED'});
     }
     // V26 signed cart preview. App Proxy performs HMAC verification first.
     if (u.pathname === '/proxy/checkout' && u.searchParams.has('signature')) {
