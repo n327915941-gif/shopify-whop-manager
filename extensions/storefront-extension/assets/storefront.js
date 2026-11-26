@@ -28,6 +28,47 @@
     /^\/cart(?:\/|$)/.test(location.pathname) ||
     !!el.closest(CART_CONTAINERS);
 
+  // Dwell may render accelerated buttons inside custom elements or replace the
+  // cart drawer after Ajax requests. Hide only recognized checkout accelerators.
+  let paymentObserver = null;
+  function hideCartAcceleratedButtons() {
+    const roots = document.querySelectorAll(CART_CONTAINERS);
+    const selectors = [
+      'shopify-accelerated-checkout-cart',
+      '.additional-checkout-buttons',
+      '.cart__dynamic-checkout-buttons',
+      '.dynamic-checkout__content',
+      '.accelerated-checkout',
+      '.cart-drawer__accelerated-checkout',
+      '.cart-drawer__dynamic-checkout-buttons',
+      '[data-testid="accelerated-checkout"]'
+    ].join(',');
+    for (const root of roots) {
+      // Exclude product page controls and preserve the standard Checkout button.
+      if (root.closest('product-form, .product-form, [data-product-form]')) continue;
+      for (const element of root.querySelectorAll(selectors)) {
+        if (element.querySelector('button[name="checkout"], [name="checkout"]')) continue;
+        element.style.setProperty('display','none','important');
+        element.setAttribute('data-v26-hidden-quickpay','true');
+      }
+    }
+  }
+  function enableCartQuickpayHiding() {
+    if (paymentObserver) return;
+    hideCartAcceleratedButtons();
+    let updating = false;
+    paymentObserver = new MutationObserver(() => {
+      if (updating) return;
+      updating = true;
+      requestAnimationFrame(() => {
+        updating = false;
+        hideCartAcceleratedButtons();
+      });
+    });
+    paymentObserver.observe(document.documentElement,{subtree:true,childList:true});
+    document.addEventListener('shopify:section:load',hideCartAcceleratedButtons);
+  }
+
   async function goToPreview() {
     if (redirecting) return;
     redirecting = true;
@@ -132,6 +173,9 @@
 
       window.StorefrontManager = Object.freeze({...config});
 
+      if (config.checkoutPreviewRequested) {
+        enableCartQuickpayHiding();
+      }
       if (config.connection === 'verified' && config.checkoutPreviewReady) {
         enableCheckoutPreview();
       }
