@@ -2777,7 +2777,7 @@ function v26RenderCartPreview(cart, whop = null) {
 .v27-steps{display:flex;justify-content:center;gap:28px;padding:12px 16px;border-bottom:1px solid #e5ebf2;background:#fff;color:#536579;font-size:12px;font-weight:600}
 .v27-steps span:first-child{color:#1476b8}
 .shell .payment-choice,.shell .secondary-choice,.shell button.pay,.shell .express{display:none!important}
-.shell .live-status{padding:10px 16px;background:#f1f6fb;color:#36536e;border-bottom:1px solid #e0e8f0;font-size:12px;text-align:center}
+.live-status{display:block;width:100%;max-width:1040px;margin:0 auto;padding:13px 24px;background:#f1f6fb;color:#36536e;border:1px solid #e0e8f0;border-radius:8px;font-size:12px;line-height:1.6;text-align:center;overflow-wrap:anywhere}
 .shell .embed{border-radius:8px;min-height:180px;height:auto;padding:26px 20px;background:#f6f9fc}
 .shell .payment-slot{border-color:#dce4ed}
 .shell .field input:focus,.shell .field select:focus{box-shadow:0 0 0 3px #8ac6ec55;border-color:#1875b4}
@@ -2793,7 +2793,7 @@ function v26RenderCartPreview(cart, whop = null) {
     .replaceAll('$59.98',money(cart.total))
     .replace('<div class="preview">','<div class="live-status">')
     .replace('V26 layout preview only.','Secure Shopify cart · '+v26Escape(cart.store)+'.')
-    .replace('Customer fields can be edited for visual testing; data is not submitted or saved. Payments and orders remain disabled.','Complete contact and delivery details. Payment appears after Shopify totals and the bound Whop price are verified. Do not complete a live payment until order sync has passed acceptance testing.')
+    .replace('Customer fields can be edited for visual testing; data is not submitted or saved. Payments and orders remain disabled.','Enter your address to calculate delivery and taxes. Whop checkout is available only when the verified final total matches the configured plan.')
     .replace('<div class="payment-choice"><label><input type="radio" checked disabled> Credit card</label><div class="brands">VISA · Mastercard · AMEX</div></div>','')
     .replace('<div class="secondary-choice"><label><input type="radio" disabled> Google Pay</label></div>','')
     .replace('<button type="button" class="pay" disabled>Pay now</button>','')
