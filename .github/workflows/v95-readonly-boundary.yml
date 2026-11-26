@@ -4,6 +4,7 @@ on:
     paths:
       - 'sandbox/v95-readonly-entrypoint.js'
       - 'tests/v95-readonly-boundary.test.js'
+      - 'sandbox/wrangler.v95.jsonc'
       - '.github/workflows/v95-readonly-boundary.yml'
 permissions:
   contents: read
@@ -18,3 +19,5 @@ jobs:
           node-version: '22'
       - run: node --check sandbox/v95-readonly-entrypoint.js
       - run: node --test tests/v95-readonly-boundary.test.js tests/v94-readback-panel.test.js tests/v89-readback-schema.test.js
+      # Builds bundle without accessing Cloudflare or deploying any code.
+      - run: npx --yes wrangler@4 deploy --dry-run --config sandbox/wrangler.v95.jsonc --outdir /tmp/v95-dry-run
