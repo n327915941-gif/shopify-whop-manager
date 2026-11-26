@@ -2,7 +2,7 @@ import {enhanceAdminHtml} from './admin-v27.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
-const VERSION = 'V26.0.0';
+const VERSION = 'V26.1.0';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
