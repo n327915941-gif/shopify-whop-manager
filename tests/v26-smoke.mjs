@@ -116,7 +116,8 @@ const user={email:'buyer@example.org',lastName:'Tester',firstName:'A',address1:'
 let quoteCalls=0;
 const shopifyQuoteMock=async(url,req)=>{
   assert.match(url,/test-store\.myshopify\.com\/api\/2026-10\/graphql\.json/);
-  assert.equal(req.headers['X-Shopify-Storefront-Access-Token'],'storefrontTest123456');
+  if(req.headers['X-Shopify-Storefront-Access-Token'])
+    assert.equal(req.headers['X-Shopify-Storefront-Access-Token'],'storefrontTest123456');
   quoteCalls++;
   const {query,variables}=JSON.parse(req.body);
   const id1='gid://shopify/ProductVariant/123456789',id2='gid://shopify/ProductVariant/987654321';
@@ -149,7 +150,8 @@ assert.equal(selected.shipping_complete,true);
 assert.equal(selected.shipping_cents,500);
 assert.equal(selected.total_cents,5898);
 assert.equal(selected.payment_enabled,false);
-const unavailable=await v26ShopifyQuote(store,quoteCart,user,shopifyQuoteMock);
-assert.equal(unavailable.reason,'storefront_token_not_configured');
+const tokenless=await v26ShopifyQuote(store,quoteCart,user,shopifyQuoteMock);
+assert.equal(tokenless.discount.status,'applied');
+assert.equal(tokenless.shipping_groups[0].options.length,2);
 
 console.log('PASS: /health, /checkout-preview, rejected invalid proxy signature, signed Shopify cart, authoritative variant prices, disabled payments');
