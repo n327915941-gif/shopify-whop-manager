@@ -4,12 +4,14 @@ import {v61VerifyDeliveryDiscounts} from './v61-shipping-discount.js';
 import {v62ReconcileNetShippingQuote} from './v62-net-shipping-reconciliation.js';
 import {v63VerifyCartCompleteness} from './v63-cart-completeness.js';
 import {v64ShopifyQuoteGate} from './v64-shopify-quote-gate.js';
+import {v65VerifyDiscountApplications} from './v65-discount-application-crosscheck.js';
 // Shopify Storefront Cart quotes for V26 (no Whop charge, no Shopify order).
 // Uses each store's own Storefront token. Never trust browser-supplied totals.
 const CART_FIELDS = `fragment V26CartQuote on Cart {
   id
   totalQuantity
   discountCodes { code applicable }
+  discountApplications { targetType totalAllocatedAmount { amount currencyCode } }
   cost {
     subtotalAmount { amount currencyCode }
     totalAmount { amount currencyCode }
@@ -177,6 +179,8 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
     groups,chosen.length?chosen:null);
   const line_cost_evidence=v59VerifyShopifyCartLineCosts(cartResult,cart);
   const cart_completeness_evidence=v63VerifyCartCompleteness(cartResult,cart);
+  const discount_application_evidence=v65VerifyDiscountApplications(
+    cartResult,line_cost_evidence,shipping_discount_evidence);
   const subtotal_cents=moneyUSD(cartResult.cost?.subtotalAmount);
   const total_cents=moneyUSD(cartResult.cost?.totalAmount);
   const estimate=cartResult.cost?.totalAmountEstimated!==false;
@@ -186,6 +190,7 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
     total_estimated:estimate,shipping_complete,
     discount,shipping_groups,
     line_cost_evidence,shipping_discount_evidence,cart_completeness_evidence,
+    discount_application_evidence,
     // Tax and discount breakdown can differ; do not infer individual amounts.
     tax_amount_verified:false,discount_amount_verified:false,
     payment_enabled:false

@@ -8,6 +8,7 @@ const quote=()=>({
  line_cost_evidence:{verified:true},
  cart_completeness_evidence:{verified:true},
  shipping_discount_evidence:{verified:true},
+ discount_application_evidence:{verified:true},
  net_shipping_reconciliation:{verified:true,unclassified_residual_cents:100}
 });
 test('complete quote may enter signed checkout trial but NEVER authorize Shopify orders',()=>{
