@@ -1,0 +1,20 @@
+name: Shopify Paid Order Financial Builder
+on:
+  pull_request:
+    paths:
+      - 'shopify-paid-order-builder.js'
+      - 'tests/paid-order-financial-builder.mjs'
+      - '.github/workflows/paid-order-financial-builder.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check shopify-paid-order-builder.js
+      - run: node tests/paid-order-financial-builder.mjs
