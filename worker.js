@@ -1875,7 +1875,7 @@ async function v25Import(req,c,env) {
     const b=JSON.parse(raw), id=b.id, payment=b.payment_id;
     if(!own(c.stores,id)||!c.stores[id].enabled||!/^pay_[A-Za-z0-9]{1,100}$/.test(payment||''))return reply({error:'Invalid store or payment'},400);
     const s=c.stores[id],w=c.whops[s.whop_profile];if(!w.enabled)return reply({error:'Disabled profile'},400);
-    stage='whop';const r=await fetch('https://api.whop.com/api/v1/payments/'+encodeURIComponent(payment),{redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+w.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
+    stage='whop';const r=await fetch((w.sandbox===true?'https://sandbox-api.whop.com/api/v1/payments/':'https://api.whop.com/api/v1/payments/')+encodeURIComponent(payment),{redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+w.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
     if(!r.ok)throw Error('lookup');const d=await r.json();
     if(d.id!==payment||(d.company?.id??d.company_id??d.account_id)!==w.account_id||d.status!=='paid'||d.substatus!=='succeeded')return reply({error:'Payment identity or status unverified'},409);
     // Auto-sync may only import payments for the exact verified single
@@ -2018,7 +2018,9 @@ export default {
           version:VERSION,store:meta.store,...result,
           whop_test_plan_id:whop_test?.plan||null,
           whop_test_profile:whop_test?.profile||null,
-          whop_test_reason,
+          whop_test_environment:whop_test?'sandbox':null,
+          whop_test_reason:whop_test_reason||
+            (profile?.sandbox===true?null:'TEST_ONLY_REQUIRES_WHOP_SANDBOX_ACCOUNT'),
           whop_payment_ready:!!whop_test && result.payment_reconciliation_ready===true,
           whop_live_test_only:true,
           automatic_order_sync:false
@@ -2256,7 +2258,7 @@ export default {
       if(!/^plan_[A-Za-z0-9]+$/.test(plan))
         return reply({configured:false,store:id,profile:store.whop_profile,reason:'No Whop test plan configured'});
       try {
-        const resp=await fetch('https://api.whop.com/api/v1/variants/'+encodeURIComponent(plan),{
+        const resp=await fetch('https://sandbox-api.whop.com/api/v1/variants/'+encodeURIComponent(plan),{
           method:'GET',redirect:'manual',signal:AbortSignal.timeout(12000),
           headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}
         });
@@ -2728,6 +2730,7 @@ function v26Escape(v) {
 }
 
 async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
+  if (profile.sandbox!==true) throw Error('TEST_ONLY_REQUIRES_WHOP_SANDBOX_ACCOUNT');
   const plan=String(storePlan||profile.embed_test_plan_id||'');
   if(!/^plan_[A-Za-z0-9]+$/.test(plan)) throw Error('Bound Whop embed test plan missing');
   const response=await fetch('https://api.whop.com/api/v1/variants/'+encodeURIComponent(plan),{
