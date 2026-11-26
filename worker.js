@@ -1,3 +1,4 @@
+import {reconciliationPreflight} from './v28-reconciliation.js';
 import {enhanceAdminHtml} from './admin-v27.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
@@ -1823,7 +1824,29 @@ function runSimulation() {
     }
     return {name,expected:want,actual,passed:actual===want};
   });
-  return {simulation:true,read_only:true,fixture_currency:'USD',fixture_amounts_minor:quote,fixture_total_minor:expected,results,passed:results.filter(r=>r.passed).length,total:results.length,order_preview:{synthetic:true,would_prepare_preview:results[0].passed,order_created:false},deduplication_scope:'single_simulation_only',deduplication:false,final_amount_verified:false,payment_enabled:false,automatic_order_sync:false};
+  // V28: synthetic reconciliation gate diagnostics, no payment or order writes.
+  const now=Date.now();
+  const example={
+    event:{id:'evt_demo_success',payment_id:'pay_demo_success',type:'payment.succeeded'},
+    payment:{id:'pay_demo_success',account_id:'biz_demo',store_id:'store_demo',plan_id:'plan_demo',
+      currency:'USD',charged_cents:expected,status:'paid',substatus:'succeeded',
+      cart_fingerprint:'cart_demo_fingerprint',refunded:false,disputed:false},
+    quote:{store_id:'store_demo',whop_account_id:'biz_demo',plan_id:'plan_demo',
+      currency:'USD',total_cents:expected,final_verified:true,estimated:false,
+      shipping_verified:true,tax_verified:true,discount_verified:true,
+      expires_at_ms:now+60000,cart_fingerprint:'cart_demo_fingerprint',
+      shipping_required:true,address_confirmed:true,authenticated_persistence:true},
+    existing:{event_seen:false,payment_seen:false,order_id:null,persistent_lock_verified:true}
+  };
+  const scenarios=[
+    ['verified_fixture',example],
+    ['duplicate_event',{...example,existing:{...example.existing,event_seen:true}}],
+    ['amount_mismatch',{...example,payment:{...example.payment,charged_cents:expected-1}}],
+    ['unconfirmed_address',{...example,quote:{...example.quote,address_confirmed:false}}],
+    ['untrusted_quote',{...example,quote:{...example.quote,authenticated_persistence:false}}],
+    ['missing_durable_lock',{...example,existing:{...example.existing,persistent_lock_verified:false}}]
+  ].map(([name,input])=>({name,...reconciliationPreflight({...input,now})}));
+  return {simulation:true,read_only:true,fixture_currency:'USD',fixture_amounts_minor:quote,fixture_total_minor:expected,results,passed:results.filter(r=>r.passed).length,total:results.length,order_preview:{synthetic:true,would_prepare_preview:results[0].passed,order_created:false},reconciliation_preflight:{synthetic:true,scenarios,production_order_creation_allowed:false},deduplication_scope:'single_simulation_only',deduplication:false,final_amount_verified:false,payment_enabled:false,automatic_order_sync:false};
 }
 // V25: conservative external sale import; never retry an ambiguous write.
 function v25Totals(d) {
