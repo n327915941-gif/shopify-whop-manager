@@ -1972,7 +1972,12 @@ export default {
           whop_test_profile:whop_test?.profile||null,
           whop_test_reason,
           checkout_reference,
-          checkout_reference_usage:'not_connected_to_live_embed_or_order_creation',
+          whop_elements_metadata_test_enabled:
+            env.WHOP_ELEMENTS_METADATA_TEST==='true' && !!checkout_reference,
+          checkout_reference_usage:
+            env.WHOP_ELEMENTS_METADATA_TEST==='true' && !!checkout_reference
+              ? 'sent_to_Whop_Elements_browser_metadata_unverified_webhook_echo'
+              : 'not_connected_to_live_embed_or_order_creation',
           whop_payment_ready:false,
           automatic_order_sync:false
         });
@@ -2019,7 +2024,7 @@ export default {
             'Cache-Control':'no-store',
             'X-Content-Type-Options':'nosniff',
             'Referrer-Policy':'no-referrer',
-            'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' https://js.whop.com; style-src 'unsafe-inline'; img-src https: data:; frame-src https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' https://js.whop.com https://cdn.whop.com; style-src 'unsafe-inline'; img-src https: data:; frame-src https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
           }
         });
       } catch(e) {
