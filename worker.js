@@ -2078,9 +2078,18 @@ export default {
         if (!s?.enabled) return reply({error:'Store unavailable'},404);
         const cart = v26ParseCart(u.searchParams.get('data'));
         const verified = await v26CartSnapshot(s,cart);
-        // Signed Shopify cart, not a static demo. The actual Whop plan will
-        // be fetched after a complete shipping/tax/discount quote on POST.
-        const whopEmbed=null;
+        // Optional immediate Sandbox component, independent of delivery address.
+        // It is an explicitly labelled Whop-only payment test, NOT payment for
+        // the unverified Shopify cart. Never expose production plans here.
+        let whopEmbed=null;
+        const previewProfile=c.whops[s.whop_profile];
+        if(s.whop_embed_test_enabled===true && previewProfile?.enabled===true &&
+           previewProfile.sandbox===true) {
+          try {
+            whopEmbed=await v26VerifyWhopEmbedPlan(
+              previewProfile,null,s.whop_profile,s.whop_embed_test_plan_id);
+          } catch { /* Display safe placeholder; no unverified plan mounted. */ }
+        }
         return new Response(v26RenderCartPreview(verified,whopEmbed),{
           headers:{
             'Content-Type':'text/html; charset=utf-8',
@@ -2814,18 +2823,18 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
   });
   if(!response.ok) throw Error('Whop plan lookup failed');
   const result=await response.json();
-  const expectedPrice=totalCents/100;
+  const expectedPrice=totalCents===null?null:totalCents/100;
   if(result.id!==plan ||
      result.account?.id!==profile.account_id ||
      result.product?.id!==profile.product_id ||
      result.currency?.toLowerCase()!=='usd' ||
      result.billing_type!=='one_time' ||
      result.billing_period!=null ||
-     Number(result.initial_price)!==expectedPrice ||
+     (expectedPrice!==null && Number(result.initial_price)!==expectedPrice) ||
      Number(result.renewal_price||0)!==0) {
     throw Error('Whop plan ownership, currency, billing or subtotal mismatch');
   }
-  return {plan,profile:profileId};
+  return {plan,profile:profileId,price:Number(result.initial_price)};
 }
 
 function v26RenderCartPreview(cart, whop = null) {
@@ -2961,18 +2970,24 @@ body{color:var(--checkout-ink)}
     .replace('<p class="terms">Payment powered by Whop (integration pending verification)</p>','<p class="terms">Payment is processed by Whop after verified pricing. Shopify order sync is not yet enabled for checkout.</p>')
     .replace('Reserved embed region. No card information is collected on this preview.<br>Activation requires a valid Whop plan and verified order total.','Enter your delivery details and calculate shipping. The official Whop checkout will load here only after total and tax verification.')
     .replace('Estimated taxes</span><span>$0.00','Estimated taxes</span><span>Not calculated');
-  // Whop's official component is used as-is. No custom card collection.
+  // Immediate Sandbox preview is Whop-only. It can show real provider test
+  // methods without customer address, but must never be represented as a paid
+  // Shopify order or used with production Whop credentials.
   if(whop?.plan) {
-    const mount='<div class="whop-checkout-embed" data-whop-checkout-plan-id="'+v26Escape(whop.plan)+'" data-whop-color-scheme="light" style="min-height:410px;width:100%"></div>';
+    const mount='<div class="embed" data-provider-mounted="true" data-initial-sandbox-preview="true">'+
+      '<div class="whop-checkout-embed" data-whop-checkout-plan-id="'+v26Escape(whop.plan)+'"'+
+      ' data-whop-checkout-environment="sandbox" data-whop-color-scheme="light"'+
+      ' style="min-height:410px;width:100%"></div></div>';
     rendered=rendered
-      .replace('</head>','<script async defer src="https://js.whop.com/static/checkout/loader.js"></script></head>')
-      .replace('<section class="express">','<section class="express" hidden>')
-      .replace('<div class="payment-choice"><label><input type="radio" checked disabled> Credit card</label><div class="brands">VISA · Mastercard · AMEX</div></div>','')
-      .replace(/<div class="embed"><div><strong>Whop official payment component<\/strong>[\s\S]*?<\/small><\/div><\/div>/,mount)
-      .replace('<div class="secondary-choice"><label><input type="radio" disabled> Google Pay</label></div>','')
-      .replace('<button type="button" class="pay" disabled>Pay now</button>','')
-      .replace('<p class="terms">Payment powered by Whop (integration pending verification)</p>','<p class="terms">Whop official payment UI. Whop calculates its own taxes and final amount; Shopify order creation is not connected in this test.</p>')
-      .replace('Payment and order creation remain disabled.','Whop LIVE TEST available for '+v26Escape(whop.profile)+'. Payments can charge real money; no Shopify order is created.');
+      .replace('</head>', '<script async defer src="https://js.whop.com/static/checkout/loader.js"></script></head>')
+      .replace(/<div class="embed"><div><strong>Whop official payment component<\\/strong>[\\s\\S]*?<\\/small><\\/div><\\/div>/,mount)
+      .replace('<p class="desc">Secure checkout powered by Whop.</p>',
+        '<p class="desc">Secure checkout powered by Whop.</p>'+
+        '<p class="v106-sandbox-warning" role="status">WHOP SANDBOX TEST — '+ 
+        'The payment methods below use a separate test Plan ('+
+        'USD '+Number(whop.price).toFixed(2)+
+        '). This is NOT payment for the Shopify cart. Completing a test will NOT create a Shopify order.</p>')
+      .replace('</style>', '.v106-sandbox-warning{padding:12px 14px;border-radius:9px;background:#fff6dd;color:#79531a;font-size:12px;line-height:1.6;margin:12px 0}</style>');
   }
   rendered=rendered
     .replace('<section class="express">','<section class="express" hidden>')
