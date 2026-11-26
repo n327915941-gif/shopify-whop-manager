@@ -9,3 +9,11 @@ Follow-up after confirmation of a dedicated test shop and safe test variant: mak
 Run `node --test tests/v86-test-order-plan.test.js`.
 
 No production Worker deployments, Whop payments, OrderCreate mutations, databases, secrets or real PII are needed for V86.
+
+## Clarification: native Shopify Payments test orders
+
+The merchant clarified that they can complete **Shopify Payments' own test-mode checkout** and receive a Shopify order marked paid. That is a native Shopify Payments reference transaction, NOT a Whop payment.
+
+Use such a test order ONLY as a read-only reference for Shopify's financial status, test flags, transaction amount, and relevant order fields. Do not reuse its Shopify transaction ID, gateway, financial status, or customer data as evidence of any Whop payment.
+
+The future external payment test must independently verify a genuine Whop Sandbox paid/succeeded provider record and signed checkout correlation, then separately test whether Shopify accepts a matching externally settled transaction and marks the resulting order PAID. The V86 PENDING synthetic plan remains a separate compatibility preflight; native test payment success does not skip it or authorize writing Shopify orders.
