@@ -83,8 +83,12 @@ let browser;
 try{
   browser=await chromium.launch({headless:true});
   const page=await browser.newPage({viewport:{width:1440,height:900}});
+  page.on('pageerror',e=>console.log('[BROWSER ERROR]',e.message));
+  page.on('console',msg=>console.log('[BROWSER CONSOLE]',msg.type(),msg.text()));
   await page.goto('http://127.0.0.1:'+server.address().port+url,{waitUntil:'networkidle'});
   assert.equal(await page.locator('input[placeholder="Email"]').isEnabled(),true);
+  assert.equal(await page.locator('#v26-shipping').count(),1,'Shipping widget was not mounted');
+  assert.equal(await page.locator('#v26-apply').count(),1,'Apply button not mounted');
   await page.locator('input[placeholder="Email"]').fill('test@example.org');
   await page.locator('input[placeholder="Last name"]').fill('Tester');
   await page.locator('input[placeholder="Address"]').fill('123 Main Street');
@@ -94,7 +98,16 @@ try{
   await page.locator('input[placeholder="ZIP code"]').press('Tab');
   await page.locator('input[placeholder="Discount code"]').fill('SAVE10');
   await page.locator('#v26-apply').click();
-  await page.getByText('Standard delivery').waitFor({timeout:10000});
+  try {await page.getByText('Standard delivery').waitFor({timeout:10000});}
+  catch(e){
+    console.log('[QUOTE DIAGNOSTIC]',await page.evaluate(()=>({
+      shipping:document.querySelector('#v26-shipping')?.textContent,
+      status:document.querySelector('#v26-shipping')?.nextElementSibling?.textContent,
+      apply:document.querySelector('#v26-apply')?.outerHTML,
+      scripts:[...document.scripts].map(x=>x.textContent.slice(0,120))
+    })));
+    throw e;
+  }
   await page.locator('input[name="v26-shipping-0"][value="standard"]').check();
   await page.getByText('Discount code SAVE10 applied by Shopify.').waitFor({timeout:10000});
   await page.getByText('USD $51.99',{exact:false}).waitFor({timeout:10000});
