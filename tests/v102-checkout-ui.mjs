@@ -22,6 +22,11 @@ assert.match(script,/data\.payment_reconciliation_ready/);
 assert.match(script,/data\.whop_test_environment!=='sandbox'/);
 assert.match(script,/script\.src='https:\/\/js\.whop\.com\/static\/checkout\/loader\.js'/);
 assert.doesNotMatch(script,/createElement\('input'\).*card/i);
+assert.match(script,/phone-composite/);
+assert.match(script,/phone-prefix/);
+assert.match(script,/Phone number \(United States \+1\)/);
+assert.match(script,/data-provider-mounted/);
+assert.doesNotMatch(script,/input\[placeholder="\+1"\].*\.value/);
 
 const env={ADMIN_TOKEN:'long-admin-token-for-test-123456789123456789',
  SHOPIFY_STORES:JSON.stringify({store_01:{domain:'shop-test.myshopify.com',

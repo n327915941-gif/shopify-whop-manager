@@ -9,6 +9,23 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const discountInput = q('input[placeholder="Discount code"]');
   const apply = q('#v26-apply');
   if (!shipping || !discountInput || !apply) return;
+  // A visual US dialing prefix belongs outside the input value. Phone data
+  // stays in the existing form field; no payment data is ever collected here.
+  const phoneInput=q('input[placeholder="+1"]');
+  if(phoneInput && !phoneInput.closest('.phone-composite')){
+    const holder=document.createElement('div');
+    holder.className='phone-composite';
+    const prefix=document.createElement('span');
+    prefix.className='phone-prefix';
+    prefix.textContent='US +1';
+    prefix.setAttribute('aria-hidden','true');
+    phoneInput.parentNode.insertBefore(holder,phoneInput);
+    holder.append(prefix,phoneInput);
+    phoneInput.placeholder='Phone';
+    phoneInput.setAttribute('aria-label','Phone number (United States +1)');
+    phoneInput.setAttribute('autocomplete','tel-national');
+    phoneInput.setAttribute('inputmode','tel');
+  }
   const status = document.createElement('p');
   status.style.cssText = 'font-size:12px;color:#666;margin:8px 0';
   status.id='v102-checkout-status';
@@ -66,7 +83,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     city:val('input[placeholder="City"]'),
     provinceCode:val('select[aria-label="State"]'),
     zip:val('input[placeholder="ZIP code"]'),
-    phone:val('input[placeholder="+1"]')
+    phone:val('input[aria-label="Phone number (United States +1)"]')
   });
   function complete(f) {
     return f.email.includes('@') && f.lastName && f.address1 && f.city && f.provinceCode && f.zip.length >= 3;
@@ -118,7 +135,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     whopNode = null;
     if (whopLoader) {whopLoader.remove();whopLoader = null;}
     const target = q('.embed');
-    if (target) {target.innerHTML = originalEmbed;target.style.height = '';}
+    if (target) {target.innerHTML = originalEmbed;target.style.height = '';target.removeAttribute('data-provider-mounted');}
     if (payment) for (const selector of ['.payment-choice','.secondary-choice']) {
       const el = payment.querySelector(selector);
       if (el) el.hidden = false;
@@ -147,6 +164,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     node.style.cssText='width:100%;min-height:410px';
     target.replaceChildren(node);
     target.style.height='auto';
+    target.setAttribute('data-provider-mounted','true');
     whopNode=node;
     if (payment) for (const selector of ['.payment-choice','.secondary-choice']) {
       const el=payment.querySelector(selector);
