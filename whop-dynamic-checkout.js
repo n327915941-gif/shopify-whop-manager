@@ -6,7 +6,8 @@ export function buildSandboxCheckoutConfiguration({intentId,record,profile}){
      profile?.sandbox!==true || !/^biz_[A-Za-z0-9]+$/.test(profile.account_id||'') ||
      !/^prod_[A-Za-z0-9]+$/.test(profile.product_id||''))
     throw Error('SANDBOX_CHECKOUT_IDENTITY_INVALID');
-  if(record?.v!==1 || record?.state!=='quoted' ||
+  if(record?.v!==2 || record?.sealed_customer?.version!==1 ||
+     record?.state!=='quoted' ||
      record?.currency!=='USD'||!Number.isSafeInteger(record?.total_cents) ||
      record.total_cents<=0 || record.total_cents>100000000 ||
      record?.profile===undefined || !Array.isArray(record?.items) ||
