@@ -661,7 +661,7 @@ async function v89ReadbackSchemaAudit({env,requestFetch}){
   if(typeof token!=='string'||!token)throw Error('oauth');
  }catch{return fail('shopify_oauth_unavailable');}
  const required={
-  Order:['id','displayFinancialStatus','currencyCode','currentTotalPriceSet','test','transactions'],
+  Order:['id','displayFinancialStatus','currencyCode','currentTotalPriceSet','test','transactions','transactionsCount','metafield'],
   OrderTransaction:['id','gateway','kind','status','test','amountSet']
  };
  try{
