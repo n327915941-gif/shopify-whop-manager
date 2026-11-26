@@ -1,0 +1,22 @@
+name: V85 Manual-only Order Sync Gate
+on:
+  pull_request:
+    paths:
+      - 'sandbox/v84-schema-evidence-gate.js'
+      - 'sandbox/v85-order-sync-review-gate.js'
+      - 'tests/v84-live-schema-evidence.test.js'
+      - 'tests/v85-order-sync-manual-gate.test.js'
+      - '.github/workflows/v85-order-sync-gate.yml'
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/v85-order-sync-review-gate.js
+      - run: node --test tests/v84-live-schema-evidence.test.js tests/v85-order-sync-manual-gate.test.js
