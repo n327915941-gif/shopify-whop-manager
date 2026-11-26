@@ -24,7 +24,7 @@ function mock({remove=null,scopes=['read_orders']}={}){
   const data={currentAppInstallation:{accessScopes:scopes.map(handle=>({handle}))}};
   for(const key of ['order','transaction']){
    const names=fields[key].filter(x=>!(remove?.key===key&&remove?.field===x));
-   data[key]={fields:names.map(name=>({name}))};
+   data[key]={fields:names.map(name=>({name,...(key==='order'&&name==='transactions'?{args:[{name:'first'}]}:key==='order'&&name==='metafield'?{args:[{name:'namespace'},{name:'key'}]}:{})}))};
   }
   return {ok:true,json:async()=>({data})};
  };
@@ -93,4 +93,44 @@ test('V92 missing order metafield lookup blocks marker-readback readiness',async
  assert.equal(body.all_readback_fields_verified,false);
  assert.deepEqual(body.schema.Order.missing_fields,['metafield']);
  assert.equal(body.order_creation_allowed,false);
+});
+
+test('V93 required transaction pagination arg is verified',async()=>{
+ const m=mock();
+ const result=await createStandaloneHandler(request(),env,m.fetcher);
+ const body=await result.json();
+ assert.equal(body.schema.Order.required_arguments_verified,true);
+ assert.deepEqual(body.schema.Order.missing_arguments,[]);
+ assert.equal(body.all_readback_fields_verified,true);
+});
+test('V93 absent transaction first argument blocks schema readiness',async()=>{
+ const m=mock();
+ const modified=async(url,opts)=>{
+  const res=await m.fetcher(url,opts);
+  if(url.includes('/graphql.json')){
+   const parsed=await res.json();
+   parsed.data.order.fields.find(x=>x.name==='transactions').args=[];
+   return {ok:true,json:async()=>parsed};
+  }
+  return res;
+ };
+ const body=await (await createStandaloneHandler(request(),env,modified)).json();
+ assert.equal(body.all_readback_fields_verified,false);
+ assert.deepEqual(body.schema.Order.missing_arguments,['transactions.first']);
+ assert.equal(body.order_creation_allowed,false);
+});
+test('V93 absent namespace/key metafield args block readiness',async()=>{
+ const m=mock();
+ const modified=async(url,opts)=>{
+  const res=await m.fetcher(url,opts);
+  if(url.includes('/graphql.json')){
+   const parsed=await res.json();
+   parsed.data.order.fields.find(x=>x.name==='metafield').args=[{name:'namespace'}];
+   return {ok:true,json:async()=>parsed};
+  }
+  return res;
+ };
+ const body=await (await createStandaloneHandler(request(),env,modified)).json();
+ assert.equal(body.all_readback_fields_verified,false);
+ assert.deepEqual(body.schema.Order.missing_arguments,['metafield.key']);
 });

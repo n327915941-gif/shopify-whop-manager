@@ -665,7 +665,7 @@ async function v89ReadbackSchemaAudit({env,requestFetch}){
   OrderTransaction:['id','gateway','kind','status','test','amountSet']
  };
  try{
-  const query='query($order:String!,$transaction:String!){order:__type(name:$order){fields{name}} transaction:__type(name:$transaction){fields{name}} currentAppInstallation{accessScopes{handle}}}';
+  const query='query($order:String!,$transaction:String!){order:__type(name:$order){fields{name args{name}}} transaction:__type(name:$transaction){fields{name}} currentAppInstallation{accessScopes{handle}}}';
   const response=await requestFetch('https://'+domain+'/admin/api/2026-10/graphql.json',{
    method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
    headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
@@ -682,6 +682,22 @@ async function v89ReadbackSchemaAudit({env,requestFetch}){
    schema[name]={available:names!==null,fields_verified:missing.length===0,
     missing_fields:missing};
   }
+  // The V91 exact-order query uses these field arguments. Field-name
+  // introspection alone cannot guarantee the deployed API accepts them.
+  const orderFields=parsed.data.order?.fields;
+  const requiredArgs={transactions:['first'],
+   metafield:['namespace','key']};
+  const argsMissing=[];
+  for(const [name,names] of Object.entries(requiredArgs)){
+   const definition=orderFields?.find(x=>x.name===name);
+   const found=Array.isArray(definition?.args)?
+    new Set(definition.args.map(x=>x.name)):null;
+   for(const arg of names)if(!found?.has(arg))
+    argsMissing.push(name+'.'+arg);
+  }
+  schema.Order.required_arguments_verified=argsMissing.length===0;
+  schema.Order.missing_arguments=argsMissing;
+  schema.Order.fields_verified=schema.Order.fields_verified&&argsMissing.length===0;
   const scopes=new Set((parsed.data.currentAppInstallation?.accessScopes||[])
    .map(x=>x.handle));
   const allVerified=Object.values(schema).every(x=>x.fields_verified);
