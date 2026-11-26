@@ -2019,7 +2019,7 @@ export default {
         const amt=data.amount_charged?.amount??data.total?.amount;
         const cur=String(data.amount_charged?.currency??data.total?.currency??data.currency??'').toUpperCase();
         const amountVerified=cur==='USD' && typeof amt==='string' &&
-          /^(?:0|[1-9]\\d*)(?:\\.\\d{1,2})?$/.test(amt) && Number(amt)===1;
+          /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(amt) && Number(amt)===1;
         const unrefunded=data.refunded_amount?.amount==='0.00' ||
           data.refunded_amount?.amount==='0' || data.refunded_amount?.amount===0;
         if(!paid||sourcePlan!==plan||sourceProduct!==whop.product_id||!amountVerified||!unrefunded)
