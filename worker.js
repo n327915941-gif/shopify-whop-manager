@@ -2375,9 +2375,41 @@ export default {
           method:'GET',redirect:'manual',signal:AbortSignal.timeout(12000),
           headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}
         });
+        // On 404, compare against the provider's actual Sandbox variants.
+        // Read-only; only report IDs and safe metadata for the configured
+        // merchant + product, never return API credentials or raw provider data.
+        let candidatePlans=[];
+        let candidatesCheck='not_checked';
+        if(resp.status===404 && profile.sandbox===true){
+          try{
+            const url='https://sandbox-api.whop.com/api/v1/variants?'+
+              new URLSearchParams({account_id:profile.account_id,product_ids:profile.product_id});
+            const listResp=await fetch(url,{
+              method:'GET',redirect:'manual',signal:AbortSignal.timeout(12000),
+              headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}
+            });
+            candidatesCheck=listResp.ok?'listed':'http_'+listResp.status;
+            if(listResp.ok){
+              const listing=await listResp.json();
+              if(Array.isArray(listing?.data)){
+                candidatePlans=listing.data.filter(v=>
+                  /^plan_[A-Za-z0-9]+$/.test(String(v?.id||'')) &&
+                  v?.account?.id===profile.account_id &&
+                  v?.product?.id===profile.product_id
+                ).slice(0,20).map(v=>({
+                  id:v.id,billing_type:v.billing_type||null,
+                  currency:v.currency||null,
+                  initial_price:Number.isFinite(Number(v.initial_price))?Number(v.initial_price):null,
+                  matches_saved_plan:v.id===plan
+                }));
+              }else candidatesCheck='unexpected_response';
+            }
+          }catch{candidatesCheck='network_error';}
+        }
         if(!resp.ok)return reply({
           configured:true,connected:false,http_status:resp.status,
           error:'Whop variant unavailable',
+          saved_plan_id:plan,candidate_plans:candidatePlans,candidates_check:candidatesCheck,
           reason:resp.status===401?'SANDBOX_KEY_UNAUTHORIZED':
             resp.status===403?'PLAN_READ_PERMISSION_DENIED':
             resp.status===404?'PLAN_NOT_FOUND_OR_INACCESSIBLE':
