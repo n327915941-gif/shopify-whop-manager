@@ -15,3 +15,11 @@ V100 introduces the **explicit Whop account sandbox flag** in the existing /dash
 For the user screenshot showing a $170.97 cart, a $56.99 Whop Plan CANNOT be displayed/charged as though it is $170.97. Configure a sandbox plan with the same fully verified amount (including shipping and tax), or select a one-item cart that has exactly the matching final price.
 
 This code is not intended to change live production Whop checkout credentials and has no live Shopify writes or payments in CI.
+
+## Sandbox TEST order button in /dashboard
+
+The login-protected dashboard now offers **Whop Sandbox → Shopify test order**. It lists ONLY Shopify stores whose linked Whop account is explicitly `sandbox:true`. After a *genuine* sandbox payment completes, paste the Whop Sandbox `pay_...` receipt ID, select the Shopify test store, and click **检查测试支付** to run the existing V25 read-only payment and Shopify dedup preflight. Only if the authenticated response confirms sandbox ownership, zero blockers and `order_import_ready:true` will **创建 Shopify 测试订单** unlock. The button requires one further confirmation, then invokes the existing V25 CAS-locked `orderCreate` with Shopify `test:true` on the order and SALE transaction. It displays the Shopify order ID, final dedup lock status and an explicit manual reconciliation warning if ambiguous.
+
+V25 currently only handles **zero shipping, zero tax, zero discount, unmapped custom line items**. It rejects other cases. The button will remain disabled for the screenshot's arbitrary multiple-item/discount/shipping cart unless that receipt meets all existing safeguards; do not bypass these checks. A complete paid order including arbitrary shipping/tax/discount and verified item mapping still requires a separate enhanced importer, authenticated checkout snapshot, and an actual Shopify API readback. With unconfigured Cloudflare management API credentials, the dashboard cannot update `WHOP_ACCOUNTS` until the owner uses Cloudflare Worker Secrets. Do not send credentials to chat.
+
+Make sure Whop test keys and plan come from `sandbox.whop.com` and Whop sandbox API. A live Whop plan does not become sandbox by toggling a flag. Never use a live card for sandbox tests.
