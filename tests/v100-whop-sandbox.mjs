@@ -11,6 +11,12 @@ assert.match(client,/data-whop-checkout-environment','sandbox'/);
 assert.match(client,/data\.whop_test_environment!=='sandbox'/);
 assert.match(client,/Whop Sandbox checkout loaded/);
 assert.match(admin,/embed_test_plan_id','sandbox'/);
+assert.match(admin,/v100sandboxLab/);
+assert.match(admin,/创建 Shopify 测试订单/);
+assert.match(admin,/\/admin\/external-import/);
+assert.match(admin,/data\.sandbox_payment===true/);
+assert.match(worker,/test:w\.sandbox===true,transactions/);
+assert.match(worker,/shopify_test_order:w\.sandbox===true/);
 const account={account_id:'biz_Test123',product_id:'prod_Test123',
  api_key:'sandbox-test-key',webhook_secret:'whsec',enabled:true};
 const env={
