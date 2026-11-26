@@ -84,17 +84,39 @@ export async function v51ReservePayment({
 // Called only after independent Shopify Admin verification of the exact
 // order's payment metafield and amount. No orderCreate occurs here.
 export async function v51FinalizeReservation({
- shopId,paymentId,checkoutId,orderId,compareDigest,orderEvidence,graphql
+ shopId,paymentId,checkoutId,orderId,expectedCents,compareDigest,graphql
 }){
  if(!validShop(shopId)||!validPayment(paymentId)||
    !/^[0-9a-f-]{36}$/.test(checkoutId||'')||
    !validOrder(orderId)||
    typeof compareDigest!=='string'||!compareDigest||
-   orderEvidence?.shopify_order_verified!==true||
-   orderEvidence?.payment_id_matched!==true||
-   orderEvidence?.checkout_id_matched!==true||
+   !Number.isSafeInteger(expectedCents)||expectedCents<1||
    typeof graphql!=='function')
    return err('independently_verified_shopify_order_required');
+ // Caller-supplied "verified" booleans are not evidence. Read the exact
+ // Shopify order again using the authenticated Admin GraphQL client, and
+ // require payment, checkout, PAID status and precise USD amount to match.
+ // This is a read-only check; it does not itself authorize order creation.
+ let order;
+ try{
+  const q='query($id:ID!){node(id:$id){... on Order{id displayFinancialStatus currencyCode currentTotalPriceSet{shopMoney{amount currencyCode}} payment:metafield(namespace:"whop_sync",key:"payment_id"){value} checkout:metafield(namespace:"whop_sync",key:"checkout_id"){value}}}}';
+  const data=await graphql(q,{id:orderId});
+  order=data?.node;
+ }catch{return err('shopify_order_verification_lookup_unavailable',{
+   manual_reconciliation_required:true});}
+ const money=order?.currentTotalPriceSet?.shopMoney;
+ const raw=money?.amount;
+ const validMoney=typeof raw==='string'&&/^\d{1,10}(?:\.\d{1,2})?$/.test(raw);
+ const [whole,decimal='']=validMoney?raw.split('.'):['0',''];
+ const totalCents=validMoney?
+   Number(whole)*100+Number(decimal.padEnd(2,'0')):null;
+ if(order?.id!==orderId||order?.displayFinancialStatus!=='PAID'||
+    order?.currencyCode!=='USD'||money?.currencyCode!=='USD'||
+    !Number.isSafeInteger(totalCents)||totalCents!==expectedCents||
+    order?.payment?.value!==paymentId||
+    order?.checkout?.value!==checkoutId)
+   return err('shopify_order_identity_status_or_amount_mismatch',{
+     manual_reconciliation_required:true});
  const original=await v51InspectReservation({shopId,paymentId,graphql});
  if(!original.ok||original.state!=='reserved'||
     original.checkout_id!==checkoutId||
