@@ -2498,12 +2498,11 @@ function v26RenderCartPreview(cart) {
   const base=checkoutPreviewHtml();
   const start=base.indexOf('<div class="items">'),end=base.indexOf('<div class="discount">',start);
   if(start<0||end<0)throw Error('Preview layout unavailable');
-  return base.slice(0,start)+
-    '<div class="items">'+items+'</div>\n'+
-    base.slice(end)
-      .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
-      .replaceAll('$59.98',money(cart.total))
-      .replace('V26 layout preview only.','V26 verified Shopify cart preview — '+v26Escape(cart.store)+'.')
-      .replace('Example products and amounts below are not connected to a cart. Payment and order creation are disabled.','Prices are Shopify Admin base prices only; discounts, taxes, and shipping are not verified. Payment and order creation remain disabled.')
-      .replace('Estimated taxes</span><span>$0.00','Estimated taxes</span><span>Not calculated');
+  const html=base.slice(0,start)+'<div class="items">'+items+'</div>\n'+base.slice(end);
+  return html
+    .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
+    .replaceAll('$59.98',money(cart.total))
+    .replace('V26 layout preview only.','V26 verified Shopify cart preview — '+v26Escape(cart.store)+'.')
+    .replace('Example products and amounts below are not connected to a cart. Payment and order creation are disabled.','Prices are Shopify Admin base prices only; discounts, taxes, and shipping are not verified. Payment and order creation remain disabled.')
+    .replace('Estimated taxes</span><span>$0.00','Estimated taxes</span><span>Not calculated');
 }
