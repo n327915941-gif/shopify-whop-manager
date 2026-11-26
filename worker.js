@@ -1783,7 +1783,12 @@ async function webhookDiagnostic(req,env,id) {
     // A verification failure cannot trigger a Shopify order.
     let paymentVerification = null;
     if (env.WHOP_VERIFY_WEBHOOK_PAYMENTS === 'true' && event.type === 'payment.succeeded') {
-      paymentVerification = await verifyWhopPaymentEvent(event,c.whops[id]);
+      paymentVerification = await verifyWhopPaymentEvent(event,c.whops[id],fetch,{
+        correlation_enabled:env.WHOP_CORRELATION_DIAGNOSTIC==='true' &&
+          typeof env.CHECKOUT_CORRELATION_SECRET==='string',
+        profile_id:id,
+        signing_secret:env.CHECKOUT_CORRELATION_SECRET
+      });
     }
     console.log(
       '[' + VERSION + '] Webhook verified',
