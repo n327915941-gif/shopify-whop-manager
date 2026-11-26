@@ -7,6 +7,7 @@ import {V26_CLIENT_SCRIPT} from './v26-client.js';
 import {prepareSandboxCheckoutIntent} from './checkout-intents.js';
 import {buildSandboxCheckoutConfiguration} from './whop-dynamic-checkout.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
+import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
 const VERSION = 'V26.1.0';
 const reply = (data, status = 200) =>
@@ -2276,6 +2277,29 @@ export default {
         return reply({error:'Enabled Sandbox checkout association required'},409);
       const result=await createSandboxDynamicCheckout({
         storeId:body.store_id,store,profile,intentId:body.intent_id
+      });
+      return reply(result,result.status);
+    }
+    // Authorized receipt reconciliation: Sandbox only, never creates a Shopify order.
+    if(u.pathname==='/admin/sandbox-dynamic-receipt-verify' && req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      let body;
+      try{
+        const raw=await req.text();if(raw.length>800)throw Error('too large');
+        body=JSON.parse(raw);
+      }catch{return reply({error:'Invalid JSON'},400);}
+      if(!/^[A-Za-z0-9_-]{1,64}$/.test(String(body.store_id||''))||
+         !/^ci_[a-f0-9]{56}$/.test(String(body.intent_id||''))||
+         !/^pay_[A-Za-z0-9]{1,100}$/.test(String(body.payment_id||'')))
+        return reply({error:'Invalid Sandbox payment identifiers'},400);
+      const cfg=config(env),store=cfg.stores[body.store_id];
+      const profile=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||store.whop_embed_test_enabled!==true||
+         !profile?.enabled||profile.sandbox!==true)
+        return reply({error:'Enabled Sandbox checkout association required'},409);
+      const result=await verifySandboxDynamicReceipt({
+        storeId:body.store_id,store,profile,
+        intentId:body.intent_id,paymentId:body.payment_id
       });
       return reply(result,result.status);
     }
