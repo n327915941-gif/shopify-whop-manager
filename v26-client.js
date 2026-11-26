@@ -233,6 +233,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     document.head.append(script);
   }
   function invalidateQuote() {
+    window.dispatchEvent(new Event('shopify-dynamic-quote-invalidated'));
     prepare.disabled=true;
     prepareInfo.textContent='Recalculate the Shopify final amount before preparing a checkout intent.';
     quoteSequence++;
@@ -408,6 +409,16 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if(resp.ok && result.ok===true && result.intent_id){
         prepareInfo.textContent='Shopify checkout intent saved: '+result.intent_id+
           ' · '+money(result.amount_cents)+' USD · no Whop payment attempted, no Shopify order created.';
+        window.dispatchEvent(new CustomEvent('shopify-dynamic-intent-ready',{
+          detail:{
+            intent_id:result.intent_id,state:result.state||'quoted',
+            sandbox_variant_id:result.sandbox_variant_id||null,
+            checkout_id:result.checkout_id||null,
+            amount_cents:result.amount_cents,
+            checkout_amount_cents:result.checkout_amount_cents||null,
+            currency:result.currency
+          }
+        }));
       }else{
         prepareInfo.textContent='Unable to prepare checkout intent: '+
           String(result.reason||result.error||resp.status);
