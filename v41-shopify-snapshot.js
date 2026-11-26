@@ -7,7 +7,9 @@ const b64=a=>btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_
 function un64(s) {
   if(typeof s!=='string'||s.length>40000||!/^[A-Za-z0-9_-]+$/.test(s))throw Error('Bad base64url');
   const x=s.replace(/-/g,'+').replace(/_/g,'/');
-  return Uint8Array.from(atob(x.padEnd(Math.ceil(x.length/4)*4,'=')),c=>c.charCodeAt(0));
+  const bytes=Uint8Array.from(atob(x.padEnd(Math.ceil(x.length/4)*4,'=')),c=>c.charCodeAt(0));
+  if(b64(bytes)!==s)throw Error('Noncanonical base64url encoding');
+  return bytes;
 }
 const hex=a=>Array.from(new Uint8Array(a),n=>n.toString(16).padStart(2,'0')).join('');
 const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(s);
