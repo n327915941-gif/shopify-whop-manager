@@ -1,0 +1,9 @@
+# V98 — Cart-level accelerated wallet suppression
+
+User-requested storefront behavior: on the Shopify **cart page and cart drawer**, remove the accelerated Shop Pay, PayPal and Google Pay wallets and any cart-specific Shop Pay installments banner; retain the primary Checkout button and its pre-existing signed app-proxy navigation to the Worker. Do not hide item/product-page Buy Now, and do not alter native Shopify hosted checkout.
+
+The earlier extension searched ONLY for accelerated-wallet hosts nested inside a cart form or drawer. The merchant's screenshot shows wallet buttons in the full cart footer *next to* the cart form, a common Shopify layout. V98 explicitly scopes full-document inspection to `location.pathname === '/cart'` and hides known Shopify cart-wallet containers and installment notices, including ones rendered after Ajax refresh. Liquid adds `request.page_type == 'cart'`-scoped CSS for immediate hiding, and existing drawer CSS remains.
+
+**Crucial deployment distinction:** GitHub main-branch Worker deploy **does not publish Shopify theme app extensions**. This change requires the existing Shopify app extension version to be built, deployed and released via Shopify CLI / existing GitHub `Shopify Extension Cloud Deploy` workflow. That workflow currently has only manual `check` and `deploy-draft` modes and `deploy-draft` uses `--no-release`; it does not activate a new extension in the store. The merchant must make sure the app embed `Storefront Manager` is enabled and `Test checkout redirect to V26 preview` is enabled for the tested theme. Do NOT claim the wallet buttons disappeared on the live Shopify storefront merely because this PR merged.
+
+This is cart-entry UI behavior, not payment gateway removal or payments authorization. The Worker still has incomplete Whop-paid order synchronization and must not be represented as ready for live customer charges. Keep fallback and scope review as part of final acceptance.
