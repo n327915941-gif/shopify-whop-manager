@@ -1,0 +1,20 @@
+name: V80 Read-only Shopify PAID Test-flag Schema Check
+on:
+  pull_request:
+    paths:
+      - 'sandbox/shopify-admin-schema-check-worker.js'
+      - 'tests/v74-admin-schema-check.test.js'
+      - '.github/workflows/v80-paid-fields.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/shopify-admin-schema-check-worker.js
+      - run: node --test tests/v74-admin-schema-check.test.js tests/v77-external-paid-state.test.js tests/v78-zero-write-preflight.test.js
