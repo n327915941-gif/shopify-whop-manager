@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {webcrypto} from 'node:crypto';
+import {mkdir} from 'node:fs/promises';
+import {chromium} from 'playwright';
+import worker from '../worker.js';
+
+globalThis.crypto ??= webcrypto;
+const enc=new TextEncoder();
+const store={domain:'test-store.myshopify.com',client_id:'client1',client_secret:'secret1',whop_profile:'whop_01',enabled:true};
+const whop={account_id:'biz_Test123',product_id:'prod_Test123',api_key:'testKey',webhook_secret:'testHook',enabled:true};
+const env={SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:whop}),ADMIN_TOKEN:'long-enough-admin-token-at-least-32-chars'};
+const variant='gid://shopify/ProductVariant/123456789';
+
+globalThis.fetch=async (url,options={})=>{
+  const target=String(url);
+  if(target.includes('/admin/oauth/access_token'))
+    return Response.json({access_token:'admin-test-token'});
+  if(target.includes('/admin/api/2026-10/graphql.json')) {
+    const {variables}=JSON.parse(options.body);
+    return Response.json({data:{shop:{currencyCode:'USD'},nodes:variables.ids.map(id=>({
+      id,title:'Black II / 6',price:'56.99',
+      product:{title:"Bearpaw Women's Esme Boots",status:'ACTIVE',featuredImage:{url:'https://example.org/boot.png'}}
+    }))}});
+  }
+  if(target.includes('/api/2026-10/graphql.json')) {
+    const {query,variables}=JSON.parse(options.body);
+    const selected=query.includes('V26SelectShipping');
+    const promo=selected?false:variables.input.discountCodes.includes('SAVE10');
+    // Each selected-delivery mutation creates a new mock cart, preserve coupon
+    // preference in this fixture via the latest cartCreate call.
+    if(!selected) globalThis.__promo=promo;
+    const applies=globalThis.__promo===true;
+    const amount=(5699-(applies?1000:0)+(selected?500:0))/100;
+    const node={
+      id:'gid://shopify/Cart/mock',totalQuantity:1,
+      discountCodes:applies?[{code:'SAVE10',applicable:true}]:[],
+      cost:{subtotalAmount:{amount:'56.99',currencyCode:'USD'},totalAmount:{amount:amount.toFixed(2),currencyCode:'USD'},totalAmountEstimated:false},
+      lines:{edges:[{node:{quantity:1,merchandise:{id:variant}}}]},
+      deliveryGroups:{edges:[{node:{
+        id:'gid://shopify/CartDeliveryGroup/mock',groupType:'ONE_TIME_PURCHASE',
+        deliveryOptions:[
+          {handle:'standard',title:'Standard delivery',deliveryMethodType:'SHIPPING',estimatedCost:{amount:'5.00',currencyCode:'USD'}},
+          {handle:'express',title:'Express delivery',deliveryMethodType:'SHIPPING',estimatedCost:{amount:'10.00',currencyCode:'USD'}}
+        ],
+        selectedDeliveryOption:selected?{handle:variables.selectedDeliveryOptions[0].deliveryOptionHandle}:null
+      }}]}
+    };
+    return Response.json({data:selected?
+      {cartSelectedDeliveryOptionsUpdate:{cart:node,userErrors:[]}}:
+      {cartCreate:{cart:node,userErrors:[]}}});
+  }
+  throw Error('Unexpected API request '+target);
+};
+
+const cart={currency:'USD',totalCents:5699,items:[{variant_id:'123456789',quantity:1}]};
+const params=new URLSearchParams({
+  shop:store.domain,timestamp:String(Math.floor(Date.now()/1000)),
+  path_prefix:'/a/checkouts',data:Buffer.from(JSON.stringify(cart)).toString('base64')
+});
+const message=[...params].map(([k,v])=>k+'='+v).sort().join('');
+const key=await crypto.subtle.importKey('raw',enc.encode(store.client_secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+params.set('signature',Buffer.from(await crypto.subtle.sign('HMAC',key,enc.encode(message))).toString('hex'));
+const url='/a/checkouts/proxy/checkout?'+params.toString();
+
+await mkdir('artifacts/v26-visual',{recursive:true});
+const server=createServer(async(req,res)=>{
+  try{
+    const chunks=[];
+    for await(const x of req)chunks.push(x);
+    const body=chunks.length?Buffer.concat(chunks):undefined;
+    const internal=(req.url||'/').replace(/^\/a\/checkouts/,'');
+    const request=new Request('https://worker.test'+internal,{
+      method:req.method,headers:req.headers,body:req.method==='GET'?undefined:body
+    });
+    const result=await worker.fetch(request,env);
+    res.writeHead(result.status,Object.fromEntries(result.headers));
+    res.end(Buffer.from(await result.arrayBuffer()));
+  }catch(e){res.writeHead(500);res.end('Test server failure '+e.message);}
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+let browser;
+try{
+  browser=await chromium.launch({headless:true});
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  await page.goto('http://127.0.0.1:'+server.address().port+url,{waitUntil:'networkidle'});
+  assert.equal(await page.locator('input[placeholder="Email"]').isEnabled(),true);
+  await page.locator('input[placeholder="Email"]').fill('test@example.org');
+  await page.locator('input[placeholder="Last name"]').fill('Tester');
+  await page.locator('input[placeholder="Address"]').fill('123 Main Street');
+  await page.locator('input[placeholder="City"]').fill('Chicago');
+  await page.locator('select[aria-label="State"]').selectOption('IL');
+  await page.locator('input[placeholder="ZIP code"]').fill('60601');
+  await page.locator('input[placeholder="ZIP code"]').press('Tab');
+  await page.locator('input[placeholder="Discount code"]').fill('SAVE10');
+  await page.locator('#v26-apply').click();
+  await page.getByText('Standard delivery').waitFor({timeout:10000});
+  await page.locator('input[name="v26-shipping-0"][value="standard"]').check();
+  await page.getByText('Discount code SAVE10 applied by Shopify.').waitFor({timeout:10000});
+  await page.getByText('USD $51.99',{exact:false}).waitFor({timeout:10000});
+  assert.equal(await page.getByRole('button',{name:'Pay now'}).isDisabled(),true);
+  await page.screenshot({path:'artifacts/v26-visual/discount-shipping-interactive.png',fullPage:true,animations:'disabled'});
+  console.log('PASS: browser Apply, Shopify discount status, live shipping options, selection, right-hand total, disabled payment');
+  await page.close();
+}finally{
+  if(browser)await browser.close();
+  await new Promise(resolve=>server.close(resolve));
+}
