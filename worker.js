@@ -2980,7 +2980,7 @@ body{color:var(--checkout-ink)}
       ' style="min-height:410px;width:100%"></div></div>';
     rendered=rendered
       .replace('</head>', '<script async defer src="https://js.whop.com/static/checkout/loader.js"></script></head>')
-      .replace(/<div class="embed"><div><strong>Whop official payment component<\\/strong>[\\s\\S]*?<\\/small><\\/div><\\/div>/,mount)
+      .replace(/<div class="embed"><div><strong>Whop official payment component<\/strong>[\s\S]*?<\/small><\/div><\/div>/,mount)
       .replace('<p class="desc">Secure checkout powered by Whop.</p>',
         '<p class="desc">Secure checkout powered by Whop.</p>'+
         '<p class="v106-sandbox-warning" role="status">WHOP SANDBOX TEST — '+ 
