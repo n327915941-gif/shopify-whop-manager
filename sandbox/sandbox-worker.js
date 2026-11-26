@@ -31,7 +31,8 @@ function safeCatalogItem(raw,kind,expectedBusiness){
 export function summarizeCatalog({endpoint,result,status,companyId}){
   if(!result?.ok)return {endpoint,ok:false,http_status:status,
     reason:status===403?'insufficient_permissions':
-      status===401?'invalid_credentials':'upstream_error',items:[]};
+      status===401?'invalid_credentials':
+      status===400?'invalid_query_or_api_version':'upstream_error',items:[]};
   const nodes=Array.isArray(result.body?.data)?result.body.data:[];
   const kind=endpoint==='products'?'product':'plan';
   const items=nodes.map(x=>safeCatalogItem(x,kind,companyId)).filter(Boolean);
@@ -43,14 +44,17 @@ async function callSandbox(env,resource,extra={},fetchImpl=fetch){
   const u=new URL(resource,base);
   u.searchParams.set('first','10');
   u.searchParams.set('company_id',env.WHOP_SANDBOX_COMPANY_ID);
-  if(resource==='products')u.searchParams.set('account_id',env.WHOP_SANDBOX_COMPANY_ID);
   for(const [key,value] of Object.entries(extra))u.searchParams.set(key,value);
   try{
     const resp=await fetchImpl(u,{method:'GET',redirect:'manual',
       signal:AbortSignal.timeout(10000),
       headers:{Authorization:'Bearer '+env.WHOP_SANDBOX_API_KEY,
         Accept:'application/json'}});
-    if(!resp.ok)return {ok:false,status:resp.status};
+    if(!resp.ok){
+      // Do not relay raw provider error bodies: they can contain sensitive data.
+      // HTTP 400 is classified separately from permission or token failure.
+      return {ok:false,status:resp.status};
+    }
     if(resource==='payments')return {ok:true,status:resp.status};
     const body=await resp.json();
     return {ok:true,status:resp.status,body};
