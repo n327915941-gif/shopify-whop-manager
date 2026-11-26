@@ -2173,6 +2173,35 @@ export default {
         error: e.message
       },400);
     }
+    // Merchant-facing order/payment integration status: no tokens returned.
+    if (u.pathname === '/admin/payment-sync/status') {
+      const armed=env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true';
+      const queue=typeof env.WHOP_ORDER_QUEUE?.send==='function';
+      const storeRows=Object.entries(c.stores).map(([id,s])=>{
+        const account=c.whops[s.whop_profile];
+        const peers=Object.values(c.stores).filter(x=>
+          x?.enabled===true&&x.whop_profile===s.whop_profile).length;
+        const storeEnabled=s.enabled===true&&account?.enabled===true;
+        const ready=storeEnabled&&armed&&queue&&peers===1&&
+          s.enable_order_import===true&&
+          s.enable_webhook_order_sync===true;
+        return {id,shop:s.domain,whop_profile:s.whop_profile,
+          account_connected_configured:storeEnabled,
+          whop_embed_plan_bound:/^plan_[A-Za-z0-9]+$/.test(
+           String(s.whop_embed_test_plan_id||account?.embed_test_plan_id||'')),
+          whop_embed_test_enabled:s.whop_embed_test_enabled===true,
+          webhook_order_sync_armed:ready,
+          unique_whop_mapping:peers===1,
+          manual_payment_test_required:true,
+          full_checkout_verified:false,
+          paid_order_write_test_verified:false};
+      });
+      return reply({version:VERSION,read_only:true,
+        checkout_entry:'shopify_theme_cart_app_proxy',
+        webhook_mode:'signed_whop_payment_succeeded',
+        queue_configured:queue,global_auto_sync_enabled:armed,
+        stores:storeRows,credentials_exposed:false});
+    }
     // 管理账户配置
     if (u.pathname === '/admin/config') {
       return reply({
