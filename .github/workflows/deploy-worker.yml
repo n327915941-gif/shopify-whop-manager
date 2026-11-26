@@ -17,6 +17,8 @@ on:
       - 'whop-dynamic-checkout.js'
       - 'sandbox-checkout-create.js'
       - 'sandbox-dynamic-receipt.js'
+      - 'scripts/check-runtime.mjs'
+      - 'package.json'
       - 'sandbox-elements-client.js'
       - 'v27-secrets.js'
       - '.github/workflows/deploy-worker.yml'
@@ -36,6 +38,14 @@ jobs:
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
+
+      - name: Setup Node.js for predeployment checks
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate Worker, manager UI and Sandbox checkout code
+        run: npm run check
 
       - name: Deploy Cloudflare Worker
         uses: cloudflare/wrangler-action@v3
