@@ -1,0 +1,62 @@
+// Multi-store Whop payment webhook routing. The event is considered ONLY after
+// the caller has verified the raw webhook signature. Re-verify payment at Whop
+// inside the existing v25Import flow; never trust event amount or customer fields.
+export function routeWhopPaymentEvent(event,profileId,config,env={}){
+ const deny=(reason,details={})=>({
+  eligible:false,reason,order_creation_allowed:false,
+  automatic_retry_allowed:false,...details
+ });
+ if(event?.type!=='payment.succeeded')
+  return deny('event_not_payment_succeeded');
+ const payment=event?.data?.id;
+ if(typeof payment!=='string'||!/^pay_[A-Za-z0-9]{1,100}$/.test(payment))
+  return deny('payment_id_missing_or_invalid');
+ if(!config?.whops?.[profileId]?.enabled)
+  return deny('whop_account_not_enabled');
+ const candidates=Object.entries(config.stores||{}).filter(([,s])=>
+  s?.enabled===true&&s.whop_profile===profileId);
+ if(candidates.length!==1)
+  return deny('ambiguous_shopify_store_association',{candidate_count:candidates.length});
+ const [storeId,store]=candidates[0];
+ // No writes without independent global and exact-store opt-ins.
+ const ready=env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true'&&
+  store.enable_webhook_order_sync===true&&store.enable_order_import===true;
+ if(!ready)return deny('webhook_order_sync_disabled',{store_id:storeId});
+ return {eligible:true,reason:'import_preview_required',storeId,payment,
+  order_creation_allowed:false,automatic_retry_allowed:false};
+}
+export async function processWhopPaymentEvent(event,profileId,config,env,importer){
+ const route=routeWhopPaymentEvent(event,profileId,config,env);
+ if(!route.eligible)return {version:'whop-order-sync-gated',...route,
+  manual_reconciliation_required:false,order_created:false};
+ if(typeof importer!=='function')return {version:'whop-order-sync-gated',
+  reason:'importer_unavailable',order_created:false,
+  order_creation_allowed:false,automatic_retry_allowed:false};
+ const payload={id:route.storeId,payment_id:route.payment};
+ let pre;
+ try {pre=await importer({...payload,action:'preview'});}
+ catch {return {version:'whop-order-sync-gated',reason:'preflight_unavailable',
+  manual_reconciliation_required:true,order_created:false,
+  automatic_retry_allowed:false};}
+ if(!pre||pre.order_import_ready!==true||pre.order_created!==false||
+   !Array.isArray(pre.blockers)||pre.blockers.length!==0)
+  return {version:'whop-order-sync-gated',reason:'import_preflight_blocked',
+   manual_reconciliation_required:false,order_created:false,
+   automatic_retry_allowed:false};
+ // Existing v25Import rereads Whop's actual payment and Shopify's lock before
+ // attempting OrderCreate. Ambiguous writes must not be retried automatically.
+ try {
+  const outcome=await importer({...payload,action:'create',confirm:route.payment});
+  return {version:'whop-order-sync-gated',reason:outcome?.order_created===true?
+   'order_created':'manual_reconciliation_required',
+   order_created:outcome?.order_created===true,
+   manual_reconciliation_required:outcome?.order_created!==true,
+   automatic_retry_allowed:false,
+   store_id:route.storeId,
+   order_id:outcome?.order_created===true?outcome.order_id:undefined};
+ }catch {
+  return {version:'whop-order-sync-gated',reason:'write_outcome_unknown',
+   order_created:false,manual_reconciliation_required:true,
+   automatic_retry_allowed:false};
+ }
+}
