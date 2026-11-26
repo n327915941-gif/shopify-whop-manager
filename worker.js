@@ -2029,6 +2029,61 @@ export default {
           shopify_order_created:false});
       }catch{return reply({paid:false,sandbox:true,reason:'whop_payment_verification_unavailable'},502);}
     }
+    // Authorized, read-only payment confirmation independent of Shopify order import.
+    // A successful provider payment must not be confused with eligibility to create
+    // an order for a different Shopify cart amount.
+    if(u.pathname==='/admin/sandbox-payment-check' && req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      let body;
+      try{
+        const raw=await req.text();
+        if(raw.length>1024)throw Error('Payload too long');
+        body=JSON.parse(raw);
+      }catch{return reply({error:'Invalid JSON'},400);}
+      const id=String(body?.id||''),payment=String(body?.payment_id||'');
+      if(!/^[A-Za-z0-9_-]{1,64}$/.test(id) ||
+        !/^pay_[A-Za-z0-9]{1,100}$/.test(payment))
+        return reply({error:'Invalid store or payment ID'},400);
+      const cfg=config(env),store=cfg.stores[id];
+      const whop=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||!whop?.enabled||whop.sandbox!==true)
+        return reply({error:'Active Sandbox association required'},409);
+      try{
+        const response=await fetch('https://sandbox-api.whop.com/api/v1/payments/'+encodeURIComponent(payment),{
+          method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
+          headers:{Authorization:'Bearer '+whop.api_key,Accept:'application/json',
+            'Api-Version-Date':'2026-11-23-3'}
+        });
+        if(!response.ok)return reply({verified:false,sandbox:true,
+          reason:'WHOP_PAYMENT_LOOKUP_HTTP_'+response.status},409);
+        const d=await response.json();
+        const account=d.company?.id??d.company_id??d.account_id;
+        const ownerVerified=account===whop.account_id;
+        const succeeded=d.id===payment&&d.status==='paid'&&d.substatus==='succeeded';
+        const verified=ownerVerified&&succeeded;
+        const savedPlan=String(store.whop_embed_test_plan_id||whop.embed_test_plan_id||'');
+        const paymentPlan=String(d.variant_id??d.variant?.id??'');
+        const paymentProduct=String(d.product_id??d.product?.id??'');
+        const amount=String(d.amount_charged?.amount??d.total?.amount??'');
+        const currency=String(d.amount_charged?.currency??d.total?.currency??d.currency??'').toUpperCase();
+        const isUsdOne=currency==='USD' && /^(?:1|1\\.0|1\\.00)$/.test(amount);
+        return reply({
+          verified,sandbox:true,payment_id:payment,
+          provider_status:String(d.status||'unknown'),
+          provider_substatus:String(d.substatus||'unknown'),
+          account_verified:ownerVerified,
+          saved_plan_match:paymentPlan?savedPlan===paymentPlan:null,
+          saved_product_match:paymentProduct?paymentProduct===whop.product_id:null,
+          charged_amount:amount||null,currency:currency||null,
+          separate_one_dollar_test:isUsdOne,
+          shopify_cart_paid:false,shopify_order_created:false,
+          shopify_order_creation_allowed:false,
+          reason:verified?'PROVIDER_PAYMENT_VERIFIED_NOT_SHOPIFY_CART':
+            'PROVIDER_PAYMENT_IDENTITY_OR_STATUS_UNVERIFIED'
+        },verified?200:409);
+      }catch{return reply({verified:false,sandbox:true,
+        reason:'WHOP_PAYMENT_VERIFICATION_UNAVAILABLE'},502);}
+    }
     // V26 quote: same signed Shopify App Proxy URL, sensitive address only in POST body.
     if(u.pathname==='/proxy/checkout' && req.method==='POST') {
       const proxy=await proxyCheck(u,env);
