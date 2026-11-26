@@ -2830,6 +2830,8 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
      result.currency?.toLowerCase()!=='usd' ||
      result.billing_type!=='one_time' ||
      result.billing_period!=null ||
+     !Number.isFinite(Number(result.initial_price)) ||
+     Number(result.initial_price)<0 ||
      (expectedPrice!==null && Number(result.initial_price)!==expectedPrice) ||
      Number(result.renewal_price||0)!==0) {
     throw Error('Whop plan ownership, currency, billing or subtotal mismatch');
