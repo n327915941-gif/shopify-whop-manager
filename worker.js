@@ -1878,6 +1878,19 @@ async function v25Import(req,c,env) {
     stage='whop';const r=await fetch('https://api.whop.com/api/v1/payments/'+encodeURIComponent(payment),{redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+w.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
     if(!r.ok)throw Error('lookup');const d=await r.json();
     if(d.id!==payment||(d.company?.id??d.company_id??d.account_id)!==w.account_id||d.status!=='paid'||d.substatus!=='succeeded')return reply({error:'Payment identity or status unverified'},409);
+    // Auto-sync may only import payments for the exact verified single
+    // Whop plan bound to this Shopify store. Never import unrelated Whop sales.
+    if(env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true' &&
+       s.enable_webhook_order_sync===true){
+      const plan=String(s.whop_embed_test_plan_id||w.embed_test_plan_id||'');
+      const products=Array.isArray(d.line_items)?d.line_items:[];
+      if(!/^plan_[A-Za-z0-9]+$/.test(plan) ||
+         d.variant_id!==plan || d.product_id!==w.product_id ||
+         !products.length ||
+         products.some(x=>x.variant_id!==plan))
+        return reply({error:'Whop payment does not match the bound checkout plan',
+          order_created:false,automatic_retry_allowed:false},409);
+    }
     const t=v25Totals(d), blockers=[...t.errors];
     if(s.variant_mapping && Object.keys(s.variant_mapping).length)blockers.push('mapped_write_not_supported');
     const email=[d.customer_email,d.customer?.email,d.user?.email].find(x=>typeof x==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));if(!email)blockers.push('email_unverified');
