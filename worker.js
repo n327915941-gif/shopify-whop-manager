@@ -1,4 +1,4 @@
-const VERSION = 'V22.1.0';
+const VERSION = 'V25.0.0';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -596,6 +596,7 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
     <input id="paymentInput" placeholder="pay_..." aria-label="Payment ID">
     <button id="paymentCheck">查询支付与订单关联</button>
     <pre id="paymentOut" hidden></pre>
+    <h2>V25 外部订单导入</h2><p>仅支持已核实零运费、零税、零折扣的独立商品。地址待确认，不自动发货。</p><button id="v25Preview">导入安全检查</button><button id="v25Create">正式导入</button>
   </section>
   <p>
     <small>
@@ -994,6 +995,15 @@ $('paymentCheck').onclick = async () => {
   } catch(e) { if (g === generation) out.textContent = e.message; }
   finally { if (g === generation) button.disabled = false; }
 };
+for (const action of ['preview','create']) {
+  const btn = $(action==='preview'?'v25Preview':'v25Create');
+  btn.onclick=async()=>{
+    const id=$('healthStore').value, payment=$('paymentInput').value.trim(), out=$('paymentOut'), g=generation;
+    if(action==='create'&&!confirm('确认创建真实 Shopify 订单？ '+id+' / '+payment))return;
+    btn.disabled=true;out.hidden=false;
+    try{const r=await fetch('/admin/external-import',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({id,payment_id:payment,action,confirm:action==='create'?payment:null})});const d=await r.json();if(g===generation)out.textContent=JSON.stringify(d,null,2);}catch(e){if(g===generation)out.textContent='请求失败；如已尝试写入，请先核对订单，勿重复提交。';}finally{btn.disabled=false;}
+  };
+}
 $('cartCheck').onclick = async () => {
   const g = generation;
   const id = $('healthStore').value;
@@ -1810,6 +1820,67 @@ function runSimulation() {
   });
   return {simulation:true,read_only:true,fixture_currency:'USD',fixture_amounts_minor:quote,fixture_total_minor:expected,results,passed:results.filter(r=>r.passed).length,total:results.length,order_preview:{synthetic:true,would_prepare_preview:results[0].passed,order_created:false},deduplication_scope:'single_simulation_only',deduplication:false,final_amount_verified:false,payment_enabled:false,automatic_order_sync:false};
 }
+// V25: conservative external sale import; never retry an ambiguous write.
+function v25Totals(d) {
+  const currency=String(d.currency||'').toUpperCase();
+  const errors=[];
+  const scale=({USD:2,EUR:2,GBP:2,CAD:2,AUD:2,JPY:0})[currency];
+  const minor=m=>{
+    if(scale===undefined || !m || String(m.currency).toUpperCase()!==currency || m.decimals!==scale || typeof m.amount!=='string' || !/^\d{1,12}(?:\.\d{1,3})?$/.test(m.amount)) return null;
+    const [a,b='']=m.amount.split('.'); if(b.length>scale)return null;
+    return BigInt(a)*10n**BigInt(scale)+BigInt(b.padEnd(scale,'0')||'0');
+  };
+  const fmt=n=>{const s=n.toString().padStart(scale+1,'0');return scale?s.slice(0,-scale)+'.'+s.slice(-scale):s;};
+  const total=minor(d.total), charged=minor(d.amount_charged), sub=minor(d.subtotal), tax=minor(d.tax_amount), refund=minor(d.refunded_amount);
+  const shipping=minor(d.shipping_amount);
+  if(total===null||total<=0n||charged!==total||sub===null||tax===null||refund!==0n) errors.push('payment_amounts_unverified');
+  if(shipping===null)errors.push('shipping_amount_unverified');
+  const rows=[];let sum=0n;
+  if(!Array.isArray(d.line_items)||!d.line_items.length||d.line_items.length>20)errors.push('line_items_unverified');
+  for(const x of (Array.isArray(d.line_items)?d.line_items:[])){
+    const a=minor(x.subtotal), b=minor(x.discount_amount), q=x.quantity;
+    if(a===null||b!==0n||!Number.isSafeInteger(q)||q<1||q>999||typeof x.product_title!=='string'||!x.product_title.trim()||a%BigInt(q)!==0n){errors.push('unsupported_line_amount_or_discount');continue;}
+    sum+=a;rows.push({title:x.product_title,quantity:q,priceSet:{shopMoney:{amount:fmt(a/BigInt(q)),currencyCode:currency}},requiresShipping:true});
+  }
+  if(sum!==sub||total===null||tax===null||shipping===null||sum+tax+shipping!==total)errors.push('total_components_mismatch');
+  // Initial write scope deliberately excludes nonzero tax/shipping until allocation is verified.
+  if(tax!==0n||shipping!==0n)errors.push('tax_or_shipping_allocation_not_supported');
+  return {currency,errors:[...new Set(errors)],rows,total:total===null?null:fmt(total),shipping_amount_verified:shipping!==null,full_totals_verified:errors.length===0};
+}
+async function v25Import(req,c,env) {
+  let stage='input', locked=false;
+  try {
+    const raw=await req.text();if(raw.length>4096)return reply({error:'Input too long'},400);
+    const b=JSON.parse(raw), id=b.id, payment=b.payment_id;
+    if(!own(c.stores,id)||!c.stores[id].enabled||!/^pay_[A-Za-z0-9]{1,100}$/.test(payment||''))return reply({error:'Invalid store or payment'},400);
+    const s=c.stores[id],w=c.whops[s.whop_profile];if(!w.enabled)return reply({error:'Disabled profile'},400);
+    stage='whop';const r=await fetch('https://api.whop.com/api/v1/payments/'+encodeURIComponent(payment),{redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+w.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
+    if(!r.ok)throw Error('lookup');const d=await r.json();
+    if(d.id!==payment||(d.company?.id??d.company_id??d.account_id)!==w.account_id||d.status!=='paid'||d.substatus!=='succeeded')return reply({error:'Payment identity or status unverified'},409);
+    const t=v25Totals(d), blockers=[...t.errors];
+    if(s.variant_mapping && Object.keys(s.variant_mapping).length)blockers.push('mapped_write_not_supported');
+    const email=[d.customer_email,d.customer?.email,d.user?.email].find(x=>typeof x==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));if(!email)blockers.push('email_unverified');
+    stage='token';const tr=await fetch('https://'+s.domain+'/admin/oauth/access_token',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json'},body:JSON.stringify({grant_type:'client_credentials',client_id:s.client_id,client_secret:s.client_secret})});if(!tr.ok)throw Error('token');const token=(await tr.json()).access_token;if(!token)throw Error('token');
+    const gql=async(query,variables)=>{const g=await fetch('https://'+s.domain+'/admin/api/2026-10/graphql.json',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},body:JSON.stringify({query,variables})});if(!g.ok)throw Error('graphql');const j=await g.json();if(j.errors?.length||!j.data)throw Error('graphql');return j.data;};
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(payment));const key='p_'+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+    stage='lock_read';const data=await gql('query($key:String!){shop{id currencyCode metafield(namespace:"whop_sync",key:$key){value compareDigest}} orders(first:10,query:"tag:whop_external"){nodes{id metafield(namespace:"whop_sync",key:"payment_id"){value}}}}',{key});
+    if(!data.shop?.id||!Array.isArray(data.orders?.nodes))throw Error('lock read');
+    if(data.shop.currencyCode!==t.currency)blockers.push('shop_currency_mismatch');
+    if(data.shop.metafield||data.orders.nodes.some(o=>o.metafield?.value===payment))blockers.push('existing_lock_or_order');
+    if(s.enable_order_import!==true)blockers.push('manual_import_disabled');
+    const preview={version:VERSION,store:id,payment_id:payment,total:t.total,currency:t.currency,full_totals_verified:t.full_totals_verified,shipping_amount_verified:t.shipping_amount_verified,lock_present:!!data.shop.metafield,blockers,order_import_ready:!blockers.length,order_created:false};
+    if(b.action==='preview')return reply(preview);
+    if(b.action!=='create'||b.confirm!==payment||blockers.length)return reply(preview,409);
+    stage='lock_write';const lock=await gql('mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){metafields{id compareDigest} userErrors{code field message}}}',{m:[{ownerId:data.shop.id,namespace:'whop_sync',key,type:'single_line_text_field',value:'pending',compareDigest:null}]});
+    if(lock.metafieldsSet?.userErrors?.length||!lock.metafieldsSet?.metafields?.[0]?.compareDigest)return reply({error:'Lock not acquired; no order attempted'},409);locked=true;
+    stage='order_create';const order={currency:t.currency,lineItems:t.rows,email,financialStatus:'PAID',tags:['whop_external','address_review_required'],sourceName:'whop',metafields:[{namespace:'whop_sync',key:'payment_id',type:'single_line_text_field',value:payment}],transactions:[{kind:'SALE',status:'SUCCESS',gateway:'Whop',amountSet:{shopMoney:{amount:t.total,currencyCode:t.currency}}}]};
+    const result=await gql('mutation($order:OrderCreateOrderInput!,$options:OrderCreateOptionsInput){orderCreate(order:$order,options:$options){order{id name totalPriceSet{shopMoney{amount currencyCode}}} userErrors{field message}}}',{order,options:{sendReceipt:false,sendFulfillmentReceipt:false,inventoryBehaviour:'BYPASS'}});
+    const o=result.orderCreate?.order;if(!o?.id)return reply({error:'Order not confirmed; lock retained',stage,manual_reconciliation_required:true},409);
+    stage='lock_finalize';const final=await gql('mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){metafields{id} userErrors{code}}}',{m:[{ownerId:data.shop.id,namespace:'whop_sync',key,type:'single_line_text_field',value:o.id,compareDigest:lock.metafieldsSet.metafields[0].compareDigest}]});
+    return reply({version:VERSION,order_created:true,order_id:o.id,order_name:o.name,total:o.totalPriceSet?.shopMoney,lock_finalized:!!final.metafieldsSet?.metafields?.length,fulfillment_ready:false});
+  }catch{return reply({error:'Import operation failed',stage,manual_reconciliation_required:locked||stage==='lock_write',retry_automatically:false},502);}
+}
+
 export default {
   async fetch(req,env) {
     const u = new URL(req.url);
@@ -1825,6 +1896,10 @@ export default {
       );
     }
     // 其他接口仅允许 GET
+    if (u.pathname === '/admin/external-import' && req.method === 'POST') {
+      if (!await authorized(req,env)) return reply({error:'Unauthorized'},401);
+      try { return await v25Import(req,config(env),env); } catch { return reply({error:'Invalid configuration'},400); }
+    }
     if (req.method !== 'GET') {
       return reply({
         error: 'Method not allowed'
@@ -2027,7 +2102,7 @@ export default {
           product_id:scalar(d.product_id),variant_id:scalar(d.variant_id),line_items:lines,
           metadata_present:!!(d.metadata && typeof d.metadata==='object' && Object.keys(d.metadata).length),
           customer_email_present:emailPresent,billing_address_present:addressPresent(d.billing_address),shipping_address_present:addressPresent(d.shipping_address),
-          order_preview:{source:'whop_payment_snapshot',order_mode:mappingRequested?'mapped':'custom_line_items',custom_line_items_preview:!mappingRequested && itemsValid ? mapped.map(x=>({title:x.product_title,quantity:x.quantity,subtotal:x.subtotal,discount_amount:x.discount_amount})) : null,totals_diagnostic:totalsDiagnostic,address_diagnostic:addressDiagnostic,fulfillment_blockers:fulfillmentBlockers,fulfillment_ready:false,payment_success_verified:successful,refund_clear:unrefunded,shopify_variant_mapping_configured:mappingConfigured,shopify_variant_mapping_verified:mappingVerified,mapping_snapshot:mappingSnapshot,inventory_verified:false,mapped_items:mapped,order_import_ready:false,order_created:false,blockers},
+          order_preview:{source:'whop_payment_snapshot',order_mode:mappingRequested?'mapped':'custom_line_items',custom_line_items_preview:!mappingRequested && itemsValid ? mapped.map(x=>({title:x.product_title,quantity:x.quantity,subtotal:x.subtotal,discount_amount:x.discount_amount})) : null,totals_diagnostic:{...totalsDiagnostic,v25:{...v25Totals(d),rows:undefined}},address_diagnostic:addressDiagnostic,fulfillment_blockers:fulfillmentBlockers,fulfillment_ready:false,payment_success_verified:successful,refund_clear:unrefunded,shopify_variant_mapping_configured:mappingConfigured,shopify_variant_mapping_verified:mappingVerified,mapping_snapshot:mappingSnapshot,inventory_verified:false,mapped_items:mapped,order_import_ready:false,order_created:false,blockers},
           order_audit:audit,order_link_verified:false,amount_match_verified:false,deduplication:false,payment_enabled:false,automatic_order_sync:false});
       } catch { return reply({error:'Payment diagnostic failed'},502); }
     }
