@@ -1,0 +1,20 @@
+name: V49 Whop Payment Time Window
+on:
+  pull_request:
+    paths:
+      - 'v49-payment-time-window.js'
+      - 'tests/v49-payment-time-window.test.js'
+      - '.github/workflows/v49-time-window.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v49-payment-time-window.js
+      - run: node --test tests/v47-reconciliation-state.test.js tests/v48-payment-lock.test.js tests/v49-payment-time-window.test.js
