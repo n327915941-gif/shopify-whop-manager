@@ -11,9 +11,22 @@
     if (el instanceof HTMLAnchorElement && /^\/checkout(?:[?#]|$)/.test(el.getAttribute('href') || '')) return true;
     return /^(checkout|check out)$/i.test((el.textContent || el.value || '').replace(/\s+/g,' ').trim());
   };
+  // Only the Shopify cart page or the cart drawer may redirect.
+  // Product-page Add to cart, Shop Pay, PayPal and Google Pay remain native.
+  const CART_CONTAINERS = [
+    'form[action*="/cart"]',
+    'cart-drawer',
+    'cart-drawer-component',
+    '#CartDrawer',
+    '#cart-drawer',
+    '.cart-drawer',
+    '[data-cart-drawer]',
+    '[id*="cart-drawer"]',
+    '[class*="cart-drawer"]'
+  ].join(', ');
   const inCart = el =>
-    location.pathname.startsWith('/cart') ||
-    !!el.closest('form[action*="/cart"], cart-drawer, .cart-drawer, [data-cart-drawer]');
+    /^\/cart(?:\/|$)/.test(location.pathname) ||
+    !!el.closest(CART_CONTAINERS);
 
   async function goToPreview() {
     if (redirecting) return;
