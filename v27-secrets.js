@@ -7,6 +7,21 @@ const FIELDS = {
 };
 const SENSITIVE=new Set(['client_secret','api_key','webhook_secret','client_id','storefront_access_token']);
 function objectValue(v) {return v !== null && typeof v === 'object' && !Array.isArray(v);}
+function safeCloudflareFailure(response,payload) {
+  // Cloudflare errors can include sensitive request context: never echo messages.
+  const codes=Array.isArray(payload?.errors)?
+    payload.errors.map(e=>Number(e?.code)).filter(Number.isSafeInteger).slice(0,5):[];
+  const status=Number(response?.status)||502;
+  let reason='CLOUDFLARE_WRITE_REJECTED';
+  if(status===401 || codes.includes(10000))reason='CLOUDFLARE_TOKEN_AUTH_FAILED';
+  else if(status===403)reason='CLOUDFLARE_PERMISSION_DENIED';
+  else if(status===404)reason='CLOUDFLARE_ACCOUNT_OR_WORKER_NOT_FOUND';
+  else if(status===429)reason='CLOUDFLARE_RATE_LIMIT';
+  else if(status===400)reason='CLOUDFLARE_SECRET_REQUEST_INVALID';
+  return {error:'Cloudflare rejected the secret update',reason,
+    cloudflare_http_status:status,cloudflare_error_codes:codes};
+}
+
 export function credentialWriteReady(env) {
   return typeof env.CLOUDFLARE_MANAGEMENT_TOKEN==='string' && env.CLOUDFLARE_MANAGEMENT_TOKEN.length>30 &&
     /^[0-9a-f]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID||'');
@@ -44,7 +59,7 @@ export async function deleteCredentialProfile(env,body,requestFetch=fetch) {
   let data;
   try{data=await response.json();}catch{data=null;}
   if(!response.ok||data?.success!==true)
-    return {status:502,result:{error:'Cloudflare rejected the update'}};
+    return {status:502,result:safeCloudflareFailure(response,data)};
   return {status:200,result:{success:true,deleted:true,id,kind,secret,
     note:'Refresh inventory after the Cloudflare secret update'}};
 }
@@ -131,7 +146,7 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   let result;
   try{result=await response.json();}catch{result=null;}
   if(!response.ok || result?.success!==true)
-    return {ok:false,status:502,result:{error:'Cloudflare rejected the secret update. Check token scopes and deployment state'}};
+    return {ok:false,status:502,result:safeCloudflareFailure(response,result)};
   return {ok:true,status:200,result:{success:true,secret:name,id,fields_updated:Object.keys(patch),
     note:'Cloudflare saved encrypted secret; refresh configuration after deployment'}};
 }
