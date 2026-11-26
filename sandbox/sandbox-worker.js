@@ -219,7 +219,7 @@ export function summarizeSandboxReceipt(payment,expectedId,companyId) {
   const currency=typeof payment.currency==='string'?payment.currency.toLowerCase():null;
   const isPaid=status==='paid'&&substatus==='succeeded';
   const isExact=currency==='usd'&&amount!==null&&
-    /^1(?:\\.0{1,2})?$/.test(amount);
+    /^1(?:\.0{1,2})?$/.test(amount);
   return {
     verified:isPaid&&isExact&&planId===EMBED_PLAN,
     reason:!isPaid?'payment_not_confirmed':
