@@ -2428,6 +2428,9 @@ export default {
           currency:p.currency||null,base_price:p.initial_price??null,
           provider_variant_status:typeof p.status==='string'?p.status:null,
           provider_variant_visibility:typeof p.visibility==='string'?p.visibility:null,
+          provider_release_method:typeof p.release_method==='string'?p.release_method:null,
+          provider_purchase_url_available:typeof p.purchase_url==='string' && /^https:\/\//.test(p.purchase_url),
+          provider_stock_available:p.unlimited_stock===true?true:(typeof p.stock==='number'?p.stock>0:null),
           provider_variant_active:typeof p.active==='boolean'?p.active:null,
           provider_variant_available:typeof p.available==='boolean'?p.available:null,
           provider_variant_metadata_present:{
@@ -2436,6 +2439,13 @@ export default {
           },
           test_enabled:store.whop_embed_test_enabled===true,
           can_quote_payment:account_match&&product_match&&p.billing_type==='one_time'&&p.currency==='usd',
+          provider_checkout_preconditions:{
+            visibility:typeof p.visibility==='string'?p.visibility:'not_returned',
+            release_method:typeof p.release_method==='string'?p.release_method:'not_returned',
+            plan_type:typeof p.plan_type==='string'?p.plan_type:'not_returned',
+            unlimited_stock:p.unlimited_stock===true,
+            stock:typeof p.stock==='number'?p.stock:null
+          },
           note:'Informational only. Final Shopify shipping/tax/discount and Whop tax must still match. No order will be created.'
         });
       }catch{return reply({configured:true,connected:false,error:'Whop variant API could not be reached'},502);}
