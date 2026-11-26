@@ -27,7 +27,7 @@ r=await processWhopPaymentEvent(event,profile,config,env,async payload=>{
  calls.push(payload);
  if(payload.action==='preview')return {order_import_ready:true,
   order_created:false,blockers:[]};
- return {order_created:true,order_id:'gid://shopify/Order/12345'};
+ return {order_created:true,lock_finalized:true,order_id:'gid://shopify/Order/12345'};
 });
 assert.equal(r.order_created,true);assert.equal(calls.length,2);
 assert.deepEqual(calls[0],{id:'store_01',payment_id:payment,action:'preview'});
@@ -49,3 +49,13 @@ assert.equal(ambiguous.automatic_retry_allowed,false);
 const leak=JSON.stringify(ambiguous);
 assert.equal(leak.includes(payment),false);
 console.log('PASS: verified event routing and opt-in gates, unknown writes require manual reconciliation');
+
+const notFinal=await processWhopPaymentEvent(event,profile,config,env,
+ async payload=>payload.action==='preview'?
+  {order_import_ready:true,order_created:false,blockers:[]}:
+  {order_created:true,lock_finalized:false,
+   order_id:'gid://shopify/Order/9876'});
+assert.equal(notFinal.order_created,true);
+assert.equal(notFinal.manual_reconciliation_required,true);
+assert.equal(notFinal.reason,'created_lock_not_finalized');
+assert.equal(notFinal.automatic_retry_allowed,false);
