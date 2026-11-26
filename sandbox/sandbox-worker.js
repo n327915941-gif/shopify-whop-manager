@@ -110,11 +110,106 @@ el('connection').addEventListener('click',()=>run('api-check'));
 el('catalog').addEventListener('click',()=>run('catalog'));
 })();
 </script></body></html>`;
+const EMBED_PLAN='plan_qPTerllrdvJsJ';
+const EMBED_PRODUCT='prod_MLz3uYzYkWZ3w';
+const EMBED_COMPANY='biz_ukZR6ReoaEcKAE';
+export function sandboxPlanReady(catalog) {
+  const products=catalog?.products,plans=catalog?.plans;
+  const product=products?.items?.find(x=>x.id===EMBED_PRODUCT);
+  const plan=plans?.items?.find(x=>x.id===EMBED_PLAN);
+  return products?.ok===true && plans?.ok===true &&
+    catalog?.company_id===EMBED_COMPANY && product?.visibility==='visible' &&
+    product?.default_plan_id===EMBED_PLAN &&
+    plan?.product_id===EMBED_PRODUCT && plan?.visibility==='visible' &&
+    plan?.plan_type==='one_time' && plan?.currency==='usd' &&
+    Number(plan?.initial_price)===1 && Number(plan?.renewal_price)===0 &&
+    plan?.billing_period===null;
+}
+// The official Whop non-React Elements SDK must explicitly use sandbox.
+// No token or customer data is inserted into source code or HTML.
+const EMBED_HTML=String.raw`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whop Sandbox · Elements 嵌入测试</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#152334;background:#f4f7fb}
+body{max-width:850px;margin:28px auto;padding:0 15px}
+main{background:white;padding:24px;border:1px solid #dce4ee;border-radius:14px}
+h1{font-size:23px}p{line-height:1.6}
+input{box-sizing:border-box;padding:13px;width:100%;border:1px solid #abbdd0;border-radius:8px}
+button{background:#155caa;color:white;border:0;border-radius:8px;padding:13px 18px;
+font-weight:650;margin-top:12px;cursor:pointer}
+button:disabled{opacity:.5}
+#checkout{margin:20px 0;min-height:480px}
+#log{padding:12px;background:#f3f6fa;border-radius:8px;
+white-space:pre-wrap;overflow-wrap:anywhere}
+.note{color:#9c5608}.price{font-weight:700}
+</style></head><body><main>
+<h1>Whop 官方 Elements · Sandbox 测试</h1>
+<p>商户 Bright Loom · Shopify Checkout Test · <span class="price">$1.00 USD / One-time</span></p>
+<p class="note">这里仅测试 Whop Sandbox，不会自动创建 Shopify 订单。
+请勿输入真实银行卡。确认要进行模拟付款后，才操作组件中的测试支付。</p>
+<label for="token">SANDBOX_CHECK_TOKEN（仅验证测试 Plan，页面不保存）</label>
+<input id="token" type="password" autocomplete="off" placeholder="粘贴测试令牌">
+<button id="start" type="button">验证 Plan 并加载 Whop Sandbox 组件</button>
+<div id="log" role="status">尚未加载支付组件。</div>
+<div id="checkout"></div>
+<p><a href="/panel">返回 Sandbox 诊断面板</a></p></main>
+<script>
+(()=>{
+'use strict';
+const button=document.getElementById('start'),log=document.getElementById('log');
+const target=document.getElementById('checkout');
+button.addEventListener('click',async()=>{
+ const token=document.getElementById('token').value;
+ if(token.length<32){log.textContent='请输入 SANDBOX_CHECK_TOKEN';return;}
+ button.disabled=true;log.textContent='正在通过 Sandbox API 核对测试商品和价格…';
+ try{
+  const response=await fetch('/embed-check',{headers:{'X-Sandbox-Check-Token':token},
+   cache:'no-store'});
+  const r=await response.json();
+  if(!response.ok || r.ready!==true){
+   log.textContent='验证未通过：'+(r.reason||'unknown')+' / HTTP '+response.status;
+   button.disabled=false;return;
+  }
+  document.getElementById('token').value='';
+  log.textContent='价格及商户验证通过。正在载入官方 Whop Elements…';
+  const script=document.createElement('script');
+  script.src='https://cdn.whop.com/elements/amber/elements.js';
+  script.setAttribute('data-whop-elements','');
+  script.async=true;
+  script.onerror=()=>{log.textContent='官方 Elements 脚本加载失败，请检查网络或浏览器控制台。';button.disabled=false;};
+  script.onload=()=>{
+    try{
+      if(typeof window.WhopElements!=='function')throw Error('Elements SDK unavailable');
+      const sdk=window.WhopElements({environment:'sandbox'});
+      const checkout=sdk.checkout.create({
+        plan:'plan_qPTerllrdvJsJ',
+        returnUrl:location.origin+'/embed-complete',
+        metadata:{sandbox_test:'shopify_whop_embed_preview'}
+      });
+      checkout.create('checkout').mount('#checkout');
+      log.textContent='已调用 Whop Elements Sandbox 嵌入接口。请检查下面是否完整显示付款表单；这不是已完成支付的证明。';
+    }catch{log.textContent='Elements 初始化失败。请截图并检查浏览器控制台。';button.disabled=false;}
+  };
+  document.head.append(script);
+ }catch{log.textContent='验证请求失败，请检查 Worker 或网络。';button.disabled=false;}
+});
+})();
+</script></body></html>`;
+
 export function createSandboxHandler(fetchImpl=fetch){
   return async function handler(request,env){
     const url=new URL(request.url);
     if(request.method!=='GET')return reply({error:'Method not allowed'},405);
     if(url.pathname==='/' || url.pathname==='/panel')return new Response(PANEL,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"}});
+    if(url.pathname==='/embed')return new Response(EMBED_HTML,{headers:{
+      'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+      'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+      'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' https://cdn.whop.com; style-src 'unsafe-inline'; connect-src 'self' https:; frame-src https:; img-src https: data:; font-src https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    }});
+    if(url.pathname==='/embed-complete')return reply({mode:'sandbox',
+      message:'Checkout returned. Confirm payment independently from Whop Sandbox dashboard.',
+      shopify_order_created:false});
     if(url.pathname==='/health')return reply({
       mode:'sandbox',read_only:true,payments_enabled:false,order_sync:false,
       database_required:false,
@@ -123,12 +218,29 @@ export function createSandboxHandler(fetchImpl=fetch){
       company_id_configured:businessValid(env.WHOP_SANDBOX_COMPANY_ID),
       check_token_configured:tokenValid(env.SANDBOX_CHECK_TOKEN)
     });
-    if(!['/api-check','/catalog'].includes(url.pathname))return reply({error:'Not found'},404);
+    if(!['/api-check','/catalog','/embed-check'].includes(url.pathname))return reply({error:'Not found'},404);
     if(!tokenValid(env.SANDBOX_CHECK_TOKEN)||
       request.headers.get('X-Sandbox-Check-Token')!==env.SANDBOX_CHECK_TOKEN)
       return reply({error:'Unauthorized'},401);
     if(!env.WHOP_SANDBOX_API_KEY||!businessValid(env.WHOP_SANDBOX_COMPANY_ID))
       return reply({error:'Missing sandbox key or company ID'},503);
+    if(url.pathname==='/embed-check') {
+      if(env.WHOP_SANDBOX_COMPANY_ID!==EMBED_COMPANY)
+        return reply({ready:false,reason:'wrong_sandbox_business'},409);
+      const [products,variants]=await Promise.all([
+        callSandbox(env,'products',{},fetchImpl),
+        callSandbox(env,'variants',{},fetchImpl)
+      ]);
+      const catalog={company_id:env.WHOP_SANDBOX_COMPANY_ID,
+        products:summarizeCatalog({endpoint:'products',result:products,
+          status:products.status,companyId:env.WHOP_SANDBOX_COMPANY_ID}),
+        plans:summarizeCatalog({endpoint:'variants',result:variants,
+          status:variants.status,companyId:env.WHOP_SANDBOX_COMPANY_ID})};
+      const ready=sandboxPlanReady(catalog);
+      return reply({mode:'sandbox',ready,reason:ready?'verified_sandbox_plan':'plan_or_price_mismatch',
+        plan_id:ready?EMBED_PLAN:null,amount_usd:ready?'1.00':null,
+        payments_are_sandbox_only:true,automatic_order_sync:false},ready?200:409);
+    }
     if(url.pathname==='/api-check'){
       const result=await callSandbox(env,'payments',{},fetchImpl);
       return reply({mode:'sandbox',read_only:true,api_host:'sandbox-api.whop.com',
