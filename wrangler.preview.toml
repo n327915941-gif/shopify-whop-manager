@@ -5,3 +5,8 @@ workers_dev = true
 
 [observability]
 enabled = true
+
+# Public plan identifier from the earlier Whop integration; no API key stored here.
+# This is an isolated test checkout; purchases may charge real money.
+[vars]
+WHOP_TEST_PLAN_ID = "plan_poCgMsru6XHcv"
