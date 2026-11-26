@@ -1,4 +1,4 @@
-const VERSION = 'V21.0.0';
+const VERSION = 'V22.0.0';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -592,7 +592,7 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
     <button id="simulationCheck">运行全部模拟测试</button>
     <pre id="simulationOut" hidden></pre>
     <h2>Whop 支付记录只读诊断</h2>
-    <p>使用上方选定店铺的绑定账户。仅查询已有支付，不创建支付或订单。商品映射可在 SHOPIFY_STORES 的 variant_mapping 中配置（Whop plan ID 对应 Shopify 数字 Variant ID），V21 查询时实时核验目标规格是否存在及商品状态；库存仅为汇总快照。</p>
+    <p>使用上方选定店铺的绑定账户。仅查询已有支付，不创建支付或订单。无商品映射时预演自定义商品；缺少收货地址时禁止发货。商品映射可在 SHOPIFY_STORES 的 variant_mapping 中配置（Whop plan ID 对应 Shopify 数字 Variant ID），V21 查询时实时核验目标规格是否存在及商品状态；库存仅为汇总快照。</p>
     <input id="paymentInput" placeholder="pay_..." aria-label="Payment ID">
     <button id="paymentCheck">查询支付与订单关联</button>
     <pre id="paymentOut" hidden></pre>
@@ -1963,17 +1963,19 @@ export default {
         const blockers = ['external_order_totals_unverified','persistent_deduplication_unavailable'];
         if (!successful) blockers.push('payment_not_successful');
         if (!unrefunded) blockers.push('refund_status_not_clear');
-        if (!addressPresent(d.shipping_address)) blockers.push('shipping_address_unverified');
+        const shippingPresent = addressPresent(d.shipping_address);
+        const fulfillmentBlockers = shippingPresent ? [] : ['shipping_address_unverified'];
         const mapping = store.variant_mapping;
         const mapped = (lines || []).map(line => {
           const key = line.variant_id;
           const target = typeof key === 'string' && mapping && own(mapping,key) ? mapping[key] : null;
           return {...line,shopify_variant_id:typeof target === 'string' && /^\d{1,20}$/.test(target) ? target : null};
         });
+        const mappingRequested = mapped.some(x=>x.shopify_variant_id !== null || (mapping && own(mapping,x.variant_id)));
         const mappingConfigured = mapped.length > 0 && mapped.every(x=>x.shopify_variant_id && Number.isSafeInteger(x.quantity) && x.quantity>0);
         let mappingVerified = false, mappingSnapshot = null;
-        if (!mappingConfigured) blockers.push('shopify_variant_mapping_missing');
-        else {
+        if (mappingRequested && !mappingConfigured) blockers.push('shopify_variant_mapping_missing');
+        if (mappingConfigured) {
           const quantities = new Map();
           for (const line of mapped) {
             const gid = 'gid://shopify/ProductVariant/'+line.shopify_variant_id;
@@ -1988,7 +1990,19 @@ export default {
             if (mappingSnapshot.currency.toLowerCase() !== String(d.currency).toLowerCase()) blockers.push('shop_currency_mismatch');
           } catch { blockers.push('shopify_mapping_lookup_failed'); }
         }
-        if (!mappingVerified) blockers.push('shopify_variant_mapping_unverified');
+        if (mappingRequested && !mappingVerified) blockers.push('shopify_variant_mapping_unverified');
+        const itemsValid = mapped.length > 0 && mapped.every(x=>present(x.product_title) && Number.isSafeInteger(x.quantity) && x.quantity>0 && x.subtotal && x.discount_amount);
+        if (!itemsValid) blockers.push('external_line_items_unverified');
+        const currency = String(d.currency || '').toLowerCase();
+        const minor = m => {
+          if (!m || String(m.currency).toLowerCase()!==currency || m.decimals!==2 || !/^\d{1,15}(?:\.\d{1,2})?$/.test(m.amount)) return null;
+          const [a,b=''] = m.amount.split('.'); return BigInt(a)*100n+BigInt(b.padEnd(2,'0'));
+        };
+        const t=minor(total), cAmount=minor(charged), sub=minor(money(d.subtotal)), tax=minor(money(d.tax_amount));
+        const parts = mapped.map(x=>[minor(x.subtotal),minor(x.discount_amount)]);
+        const zeroDiscount = parts.length>0 && parts.every(([a,b])=>a!==null && b===0n);
+        const arithmeticMatch = successful && itemsValid && currency==='usd' && t!==null && t>0n && cAmount===t && sub!==null && tax!==null && zeroDiscount && parts.reduce((a,p)=>a+p[0],0n)===sub && sub+tax===t;
+        const totalsDiagnostic = {arithmetic_match:arithmeticMatch,scope:'usd_zero_discount_subtotal_plus_tax',shipping_amount_verified:false,full_totals_verified:false};
         if (!audit.connected) blockers.push('order_audit_unavailable');
         if (audit.exact_payment_candidates?.length) blockers.push('existing_order_candidate');
         const emailPresent = [d.customer_email,d.customer?.email,d.user?.email].some(present);
@@ -2000,7 +2014,7 @@ export default {
           product_id:scalar(d.product_id),variant_id:scalar(d.variant_id),line_items:lines,
           metadata_present:!!(d.metadata && typeof d.metadata==='object' && Object.keys(d.metadata).length),
           customer_email_present:emailPresent,billing_address_present:addressPresent(d.billing_address),shipping_address_present:addressPresent(d.shipping_address),
-          order_preview:{source:'whop_payment_snapshot',payment_success_verified:successful,refund_clear:unrefunded,shopify_variant_mapping_configured:mappingConfigured,shopify_variant_mapping_verified:mappingVerified,mapping_snapshot:mappingSnapshot,inventory_verified:false,mapped_items:mapped,order_import_ready:false,order_created:false,blockers},
+          order_preview:{source:'whop_payment_snapshot',order_mode:mappingRequested?'mapped':'custom_line_items',custom_line_items_preview:!mappingRequested && itemsValid ? mapped.map(x=>({title:x.product_title,quantity:x.quantity,subtotal:x.subtotal,discount_amount:x.discount_amount})) : null,totals_diagnostic:totalsDiagnostic,fulfillment_blockers:fulfillmentBlockers,fulfillment_ready:false,payment_success_verified:successful,refund_clear:unrefunded,shopify_variant_mapping_configured:mappingConfigured,shopify_variant_mapping_verified:mappingVerified,mapping_snapshot:mappingSnapshot,inventory_verified:false,mapped_items:mapped,order_import_ready:false,order_created:false,blockers},
           order_audit:audit,order_link_verified:false,amount_match_verified:false,deduplication:false,payment_enabled:false,automatic_order_sync:false});
       } catch { return reply({error:'Payment diagnostic failed'},502); }
     }
