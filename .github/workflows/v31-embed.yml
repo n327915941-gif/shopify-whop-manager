@@ -1,0 +1,22 @@
+name: V31 Whop Embed Diagnostics
+on:
+  pull_request:
+    paths:
+      - 'v26-client.js'
+      - 'tests/v31-whop-embed.test.js'
+      - '.github/workflows/v31-embed.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check
+        run: node --check v26-client.js
+      - name: Embed regression tests
+        run: node --test tests/v31-whop-embed.test.js
