@@ -1,4 +1,3 @@
-import {DYNAMIC_CHECKOUT_ADMIN_UI} from './dynamic-admin-ui.js';
 // Progressive enhancement of existing legacy manager and dashboard, preserving all API functions.
 const EXTRA_CSS=String.raw`<style id="v27-style">
 :root{color-scheme:light}
@@ -754,6 +753,61 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    '<button type="button" id="v100create" disabled>创建 Shopify 测试订单</button>'+
    '<div id="v100result" role="status" style="white-space:pre-wrap;margin:12px 0"></div>';
  $('accounts').insertBefore(lab,associations);
+ // Bind this preflight inside the main manager script: no second-script race.
+ const checkPanel=document.createElement('details');
+ checkPanel.style.cssText='margin:12px 0;padding:12px;border:1px solid #dce3ed;border-radius:8px;background:#f8fbff';
+ checkPanel.innerHTML='<summary>动态 Shopify → Whop 结账预检（不付款）</summary>'+
+   '<p>输入 Shopify Checkout 返回的完整 ci_ ID。</p>'+
+   '<input id="v118intent" placeholder="ci_..." style="width:min(100%,400px)">'+
+   ' <button id="v118check" type="button">检查结账配置</button>'+
+   '<div id="v118result" role="status" aria-live="polite" style="padding:10px 0;min-height:26px;white-space:pre-wrap;overflow-wrap:anywhere"></div>'+
+   '<hr><button id="v118scope" type="button">检查 Shopify 实际授权权限</button>'+
+   '<div id="v118scopeResult" role="status" style="padding:10px 0;white-space:pre-wrap"></div>';
+ lab.append(checkPanel);
+ const checkButton=$('v118check'),checkResult=$('v118result');
+ checkResult.textContent='预检按钮已就绪；不会付款或创建 Shopify 订单。';
+ const diagnosticPost=async(endpoint,payload,button,status)=>{
+   button.disabled=true;status.textContent='正在查询 Shopify…';
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+   try{
+     const response=await fetch(endpoint,{
+       method:'POST',cache:'no-store',credentials:'same-origin',signal:controller.signal,
+       headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
+       body:JSON.stringify(payload)
+     });
+     const data=await response.json().catch(()=>({reason:'WORKER_NON_JSON_RESPONSE'}));
+     return {response,data};
+   }catch(e){
+     status.textContent=e?.name==='AbortError'?'请求超时（20 秒）':
+       '请求失败：'+String(e?.message||'网络错误');
+     return null;
+   }finally{clearTimeout(timer);button.disabled=false;}
+ };
+ checkButton.addEventListener('click',async()=>{
+   checkResult.textContent='已收到点击，正在核对 ID…';
+   const id=$('v118intent').value.trim(),store=$('v100store')?.value;
+   if(!/^ci_[a-f0-9]{56}$/.test(id)||!store){
+     checkResult.textContent='请选择 Sandbox 店铺并输入完整 ci_ 结账意图。';return;
+   }
+   const r=await diagnosticPost('/admin/dynamic-checkout-preflight',
+     {store_id:store,intent_id:id},checkButton,checkResult);
+   if(!r)return;
+   checkResult.textContent=r.response.ok&&r.data.ok?
+     'Shopify 预检通过：$'+(r.data.amount_cents/100).toFixed(2)+
+     ' '+r.data.currency+'；'+r.data.items+' 行商品；未付款。':
+     '预检失败 HTTP '+r.response.status+'：'+String(r.data.reason||r.data.error||'未知错误');
+ });
+ $('v118scope').addEventListener('click',async()=>{
+   const b=$('v118scope'),out=$('v118scopeResult'),store=$('v100store')?.value;
+   if(!store){out.textContent='请先选择店铺。';return;}
+   const r=await diagnosticPost('/admin/shopify-scope-diagnostic',
+     {store_id:store},b,out);
+   if(!r)return;
+   out.textContent=r.response.ok&&r.data.ok?
+     (r.data.missing_scopes?.length?'未获批：'+r.data.missing_scopes.join(', '):
+       '必要权限均已获批'):
+     '检查失败 HTTP '+r.response.status+'：'+String(r.data.reason||r.data.error||'未知错误');
+ });
  const storePick=$('v100store'),paymentInput=$('v100payment'),
    createBtn=$('v100create'),resultBox=$('v100result');
  let allowedPayment='';
@@ -919,5 +973,5 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
 export function enhanceAdminHtml(html) {
   // Callbacks avoid JS String.replace interpreting $&, $' and $$ in embedded scripts.
   return html.replace('</head>',()=>EXTRA_CSS+'</head>')
-    .replace('</body>',()=>EXTRA_JS+DYNAMIC_CHECKOUT_ADMIN_UI+'</body>');
+    .replace('</body>',()=>EXTRA_JS+'</body>');
 }
