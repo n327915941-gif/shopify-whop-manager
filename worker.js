@@ -2843,6 +2843,9 @@ function v26RenderCartPreview(cart, whop = null) {
   if(start<0||end<0)throw Error('Preview layout unavailable');
   const html=base.slice(0,start)+'<div class="items">'+items+'</div>\n'+base.slice(end);
   let rendered=html
+    // Download the official Whop SDK as soon as the signed checkout HTML loads.
+    // Do not execute it or create a payable plan until the final amount is verified.
+    .replace('</head>', '<link rel="preload" as="script" href="https://js.whop.com/static/checkout/loader.js"></head>')
     .replace('<title>Checkout UI demonstration — no payments</title>',
       '<title>Secure Shopify × Whop Checkout</title>')
     .replace('<div class="brand">Your store</div>',
