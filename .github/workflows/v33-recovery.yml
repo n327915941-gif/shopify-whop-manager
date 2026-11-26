@@ -1,0 +1,23 @@
+name: V33 Shopify Lock Recovery Tests
+on:
+  pull_request:
+    paths:
+      - 'worker.js'
+      - 'v33-import-safety.js'
+      - 'tests/v33-*.test.js'
+      - '.github/workflows/v33-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check syntax
+        run: node --check worker.js && node --check v33-import-safety.js
+      - name: Run Shopify recovery policy tests
+        run: node --test tests/v33-import-safety.test.js

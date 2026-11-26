@@ -1,3 +1,4 @@
+import {assessCreatedOrder,assessFinalLock} from './v33-import-safety.js';
 import {enhanceAdminHtml} from './admin-v27.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
@@ -1853,7 +1854,7 @@ function v25Totals(d) {
   return {currency,errors:[...new Set(errors)],rows,total:total===null?null:fmt(total),shipping_amount_verified:shipping!==null,full_totals_verified:errors.length===0};
 }
 async function v25Import(req,c,env) {
-  let stage='input', locked=false;
+  let stage='input', locked=false, createdOrder=null;
   try {
     const raw=await req.text();if(raw.length>4096)return reply({error:'Input too long'},400);
     const b=JSON.parse(raw), id=b.id, payment=b.payment_id;
@@ -1880,10 +1881,26 @@ async function v25Import(req,c,env) {
     if(lock.metafieldsSet?.userErrors?.length||!lock.metafieldsSet?.metafields?.[0]?.compareDigest)return reply({error:'Lock not acquired; no order attempted'},409);locked=true;
     stage='order_create';const order={currency:t.currency,lineItems:t.rows,email,financialStatus:'PAID',tags:['whop_external','address_review_required'],sourceName:'whop',metafields:[{namespace:'whop_sync',key:'payment_id',type:'single_line_text_field',value:payment}],transactions:[{kind:'SALE',status:'SUCCESS',gateway:'Whop',amountSet:{shopMoney:{amount:t.total,currencyCode:t.currency}}}]};
     const result=await gql('mutation($order:OrderCreateOrderInput!,$options:OrderCreateOptionsInput){orderCreate(order:$order,options:$options){order{id name totalPriceSet{shopMoney{amount currencyCode}}} userErrors{field message}}}',{order,options:{sendReceipt:false,sendFulfillmentReceipt:false,inventoryBehaviour:'BYPASS'}});
-    const o=result.orderCreate?.order;if(!o?.id)return reply({error:'Order not confirmed; lock retained',stage,manual_reconciliation_required:true},409);
-    stage='lock_finalize';const final=await gql('mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){metafields{id} userErrors{code}}}',{m:[{ownerId:data.shop.id,namespace:'whop_sync',key,type:'single_line_text_field',value:o.id,compareDigest:lock.metafieldsSet.metafields[0].compareDigest}]});
-    return reply({version:VERSION,order_created:true,order_id:o.id,order_name:o.name,total:o.totalPriceSet?.shopMoney,lock_finalized:!!final.metafieldsSet?.metafields?.length,fulfillment_ready:false});
-  }catch{return reply({error:'Import operation failed',stage,manual_reconciliation_required:locked||stage==='lock_write',retry_automatically:false},502);}
+    const o=result.orderCreate?.order;
+    const reviewed=assessCreatedOrder(o,t.total,t.currency);
+    if(!reviewed.confirmed)
+      return reply({error:'Order not confirmed; lock retained',stage,manual_reconciliation_required:true,retry_automatically:false},409);
+    createdOrder=reviewed;
+    if(!reviewed.amount_match)
+      return reply({error:'Created Shopify order total mismatch; lock retained',
+        ...reviewed,lock_finalized:false,stage,order_created:true,
+        manual_reconciliation_required:true,retry_automatically:false},409);
+    stage='lock_finalize';
+    const final=await gql('mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){metafields{id value} userErrors{code}}}',{m:[{ownerId:data.shop.id,namespace:'whop_sync',key,type:'single_line_text_field',value:o.id,compareDigest:lock.metafieldsSet.metafields[0].compareDigest}]});
+    const assessment=assessFinalLock(final,o.id);
+    return reply({version:VERSION,order_created:true,order_id:o.id,order_name:o.name,
+      total:o.totalPriceSet?.shopMoney,amount_match:true,...assessment,fulfillment_ready:false},
+      assessment.lock_finalized?200:409);
+  }catch{return reply({error:'Import operation failed',stage,
+    order_created:!!createdOrder,order_id:createdOrder?.order_id??null,
+    order_name:createdOrder?.order_name??null,lock_finalized:false,
+    manual_reconciliation_required:locked||stage==='lock_write',
+    retry_automatically:false},502);}
 }
 
 export default {
