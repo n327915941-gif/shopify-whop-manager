@@ -1,6 +1,6 @@
 // V26: isolated checkout layout preview, intentionally not a payment integration.
 export function checkoutPreviewHtml() {
-  return String.raw\`<!doctype html>
+  return String.raw`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -133,5 +133,5 @@ p{margin:8px 0;line-height:1.5}
 </aside>
 </div>
 </body>
-</html>\`;
+</html>`;
 }
