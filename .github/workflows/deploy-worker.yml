@@ -16,6 +16,7 @@ on:
       - 'checkout-customer.js'
       - 'whop-dynamic-checkout.js'
       - 'sandbox-checkout-create.js'
+      - 'sandbox-dynamic-receipt.js'
       - 'sandbox-elements-client.js'
       - 'v27-secrets.js'
       - '.github/workflows/deploy-worker.yml'
