@@ -31,7 +31,7 @@ async function simulate(pathname,enabled=true) {
   addEventListener(){},dispatchEvent(){},
   querySelectorAll(sel){
    if(sel==='[data-storefront-manager]')return [embed];
-   if(sel.includes('shopify-accelerated-checkout-cart'))return [wallet];
+   if(sel.includes('shopify-accelerated-checkout-cart') || sel.includes('.shopify-payment-button'))return [wallet];
    if(sel.includes('shopify-payment-terms'))return [installment];
    if(sel.includes('form[action*="/cart"]'))return [];
    return [];
@@ -59,5 +59,6 @@ assert.equal(state.hidden.filter(x=>x.name==='checkout').length,0);
 state=await simulate('/cart',false);
 assert.equal(state.hidden.length,0);
 state=await simulate('/products/shoes');
-assert.equal(state.hidden.length,0);
-console.log('PASS: cart wallets and financing banner hidden, native Checkout and product page preserved');
+assert.equal(state.hidden.filter(x=>x.name==='wallet').length,1);
+assert.equal(state.hidden.filter(x=>x.name==='checkout').length,0);
+console.log('PASS: cart wallets and financing banner hidden, native Checkout kept and product express wallets suppressed');
