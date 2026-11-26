@@ -2373,6 +2373,20 @@ export default {
         if(record.store!==storeId||record.profile!==store.whop_profile ||
            !intentId.endsWith(record.quote_hash?.slice(0,56)))
           return reply({error:'Checkout intent binding mismatch'},409);
+        if(record.state!=='quoted'){
+          const reason=record.state==='checkout_preparing'?
+            'CHECKOUT_INTENT_LOCKED_AFTER_WHOP_CREATE_ATTEMPT':
+            record.state==='checkout_created'?
+            'SANDBOX_CHECKOUT_ALREADY_CREATED':
+            record.state==='payment_verified'?
+            'SANDBOX_PAYMENT_ALREADY_VERIFIED':
+            'SHOPIFY_INTENT_STATE_NOT_PREPARABLE';
+          return reply({ok:false,read_only:true,sandbox:true,
+            intent_id:intentId,intent_state:String(record.state||'unknown'),
+            amount_cents:record.total_cents,currency:record.currency,
+            reason,do_not_retry_payment:true,
+            shopify_order_created:false},409);
+        }
         const proposed=buildSandboxCheckoutConfiguration({intentId,record,profile});
         return reply({ok:true,read_only:true,sandbox:true,
           intent_id:intentId,amount_cents:record.total_cents,
@@ -2380,7 +2394,7 @@ export default {
           dynamic_checkout_created:false,shopify_order_created:false,
           whop_request_preview:{
             account_id:proposed.account_id,
-            plan:proposed.plan,
+            variant:proposed.variant,
             mode:proposed.mode,
             metadata:proposed.metadata
           },
