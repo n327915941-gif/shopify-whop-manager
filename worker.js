@@ -1,4 +1,5 @@
 import {enhanceAdminHtml} from './admin-v27.js';
+import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
@@ -1783,16 +1784,31 @@ async function webhookDiagnostic(req,env,id) {
         event: event.type
       }
     );
-    return reply({
-      success: true,
-      verified: true,
-      version: VERSION,
-      profile: id,
-      event: event.type,
-      order_sync: false,
-      persisted: false,
-      deduplication: false
+    console.log('[' + VERSION + '] Webhook verified', {
+      profile:id,event:event.type
     });
+    const route=routeWhopPaymentEvent(event,id,c,env);
+    if(!route.eligible)return reply({
+      success:true,verified:true,version:VERSION,profile:id,
+      event:event.type,order_sync:route.reason,order_created:false,
+      automatic_retry_allowed:false
+    });
+    // Whop requires webhook ACK in <5 sec. The queue must store the job
+    // durably; do not run Shopify OrderCreate inline in an HTTP request.
+    if(typeof env.WHOP_ORDER_QUEUE?.send!=='function')
+      return reply({error:'order_queue_not_configured',
+        verified:true,order_created:false},503);
+    try{
+      await env.WHOP_ORDER_QUEUE.send({
+        profile:id,payment_id:route.payment,store_id:route.storeId,
+        account_id:event.account_id??event.company_id,
+        message_id:wid,kind:'verified_whop_paid_v1'
+      });
+    }catch{return reply({error:'order_queue_unavailable',
+       verified:true,order_created:false},503);}
+    return reply({success:true,verified:true,version:VERSION,
+      profile:id,event:event.type,order_sync:'queued',
+      order_created:false,automatic_retry_allowed:false});
   } catch {
     return reply({
       error: 'Webhook diagnostic failed'
@@ -1862,6 +1878,19 @@ async function v25Import(req,c,env) {
     stage='whop';const r=await fetch('https://api.whop.com/api/v1/payments/'+encodeURIComponent(payment),{redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+w.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
     if(!r.ok)throw Error('lookup');const d=await r.json();
     if(d.id!==payment||(d.company?.id??d.company_id??d.account_id)!==w.account_id||d.status!=='paid'||d.substatus!=='succeeded')return reply({error:'Payment identity or status unverified'},409);
+    // Auto-sync may only import payments for the exact verified single
+    // Whop plan bound to this Shopify store. Never import unrelated Whop sales.
+    if(env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true' &&
+       s.enable_webhook_order_sync===true){
+      const plan=String(s.whop_embed_test_plan_id||w.embed_test_plan_id||'');
+      const products=Array.isArray(d.line_items)?d.line_items:[];
+      if(!/^plan_[A-Za-z0-9]+$/.test(plan) ||
+         d.variant_id!==plan || d.product_id!==w.product_id ||
+         !products.length ||
+         products.some(x=>x.variant_id!==plan))
+        return reply({error:'Whop payment does not match the bound checkout plan',
+          order_created:false,automatic_retry_allowed:false},409);
+    }
     const t=v25Totals(d), blockers=[...t.errors];
     if(s.variant_mapping && Object.keys(s.variant_mapping).length)blockers.push('mapped_write_not_supported');
     const email=[d.customer_email,d.customer?.email,d.user?.email].find(x=>typeof x==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));if(!email)blockers.push('email_unverified');
@@ -1887,6 +1916,53 @@ async function v25Import(req,c,env) {
 }
 
 export default {
+  async queue(batch,env) {
+    let cfg;
+    try{cfg=config(env);}catch{
+      for(const message of batch.messages)message.ack();
+      console.error('[Whop sync] configuration unavailable, manual reconciliation needed');
+      return;
+    }
+    for(const message of batch.messages){
+      const payload=message.body;
+      if(payload?.kind!=='verified_whop_paid_v1' ||
+         typeof payload.profile!=='string' ||
+         !/^pay_[A-Za-z0-9]{1,100}$/.test(payload.payment_id||'')){
+        message.ack();continue;
+      }
+      // Revalidate exact account/store association and opt-in at consumption.
+      const event={type:'payment.succeeded',account_id:payload.account_id,
+        data:{id:payload.payment_id}};
+      const gated=routeWhopPaymentEvent(event,payload.profile,cfg,env);
+      if(!gated.eligible||gated.storeId!==payload.store_id){
+        message.ack();continue;
+      }
+      let result;
+      try{
+        result=await processWhopPaymentEvent(event,payload.profile,cfg,env,
+          async body=>{
+            const req=new Request('https://internal.invalid/admin/external-import',{
+              method:'POST',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify(body)
+            });
+            const resp=await v25Import(req,cfg,env);
+            return resp.json();
+          });
+      }catch{
+        result={reason:'manual_reconciliation_required'};
+      }
+      // Once any write may have happened, queue auto-retry is forbidden.
+      // Every outcome needs independent audit rather than blind re-delivery.
+      message.ack();
+      console.log('[Whop order sync]',{
+        profile:payload.profile,
+        store:payload.store_id,
+        outcome:result.reason||'unknown',
+        created:result.order_created===true,
+        manual_review:result.manual_reconciliation_required===true
+      });
+    }
+  },
   async fetch(req,env) {
     const u = new URL(req.url);
     // Whop Webhook
@@ -2111,6 +2187,35 @@ export default {
       return reply({
         error: e.message
       },400);
+    }
+    // Merchant-facing order/payment integration status: no tokens returned.
+    if (u.pathname === '/admin/payment-sync/status') {
+      const armed=env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true';
+      const queue=typeof env.WHOP_ORDER_QUEUE?.send==='function';
+      const storeRows=Object.entries(c.stores).map(([id,s])=>{
+        const account=c.whops[s.whop_profile];
+        const peers=Object.values(c.stores).filter(x=>
+          x?.enabled===true&&x.whop_profile===s.whop_profile).length;
+        const storeEnabled=s.enabled===true&&account?.enabled===true;
+        const ready=storeEnabled&&armed&&queue&&peers===1&&
+          s.enable_order_import===true&&
+          s.enable_webhook_order_sync===true;
+        return {id,shop:s.domain,whop_profile:s.whop_profile,
+          account_connected_configured:storeEnabled,
+          whop_embed_plan_bound:/^plan_[A-Za-z0-9]+$/.test(
+           String(s.whop_embed_test_plan_id||account?.embed_test_plan_id||'')),
+          whop_embed_test_enabled:s.whop_embed_test_enabled===true,
+          webhook_order_sync_armed:ready,
+          unique_whop_mapping:peers===1,
+          manual_payment_test_required:true,
+          full_checkout_verified:false,
+          paid_order_write_test_verified:false};
+      });
+      return reply({version:VERSION,read_only:true,
+        checkout_entry:'shopify_theme_cart_app_proxy',
+        webhook_mode:'signed_whop_payment_succeeded',
+        queue_configured:queue,global_auto_sync_enabled:armed,
+        stores:storeRows,credentials_exposed:false});
     }
     // 管理账户配置
     if (u.pathname === '/admin/config') {

@@ -181,6 +181,43 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      await checkWrite();
    }
  });
+ const syncSection=document.createElement('section');
+ syncSection.id='v29paymentSync';
+ syncSection.innerHTML='<h2>付款与订单同步状态</h2>'+
+  '<p>检查各 Shopify 店铺关联的 Whop、嵌入组件配置以及自动订单同步条件。这里不发起付款或创建订单。</p>'+
+  '<button type="button" id="v29checkSync">刷新付款接入状态</button>'+
+  '<div id="v29syncOutput" role="status" aria-live="polite"></div>';
+ $('accounts').insertBefore(syncSection,$('v27secrets'));
+ $('v29checkSync').addEventListener('click',async()=>{
+   const output=$('v29syncOutput');
+   output.replaceChildren();
+   output.textContent='检查中…';
+   try{
+     const response=await fetch('/admin/payment-sync/status',{
+       cache:'no-store',headers:{Authorization:'Bearer '+getToken()}});
+     if(!response.ok)throw Error('无法读取');
+     const data=await response.json();
+     output.replaceChildren();
+     for(const store of (data.stores||[])){
+       const row=document.createElement('article');
+       const title=document.createElement('strong');
+       title.textContent=store.id+' · '+store.shop;
+       const desc=document.createElement('p');
+       const state=store.webhook_order_sync_armed?'队列同步条件已配置（未验证真实付款）':
+         '自动订单同步未开启';
+       desc.textContent='Whop '+store.whop_profile+
+        ' · 嵌入计划 '+(store.whop_embed_plan_bound?'已绑定':'未绑定')+
+        ' · '+state;
+       row.append(title,desc);
+       output.append(row);
+     }
+     if(!data.stores?.length)output.textContent='暂无 Shopify 店铺';
+     if(professional){
+       const pre=document.createElement('pre');
+       pre.textContent=JSON.stringify(data,null,2);output.append(pre);
+     }
+   }catch{output.textContent='读取失败，请检查管理员登录状态';}
+ });
  if(loginSection) new MutationObserver(()=>{if(!$('accounts').hidden)checkWrite();}).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
  if(!$('accounts').hidden)checkWrite();
 
