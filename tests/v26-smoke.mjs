@@ -8,9 +8,18 @@ const store={domain:'test-store.myshopify.com',client_id:'testClient',client_sec
 const whop={account_id:'biz_Test123',product_id:'prod_Test123',api_key:'testKey',webhook_secret:'testHook',enabled:true};
 const env={SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:whop}),ADMIN_TOKEN:'testSecretLongEnoughToBeAtLeast32Chars'};
 let upstreamCalls=0;
+let planAccount='biz_Test123';
 globalThis.fetch=async(input,opts={})=>{
   upstreamCalls++;
   const u=String(input);
+  if(u.includes('/api/v1/variants/plan_Test123')) {
+    assert.equal(opts.headers.Authorization,'Bearer testKey');
+    return Response.json({
+      id:'plan_Test123',account:{id:planAccount},product:{id:'prod_Test123'},
+      currency:'usd',billing_type:'one_time',billing_period:null,
+      initial_price:59.98,renewal_price:0,collect_tax:true
+    });
+  }
   if(u.includes('/admin/oauth/access_token')) return Response.json({access_token:'test-token'});
   if(u.includes('/graphql.json')){
     const req=JSON.parse(opts.body);
@@ -27,8 +36,9 @@ const cart={currency:'USD',totalCents:1,items:[
   {variant_id:'987654321',quantity:1,price:'0.00',title:'Forged title'}
 ]};
 const data=Buffer.from(JSON.stringify(cart),'utf8').toString('base64');
-async function proxyUrl(overrideSig=''){
-  const params=new URLSearchParams({shop:store.domain,timestamp:String(Math.floor(Date.now()/1000)),path_prefix:'/a/checkouts',data});
+async function proxyUrl(overrideSig='',claimed=1){
+  const encoded=Buffer.from(JSON.stringify({...cart,totalCents:claimed}),'utf8').toString('base64');
+  const params=new URLSearchParams({shop:store.domain,timestamp:String(Math.floor(Date.now()/1000)),path_prefix:'/a/checkouts',data:encoded});
   const grouped=[...params].map(([k,v])=>k+'='+v).sort().join('');
   const key=await crypto.subtle.importKey('raw',enc.encode(store.client_secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   const signature=Buffer.from(await crypto.subtle.sign('HMAC',key,enc.encode(grouped))).toString('hex');
@@ -83,4 +93,20 @@ assert.match(html,/\$59\.98/);
 assert.match(html,/Payment and order creation remain disabled/);
 assert.match(html,/disabled>Pay now/);
 assert.equal(upstreamCalls,2);
+const enabledEnv={...env,WHOP_ACCOUNTS:JSON.stringify({whop_01:{...whop,embed_test_enabled:true,embed_test_plan_id:'plan_Test123'}})};
+const whopCart=await worker.fetch(new Request(await proxyUrl('',5998)),enabledEnv);
+assert.equal(whopCart.status,200);
+const whopPage=await whopCart.text();
+assert.match(whopPage,/data-whop-checkout-plan-id="plan_Test123"/);
+assert.match(whopPage,/js\.whop\.com\/static\/checkout\/loader\.js/);
+assert.match(whopPage,/Whop LIVE TEST/);
+assert.doesNotMatch(whopPage,/<button type="button" class="pay" disabled>Pay now<\/button>/);
+assert.match(whopPage,/Garlic Capsules/);
+const wrongClaim=await worker.fetch(new Request(await proxyUrl('',1)),enabledEnv);
+assert.equal(wrongClaim.status,400);
+assert.match((await wrongClaim.text()),/subtotal mismatch/);
+planAccount='biz_WrongAccount';
+const wrongOwner=await worker.fetch(new Request(await proxyUrl('',5998)),enabledEnv);
+assert.equal(wrongOwner.status,400);
+assert.match((await wrongOwner.text()),/ownership/);
 console.log('PASS: /health, /checkout-preview, rejected invalid proxy signature, signed Shopify cart, authoritative variant prices, disabled payments');
