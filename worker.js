@@ -3053,6 +3053,10 @@ body{color:var(--checkout-ink)}
       WHOP_SANDBOX_NOT_CONFIGURED:'The linked Whop profile is not a verified Sandbox account. Configure a separate Sandbox Whop account in /dashboard.',
       WHOP_SANDBOX_PLAN_MISSING:'No valid Sandbox Plan ID (plan_...) is configured for this store.',
       WHOP_SANDBOX_PLAN_API_REJECTED:'Whop Sandbox rejected the configured Plan lookup. Check the Sandbox API key and Plan ID in /dashboard.',
+      WHOP_SANDBOX_KEY_UNAUTHORIZED_HTTP_401:'Whop Sandbox authentication failed (HTTP 401). Check the Sandbox API key in /dashboard.',
+      WHOP_SANDBOX_PLAN_READ_PERMISSION_DENIED_HTTP_403:'Whop Sandbox denied Plan read access (HTTP 403). Check API key permissions.',
+      WHOP_SANDBOX_PLAN_NOT_FOUND_OR_INACCESSIBLE_HTTP_404:'Whop Sandbox Plan was not found or is not accessible (HTTP 404). Check the Plan ID and Sandbox account.',
+      WHOP_SANDBOX_API_RATE_LIMITED_HTTP_429:'Whop Sandbox is rate limiting Plan lookups (HTTP 429). Retry after checking account limits.',
       WHOP_SANDBOX_PLAN_MISMATCH:'The Sandbox Plan does not match the linked Whop account, product, currency or one-time billing requirements.',
       WHOP_SANDBOX_PLAN_CHECK_FAILED:'Whop Sandbox Plan verification failed. Review the profile and retry.'
     };
