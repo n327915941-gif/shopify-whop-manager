@@ -350,11 +350,11 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  $('accounts').insertBefore(accountsPanel,$('v27secrets'));
  // Operation feedback popups.
  const v114Toasts=document.createElement('div');
- v114Toasts.style.cssText='position:fixed;top:20px;right:20px;z-index:2147483647;display:grid;gap:10px;width:min(390px,calc(100vw - 40px));pointer-events:none';
+ v114Toasts.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2147483647;display:grid;justify-items:center;gap:12px;width:min(460px,calc(100vw - 32px));pointer-events:none';
  v114Toasts.setAttribute('aria-live','polite');document.body.append(v114Toasts);
  function v114Toast(message,type='success'){
    const node=document.createElement('div');node.setAttribute('role',type==='error'?'alert':'status');
-   node.style.cssText='pointer-events:auto;display:flex;align-items:start;gap:10px;padding:12px 14px;border:1px solid '+(type==='error'?'#e9a5a5':type==='warning'?'#edcf93':'#a9dabc')+';border-radius:10px;background:white;color:#203149;box-shadow:0 8px 24px #10243a2b;font-size:13px;line-height:1.5;overflow-wrap:anywhere';
+   node.style.cssText='pointer-events:auto;display:flex;align-items:start;gap:10px;width:100%;padding:17px 20px;border:1px solid '+(type==='error'?'#e9a5a5':type==='warning'?'#edcf93':'#a9dabc')+';border-radius:12px;background:white;color:#203149;box-shadow:0 14px 45px #10243a40;font-size:15px;line-height:1.6;overflow-wrap:anywhere';
    const text=document.createElement('span');text.textContent=(type==='error'?'✕ ':type==='warning'?'! ':'✓ ')+String(message);
    const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','关闭提示');
    close.style.cssText='margin-left:auto;background:none;border:0;padding:0;color:#64748b;font-size:18px;cursor:pointer';
