@@ -47,10 +47,13 @@ export async function processWhopPaymentEvent(event,profileId,config,env,importe
  // attempting OrderCreate. Ambiguous writes must not be retried automatically.
  try {
   const outcome=await importer({...payload,action:'create',confirm:route.payment});
-  return {version:'whop-order-sync-gated',reason:outcome?.order_created===true?
-   'order_created':'manual_reconciliation_required',
-   order_created:outcome?.order_created===true,
-   manual_reconciliation_required:outcome?.order_created!==true,
+  const created=outcome?.order_created===true;
+  const finalized=outcome?.lock_finalized===true;
+  return {version:'whop-order-sync-gated',
+   reason:created?(finalized?'order_created':'created_lock_not_finalized'):
+    'manual_reconciliation_required',
+   order_created:created,
+   manual_reconciliation_required:!created||!finalized,
    automatic_retry_allowed:false,
    store_id:route.storeId,
    order_id:outcome?.order_created===true?outcome.order_id:undefined};
