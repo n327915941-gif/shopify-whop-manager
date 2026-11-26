@@ -154,7 +154,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     if (express) express.hidden=true;
     const pay=q('.pay');
     if (pay) pay.hidden=true;
-    setStatus('Whop Sandbox payment component is ready. Use sandbox test cards only; Shopify order sync is not yet validated.','verified');
+    setStatus('Whop Sandbox checkout loaded. Use sandbox test cards only; Shopify order sync is not yet validated.','verified');
     setPaymentHint('Whop Sandbox checkout is available below. Confirm the final amount before paying.','verified');
     const script=document.createElement('script');
     script.src='https://js.whop.com/static/checkout/loader.js';
