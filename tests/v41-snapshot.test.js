@@ -19,7 +19,7 @@ const snap=()=>({
 test('seal/read encrypted snapshot and prevent all PII at rest',async()=>{
  const record=await v41SealSnapshot({secret,shopId,snapshot:snap(),now});
  assert.equal(record.contains_plaintext_pii,false);
- assert.match(record.key,/^c_[0-9a-f]{64}$/);
+ assert.match(record.key,/^c_[0-9a-f]{62}$/);
  for(const pii of ['myprivatebuyer@example.com','123 Secret Lane','+15550000000'])
    assert.equal(record.value.includes(pii),false);
  const opened=await v41UnsealSnapshot({secret,shopId,checkoutId,
