@@ -72,7 +72,16 @@ assert.equal(root.status,302);
 assert.equal(root.headers.get('location'),'https://worker.test/dashboard');
 const health=await worker.fetch(new Request('https://worker.test/health'),env);
 assert.equal(health.status,200);
-assert.equal((await health.json()).payment_enabled,false);
+const healthCheck=await health.json();
+assert.equal(healthCheck.payment_enabled,false);
+assert.equal(healthCheck.configuration_valid,true);
+const brokenConfig=await worker.fetch(new Request('https://worker.test/health'),
+  {...env,SHOPIFY_STORES:'{invalid json'});
+assert.equal(brokenConfig.status,200);
+const brokenHealth=await brokenConfig.json();
+assert.equal(brokenHealth.status,'configuration_error');
+assert.equal(brokenHealth.configuration_valid,false);
+assert.doesNotMatch(JSON.stringify(brokenHealth),/testSecret/);
 const preview=await worker.fetch(new Request('https://worker.test/checkout-preview'),env);
 assert.equal(preview.status,200);
 const previewHtml=await preview.text();
