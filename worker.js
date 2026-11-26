@@ -2244,7 +2244,8 @@ export default {
               typeof w.name === 'string'
                 ? w.name
                 : id,
-            enabled: w.enabled
+            enabled: w.enabled,
+            sandbox: w.sandbox===true
           }))
       });
     }
