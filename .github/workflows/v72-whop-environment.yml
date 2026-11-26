@@ -1,0 +1,20 @@
+name: V72 Whop Authenticated API Environment
+on:
+  pull_request:
+    paths:
+      - 'v39-payment-audit.js'
+      - 'tests/v72-whop-environment.test.js'
+      - '.github/workflows/v72-whop-environment.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v39-payment-audit.js
+      - run: node --test tests/v39-payment-audit.test.js tests/v48-payment-lock.test.js tests/v71-whop-transaction-dryrun.test.js tests/v72-whop-environment.test.js
