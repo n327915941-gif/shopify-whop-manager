@@ -251,6 +251,41 @@ body[data-v27-mode="professional"] #accounts #v100sandboxLab{
  }
  body[data-v27-mode="professional"] #accounts .v130-metric:nth-child(3){grid-column:auto}
 }
+
+/* v132: one selected account per connection type, no static account list */
+body[data-v27-mode="professional"] #v130-connections{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start
+}
+body[data-v27-mode="professional"] #v130-connections>h2,
+body[data-v27-mode="professional"] #v130-connections>p{grid-column:1/-1;margin:0}
+body[data-v27-mode="professional"] #v130-connections .v132-connection-picker{
+  box-sizing:border-box;min-width:0;padding:16px;border:1px solid #dce5f0;border-radius:12px;background:#f8fbff
+}
+body[data-v27-mode="professional"] #v130-connections .v132-connection-picker h3{
+  font-size:15px;margin:0 0 12px
+}
+body[data-v27-mode="professional"] #v130-connections .v132-connection-picker>label{
+  display:grid;gap:6px;font-weight:600;font-size:12px;color:#526378;margin-bottom:14px
+}
+body[data-v27-mode="professional"] #v130-connections select{
+  display:block;width:100%;min-width:0;max-width:100%;padding:10px 12px;
+  border:1px solid #cbd7e5;background:#fff;border-radius:8px;font-size:13px;color:#182d44
+}
+body[data-v27-mode="professional"] #v130-connections article{
+  border:0;background:transparent;padding:0;margin:0;min-width:0;overflow-wrap:anywhere
+}
+body[data-v27-mode="professional"] #v130-connections article[hidden]{display:none!important}
+body[data-v27-mode="professional"] #v130-connections article>p{font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+body[data-v27-mode="professional"] #v130-connections article>button{
+  display:inline-flex;margin:4px 7px 4px 0;max-width:100%;white-space:normal
+}
+body[data-v27-mode="professional"] #v130-connections article>pre{
+  margin:10px 0;max-height:300px;overflow:auto;overflow-wrap:anywhere
+}
+body[data-v27-mode="professional"] #v130-connections .v132-empty{margin:6px 0;color:#64748b;font-size:13px}
+@media(max-width:850px){
+ body[data-v27-mode="professional"] #v130-connections{grid-template-columns:minmax(0,1fr)}
+}
 </style>`;
 const EXTRA_JS=String.raw`<script id="v27-admin">
 (() => {
@@ -1372,13 +1407,64 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    const connectionInfo=document.createElement('p');
    connectionInfo.textContent='逐个测试配置中的 Shopify 店铺和 Whop 账户；仅执行连接诊断。';
    connections.append(connectionInfo);
+   // The legacy renderer still owns each account's actions and callbacks.
+   // Filter its rows using a separate selector (no hard-coded store or Whop IDs).
    for(const [id,label] of [
      ['stores','Shopify 店铺连接'],['whops','Whop 收款账户连接']]){
-     const d=document.createElement('details');
-     d.open=false;
-     const summary=document.createElement('summary');
-     summary.textContent=label;
-     d.append(summary,$(id));connections.append(d);
+     const section=document.createElement('section');
+     section.className='v132-connection-picker';
+     const heading=document.createElement('h3');
+     heading.textContent=label;
+     const choose=document.createElement('label');
+     choose.textContent=id==='stores'?'选择 Shopify 店铺':'选择 Whop 收款账户';
+     const select=document.createElement('select');
+     select.setAttribute('aria-label',choose.textContent);
+     select.id=id==='stores'?'v132shopSelect':'v132whopSelect';
+     choose.append(select);
+     const rows=$(id);
+     rows.classList.add('v132-connection-results');
+     const empty=document.createElement('p');
+     empty.className='v132-empty';
+     empty.textContent='正在加载账户列表…';
+     section.append(heading,choose,empty,rows);
+     connections.append(section);
+     let selected='';
+     const sync=()=>{
+       const entries=[...rows.children].filter(el=>el.tagName==='ARTICLE');
+       const ids=entries.map(el=>
+         String(el.querySelector('p')?.textContent||'').split(' | ')[0].trim());
+       if(!ids.includes(selected))selected=ids[0]||'';
+       select.replaceChildren();
+       if(!ids.length){
+         const option=document.createElement('option');
+         option.textContent='暂无已配置账户';option.value='';
+         select.append(option);
+       }else{
+         for(let i=0;i<entries.length;i++){
+           const option=document.createElement('option');
+           option.value=ids[i];
+           const title=entries[i].querySelector('p')?.textContent||ids[i];
+           option.textContent=title.replace(/\s*\|\s*(启用|停用)\s*$/,'');
+           select.append(option);
+         }
+       }
+       select.value=selected;
+       rows.style.display=entries.length?'block':'none';
+       empty.hidden=entries.length>0;
+       if(!entries.length)empty.textContent='没有可供检测的账户，请先添加或启用账户。';
+       entries.forEach((el,i)=>{
+         el.hidden=ids[i]!==selected;
+         el.style.display=ids[i]===selected?'':'none';
+       });
+     };
+     select.addEventListener('change',()=>{
+       selected=select.value;
+       sync();
+     });
+     // Original render(items, kind) calls replaceChildren() on refresh.
+     // Only child-list changes are observed to avoid loops on row visibility.
+     new MutationObserver(sync).observe(rows,{childList:true});
+     sync();
    }
    overview.after(connections);
 
