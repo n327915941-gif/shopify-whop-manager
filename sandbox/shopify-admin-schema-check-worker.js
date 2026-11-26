@@ -738,6 +738,50 @@ b.onclick=async()=>{
 })();
 </script></body></html>`;
 
+// V94: standalone read-only UI; token used in memory for one request only.
+const V94_READBACK_PANEL=String.raw`<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Shopify 订单读取兼容性检查</title>
+<style>
+:root{font-family:system-ui,"Microsoft YaHei",sans-serif;color-scheme:light}
+body{margin:0;background:#f4f6f9;color:#172b42}
+main{max-width:760px;margin:5vh auto;padding:20px}
+section{background:#fff;border:1px solid #e1e6ed;border-radius:16px;padding:24px}
+h1{font-size:21px;margin-top:0}p{line-height:1.6}
+label{display:block;font-size:14px;font-weight:600}
+input{box-sizing:border-box;width:100%;padding:12px;margin:10px 0 15px;border:1px solid #a9b6c9;border-radius:8px}
+button{cursor:pointer;background:#215cc7;color:white;border:0;border-radius:8px;padding:11px 18px;font-size:14px}
+button:disabled{opacity:.5;cursor:wait}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5fa;padding:14px;border-radius:10px;min-height:80px;font-size:12px}
+small{color:#53677f}
+</style></head><body><main><section><h1>Shopify 订单读取兼容性检查</h1>
+<p>仅检查 Admin GraphQL 的订单与交易字段、查询参数和只读权限。
+不会查询实际订单、创建订单或触发 Whop 付款。</p>
+<label for="admin-token">隔离 Worker 管理员令牌</label>
+<input id="admin-token" type="password" autocomplete="off" spellcheck="false">
+<button id="inspect" type="button">执行只读检查</button>
+<p><small>令牌不会保存到浏览器本地存储、网址或输出结果。
+只发送到当前隔离 Worker 的认证接口。</small></p>
+<pre id="result" aria-live="polite">尚未执行</pre></section></main>
+<script>
+(()=>{'use strict';
+const input=document.getElementById('admin-token'),
+button=document.getElementById('inspect'),output=document.getElementById('result');
+button.onclick=async()=>{
+ const token=input.value; input.value='';
+ if(token.length<32){output.textContent='令牌格式不正确';return;}
+ button.disabled=true; output.textContent='正在只读检查…';
+ try{
+  const response=await fetch('/order-readback-schema-check',{
+   method:'POST',headers:{'Authorization':'Bearer '+token},cache:'no-store'
+  });
+  const data=await response.json();
+  output.textContent=JSON.stringify({http_status:response.status,...data},null,2);
+ }catch{output.textContent='检查失败：请核对隔离 Worker 部署与网络';}
+ finally{button.disabled=false;}
+};
+})();
+</script></body></html>`;
 const json=(data,status=200)=>Response.json(data,{status,headers:{
  'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
  'Referrer-Policy':'no-referrer'
@@ -765,6 +809,12 @@ export async function createStandaloneHandler(request,env,requestFetch=fetch){
    write_probe_enabled:env.SHOPIFY_TEST_ALLOW_WRITE==='true'});
  if((url.pathname==='/'||url.pathname==='/panel')&&request.method==='GET')
   return new Response(WEB_PANEL,{headers:{
+   'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+   'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+   'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'"
+  }});
+ if(url.pathname==='/order-readback-schema-panel'&&request.method==='GET')
+  return new Response(V94_READBACK_PANEL,{headers:{
    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
    'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
    'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'"
