@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
+import worker from '../worker.js';
+globalThis.crypto ??= webcrypto;
+const enc=new TextEncoder();
+const store={domain:'test-store.myshopify.com',client_id:'testClient',client_secret:'testSecret',whop_profile:'whop_01',enabled:true};
+const whop={account_id:'biz_Test123',product_id:'prod_Test123',api_key:'testKey',webhook_secret:'testHook',enabled:true};
+const env={SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:whop}),ADMIN_TOKEN:'testSecretLongEnoughToBeAtLeast32Chars'};
+let upstreamCalls=0;
+globalThis.fetch=async(input,opts={})=>{
+  upstreamCalls++;
+  const u=String(input);
+  if(u.includes('/admin/oauth/access_token')) return Response.json({access_token:'test-token'});
+  if(u.includes('/graphql.json')){
+    const req=JSON.parse(opts.body);
+    assert.equal(req.variables.ids.length,2);
+    return Response.json({data:{shop:{currencyCode:'USD'},nodes:[
+      {id:req.variables.ids[0],title:'Standard',price:'29.99',image:{url:'https://example.org/product1.png'},product:{title:'Garlic Capsules',status:'ACTIVE'}},
+      {id:req.variables.ids[1],title:'Standard',price:'29.99',image:null,product:{title:'Amla Capsules',status:'ACTIVE',featuredImage:{url:'https://example.org/product2.png'}}}
+    ]}});
+  }
+  throw Error('Unexpected upstream request: '+u);
+};
+const cart={currency:'USD',totalCents:1,items:[
+  {variant_id:'123456789',quantity:1,price:'0.01',title:'Forged title'},
+  {variant_id:'987654321',quantity:1,price:'0.00',title:'Forged title'}
+]};
+const data=Buffer.from(JSON.stringify(cart),'utf8').toString('base64');
+async function proxyUrl(overrideSig=''){
+  const params=new URLSearchParams({shop:store.domain,timestamp:String(Math.floor(Date.now()/1000)),path_prefix:'/a/checkouts',data});
+  const grouped=[...params].map(([k,v])=>k+'='+v).sort().join('');
+  const key=await crypto.subtle.importKey('raw',enc.encode(store.client_secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const signature=Buffer.from(await crypto.subtle.sign('HMAC',key,enc.encode(grouped))).toString('hex');
+  params.set('signature',overrideSig||signature);
+  return 'https://worker.test/proxy/checkout?'+params.toString();
+}
+const health=await worker.fetch(new Request('https://worker.test/health'),env);
+assert.equal(health.status,200);
+assert.equal((await health.json()).payment_enabled,false);
+const preview=await worker.fetch(new Request('https://worker.test/checkout-preview'),env);
+assert.equal(preview.status,200);
+const previewHtml=await preview.text();
+assert.match(previewHtml,/Delivery/);
+assert.match(previewHtml,/Whop official payment component/);
+assert.match(previewHtml,/disabled>Pay now/);
+const forbidden=await worker.fetch(new Request(await proxyUrl('a'.repeat(64))),env);
+assert.equal(forbidden.status,401);
+assert.equal(upstreamCalls,0);
+const response=await worker.fetch(new Request(await proxyUrl()),env);
+assert.equal(response.status,200);
+const html=await response.text();
+assert.match(html,/Garlic Capsules/);
+assert.match(html,/Amla Capsules/);
+assert.doesNotMatch(html,/Forged title/);
+assert.match(html,/\$59\.98/);
+assert.match(html,/Payment and order creation remain disabled/);
+assert.match(html,/disabled>Pay now/);
+assert.equal(upstreamCalls,2);
+console.log('PASS: /health, /checkout-preview, rejected invalid proxy signature, signed Shopify cart, authoritative variant prices, disabled payments');
