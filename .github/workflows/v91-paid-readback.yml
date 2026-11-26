@@ -1,0 +1,20 @@
+name: V91 Exact PAID External Transaction Readback
+on:
+  pull_request:
+    paths:
+      - 'sandbox/v91-exact-paid-transaction-readback.js'
+      - 'tests/v91-exact-paid-transaction-readback.test.js'
+      - '.github/workflows/v91-paid-readback.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/v91-exact-paid-transaction-readback.js
+      - run: node --test tests/v91-exact-paid-transaction-readback.test.js
