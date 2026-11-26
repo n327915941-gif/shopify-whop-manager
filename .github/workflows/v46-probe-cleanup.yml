@@ -1,0 +1,22 @@
+name: V46 Shopify Probe Cleanup Regression
+on:
+  pull_request:
+    paths:
+      - 'v44-shopify-storage-probe.js'
+      - 'sandbox/shopify-storage-probe-worker.js'
+      - 'tests/v46-probe-cleanup.test.js'
+      - '.github/workflows/v46-probe-cleanup.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/shopify-storage-probe-worker.js
+      - run: node --check v44-shopify-storage-probe.js
+      - run: node --test tests/v44-storage-probe.test.js tests/v45-isolated-storage-worker.test.js tests/v46-probe-cleanup.test.js

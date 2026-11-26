@@ -72,7 +72,7 @@ export async function v44ShopifyStorageProbe({
  }catch{errors.push('shopify_probe_create_or_read_unknown');}
  // Attempt best-effort cleanup even if the create outcome is unknown.
  try{
-  const rm=await graphql('mutation($m:[MetafieldIdentifierInput!]!){metafieldsDelete(metafields:$m){deletedMetafields{key namespace ownerId} userErrors{code message}}}',{
+  const rm=await graphql('mutation($m:[MetafieldIdentifierInput!]!){metafieldsDelete(metafields:$m){deletedMetafields{key namespace ownerId} userErrors{field message}}}',{
     m:[identifier]
   });
   deleted=rm.metafieldsDelete?.userErrors?.length===0&&

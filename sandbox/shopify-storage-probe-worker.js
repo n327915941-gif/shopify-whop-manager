@@ -72,7 +72,7 @@ async function v44ShopifyStorageProbe({
  }catch{errors.push('shopify_probe_create_or_read_unknown');}
  // Attempt best-effort cleanup even if the create outcome is unknown.
  try{
-  const rm=await graphql('mutation($m:[MetafieldIdentifierInput!]!){metafieldsDelete(metafields:$m){deletedMetafields{key namespace ownerId} userErrors{code message}}}',{
+  const rm=await graphql('mutation($m:[MetafieldIdentifierInput!]!){metafieldsDelete(metafields:$m){deletedMetafields{key namespace ownerId} userErrors{field message}}}',{
     m:[identifier]
   });
   deleted=rm.metafieldsDelete?.userErrors?.length===0&&
@@ -87,6 +87,70 @@ async function v44ShopifyStorageProbe({
   diagnostic_errors:errors,permission_test_only:true};
 }
 
+
+// V46 recovery: list only the exact V44 test namespace; delete requires an
+// explicit admin confirmation, existing opt-in and exact key/value match.
+// Never deletes unrelated customer/business metafields or creates new records.
+async function cleanupPreviousProbe({env,requestFetch,deleteKey=null}){
+ const result={version:'v46-probe-cleanup',read_only:!deleteKey,
+   shopify_order_created:false,automatic_order_sync:false,
+   database_required:false};
+ const fail=reason=>({...result,ok:false,reason});
+ const domain=env.SHOPIFY_TEST_DOMAIN;
+ if(!/^[a-z0-9-]+\.myshopify\.com$/.test(domain||'')||
+    !env.SHOPIFY_TEST_CLIENT_ID||!env.SHOPIFY_TEST_CLIENT_SECRET)
+   return fail('shopify_connection_unavailable');
+ try{
+  const auth=await requestFetch('https://'+domain+'/admin/oauth/access_token',{
+    method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({grant_type:'client_credentials',
+      client_id:env.SHOPIFY_TEST_CLIENT_ID,
+      client_secret:env.SHOPIFY_TEST_CLIENT_SECRET})
+  });
+  if(!auth.ok)return fail('shopify_auth_unavailable');
+  const token=(await auth.json()).access_token;
+  if(typeof token!=='string'||!token)return fail('shopify_auth_unavailable');
+  const gql=async(query,variables={})=>{
+    const response=await requestFetch('https://'+domain+'/admin/api/2026-10/graphql.json',{
+      method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+      headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+      body:JSON.stringify({query,variables})
+    });
+    if(!response.ok)throw Error('transport');
+    const json=await response.json();
+    if(json.errors?.length||!json.data)throw Error('graphql');
+    return json.data;
+  };
+  // Stop on pagination rather than claim completeness. Only match random
+  // V44 test keys whose values exactly encode the same random suffix.
+  const data=await gql('query{shop{id metafields(first:100,namespace:"whop_checkout_probe"){nodes{key value} pageInfo{hasNextPage}}}}');
+  const shop=data.shop;
+  if(!/^gid:\/\/shopify\/Shop\/\d{1,20}$/.test(shop?.id||'')||
+      !Array.isArray(shop.metafields?.nodes))
+    return fail('probe_listing_unavailable');
+  const matches=shop.metafields.nodes.filter(x=>
+    /^p_[a-f0-9]{32}$/.test(x.key||'')&&
+    x.value==='probe-v44-'+x.key.slice(2));
+  if(shop.metafields.pageInfo?.hasNextPage)
+    return fail('probe_listing_incomplete_manual_review_required');
+  const keys=matches.map(x=>x.key);
+  if(!deleteKey)return {...result,ok:true,
+    reason:'test_only_probe_list_complete',
+    leftover_count:keys.length,keys};
+  if(!/^p_[a-f0-9]{32}$/.test(deleteKey)||!keys.includes(deleteKey))
+    return fail('selected_test_probe_not_found_or_value_mismatch');
+  const rm=await gql('mutation($m:[MetafieldIdentifierInput!]!){metafieldsDelete(metafields:$m){deletedMetafields{key namespace ownerId} userErrors{field message}}}',{
+    m:[{ownerId:shop.id,namespace:'whop_checkout_probe',key:deleteKey}]
+  });
+  const deletion=rm.metafieldsDelete;
+  const confirmed=deletion?.userErrors?.length===0&&
+    deletion.deletedMetafields?.some(x=>x?.key===deleteKey&&
+      x.namespace==='whop_checkout_probe'&&x.ownerId===shop.id)===true;
+  return {...result,ok:confirmed,reason:confirmed?'test_probe_deleted':'probe_deletion_not_confirmed',
+    selected_key:deleteKey,deleted:confirmed,manual_review_required:!confirmed};
+ }catch{return fail('probe_cleanup_api_unavailable');}
+}
 
 // Independent staging probe: no Shopify × Whop production Worker imports.
 // Only tests a store's Shop metafield permissions. Absolutely NO payment APIs.
@@ -106,7 +170,7 @@ label{display:block;margin:14px 0 7px}
 .warn{color:#995311}
 </style></head><body><main>
 <h1>Shopify 存储权限 · 独立测试</h1>
-<p>版本 V45。只检查 Shopify 店铺 Metafield 权限；不会调用 Whop，也不会创建 Shopify 订单。无需 D1/KV/数据库。</p>
+<p>版本 V46（修复 Metafield 删除查询）。只检查 Shopify 店铺 Metafield 权限；不会调用 Whop，也不会创建 Shopify 订单。无需 D1/KV/数据库。</p>
 <label for="secret">SHOPIFY_TEST_ADMIN_TOKEN（只在本页使用，不保存）</label>
 <input id="secret" type="password" autocomplete="off" placeholder="粘贴测试令牌">
 <button type="button" id="read">只读检查 Shopify 连接和权限</button>
@@ -115,6 +179,11 @@ label{display:block;margin:14px 0 7px}
 <label for="confirm">需要输入 SHOPIFY_METAFIELD_TEST_WRITE 才能开始写入测试</label>
 <input id="confirm" type="text" autocomplete="off" placeholder="确认短语">
 <button type="button" id="write">临时写入 → 读取 → 删除测试</button>
+<p class="warn">上次测试若显示 probe_deleted:false，请先使用下方清理功能，不要再创建新测试值。</p>
+<button type="button" id="leftovers">查找历史临时测试记录（只读）</button>
+<label for="cleanup-key">选择要删除的历史测试 Key（必须从只读查询结果复制）</label>
+<input id="cleanup-key" type="text" autocomplete="off" placeholder="p_32位随机十六进制">
+<button type="button" id="cleanup">仅清理指定历史测试记录（不创建新记录）</button>
 <pre id="out" role="status">尚未开始。建议先执行只读检查。</pre>
 </main><script>
 (()=>{'use strict';
@@ -138,6 +207,30 @@ async function inspect(write){
  }catch{$('out').textContent='请求失败，请检查 Cloudflare Worker 部署及网络。';}
  finally{$('read').disabled=$('write').disabled=false;}
 }
+async function leftover(deleteOne){
+ const token=$('secret').value;
+ if(token.length<32){$('out').textContent='缺少测试令牌';return;}
+ if(deleteOne&&(!$('consent').checked||$('confirm').value!=='SHOPIFY_METAFIELD_TEST_WRITE')){
+  $('out').textContent='删除操作需要勾选确认并输入原确认短语';return;
+ }
+ const key=$('cleanup-key').value.trim();
+ if(deleteOne&&!/^p_[a-f0-9]{32}$/.test(key)){
+  $('out').textContent='必须复制由上方只读功能返回的准确测试 Key';return;
+ }
+ $('out').textContent='正在核查历史测试记录…';
+ try{
+  const response=await fetch('/probe-leftovers',{
+   method:'POST',cache:'no-store',
+   headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+   body:JSON.stringify(deleteOne?
+    {delete_key:key,confirm:'SHOPIFY_METAFIELD_TEST_WRITE'}:{})
+  });
+  const json=await response.json();
+  $('out').textContent=JSON.stringify({http_status:response.status,...json},null,2);
+ }catch{$('out').textContent='网络或 Worker 请求失败';}
+}
+$('leftovers').onclick=()=>leftover(false);
+$('cleanup').onclick=()=>leftover(true);
 $('read').onclick=()=>inspect(false);
 $('write').onclick=()=>inspect(true);
 })();
@@ -161,7 +254,7 @@ async function authorized(request,env){
 export async function createStandaloneHandler(request,env,requestFetch=fetch){
  const url=new URL(request.url);
  if(url.pathname==='/health'&&request.method==='GET')
-  return json({mode:'shopify_storage_isolated',build:'v45-shopify-storage-probe',
+  return json({mode:'shopify_storage_isolated',build:'v46-shopify-storage-cleanup',
    read_only_default:true,no_whop_access:true,automatic_order_sync:false,
    database_required:false,shopify_order_creation:false,
    configured:!!(env.SHOPIFY_TEST_DOMAIN&&env.SHOPIFY_TEST_CLIENT_ID&&
@@ -173,6 +266,27 @@ export async function createStandaloneHandler(request,env,requestFetch=fetch){
    'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
    'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'"
   }});
+ if(url.pathname==='/probe-leftovers'){
+   if(request.method!=='POST')return json({error:'Method not allowed'},405);
+   if(!await authorized(request,env))return json({error:'Unauthorized'},401);
+   if(!String(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+     return json({error:'JSON required'},415);
+   let body;
+   try{
+     const raw=await request.text();
+     if(raw.length>350)return json({error:'Body too large'},413);
+     body=JSON.parse(raw);
+   }catch{return json({error:'Invalid JSON'},400);}
+   if(!body||typeof body!=='object'||Array.isArray(body))
+     return json({error:'Invalid input'},400);
+   const deleteKey=body.delete_key;
+   if(deleteKey!==undefined&&(
+      env.SHOPIFY_TEST_ALLOW_WRITE!=='true'||
+      body.confirm!=='SHOPIFY_METAFIELD_TEST_WRITE'))
+     return json({error:'Cleanup requires write flag and exact confirmation'},403);
+   return json(await cleanupPreviousProbe({env,requestFetch,
+     deleteKey:deleteKey===undefined?null:deleteKey}));
+ }
  if(url.pathname!=='/inspect')return json({error:'Not found'},404);
  if(request.method!=='POST')return json({error:'Method not allowed'},405);
  if(!await authorized(request,env))return json({error:'Unauthorized'},401);
