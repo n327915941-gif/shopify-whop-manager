@@ -2216,24 +2216,15 @@ export default {
         error: 'Method not allowed'
       },405);
     }
-    // Read-only readiness for the durable Shopify -> Whop checkout pipeline.
+    // No D1/KV: shop-owned metafields persist a CAS-guarded checkout intent.
     if(u.pathname==='/admin/checkout-pipeline-status' && req.method==='GET'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
-      if(!env.CHECKOUT_DB?.prepare)return reply({
-        database_bound:false,migration_applied:false,dynamic_checkout_enabled:false,
+      return reply({database_required:false,d1_required:false,
+        ledger:'shopify_shop_metafields_compare_digest',
+        quote_preflight_available:true,
+        dynamic_checkout_enabled:false,
         payment_webhook_order_sync_enabled:false,
-        reason:'CHECKOUT_D1_BINDING_REQUIRED'
-      });
-      try{
-        await env.CHECKOUT_DB.prepare('SELECT id FROM checkout_intents LIMIT 1').first();
-        return reply({database_bound:true,migration_applied:true,
-          dynamic_checkout_enabled:false,payment_webhook_order_sync_enabled:false,
-          reason:'DURABLE_INTENT_READY_DYNAMIC_WHOP_CHECKOUT_NOT_YET_IMPLEMENTED'});
-      }catch{
-        return reply({database_bound:true,migration_applied:false,
-          dynamic_checkout_enabled:false,payment_webhook_order_sync_enabled:false,
-          reason:'CHECKOUT_D1_MIGRATION_REQUIRED'},503);
-      }
+        reason:'NO_D1_SHOPIFY_LEDGER_ENABLED_DYNAMIC_CHECKOUT_NOT_YET_IMPLEMENTED'});
     }
     // V26 signed cart preview. App Proxy performs HMAC verification first.
     if (u.pathname === '/proxy/checkout' && u.searchParams.has('signature')) {
