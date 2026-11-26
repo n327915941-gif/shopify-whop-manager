@@ -26,6 +26,8 @@ async function fixture(){
   reads++;
   if(query.includes('shop{id metafield(namespace:'))
    return {shop:{id:shopId,metafield:record}};
+  if(query.includes('orders(first:'))
+   return {orders:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}};
   if(query.includes('node(id:$id)'))
    return {node:{id:'gid://shopify/Order/9',displayFinancialStatus:'PAID',currencyCode:'USD',
     currentTotalPriceSet:{shopMoney:{amount:'12.50',currencyCode:'USD'}},
@@ -42,6 +44,7 @@ test('no lock and complete evidence yields human-review candidate, never permiss
  assert.equal(r.order_creation_allowed,false);
  assert.equal(r.automatic_retry_allowed,false);
  assert.equal(r.manual_review_required,true);
+ assert.equal(r.search_exhaustive,false);
  const json=JSON.stringify(r);
  for(const secret of [f.paymentId,f.reference,'sensitive@example.invalid','100 Private Road'])
   assert.equal(json.includes(secret),false);
