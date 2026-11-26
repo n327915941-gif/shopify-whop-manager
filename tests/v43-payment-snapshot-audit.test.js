@@ -116,7 +116,7 @@ test('Worker actually imports every helper used by the signed quote and snapshot
  const worker=fs.readFileSync(new URL('../worker.js',import.meta.url),'utf8');
  for(const exported of ['v38IssueQuoteProof','v42PersistVerifiedCheckout',
   'v43PaymentSnapshotAudit'])
-  assert.match(worker,new RegExp('import \\\\{'+exported+'\\\\}'));
+  assert.ok(worker.includes('import {'+exported+'} from '));
  assert.equal(worker.includes('await v39PaymentAudit({'),false);
  assert.match(worker,/await v43PaymentSnapshotAudit\(/);
 });
