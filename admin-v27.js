@@ -1159,7 +1159,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      '结果：'+d.conclusion,
      '当前只读检查不会解锁、创建配置或创建 Shopify 订单。'
    ];
-   inspectStatus.textContent=lines.join('\\n');
+   inspectStatus.textContent=lines.join('\n');
  });
  sandboxCreateButton.addEventListener('click',async()=>{
    const cur=checkoutPreflight;
