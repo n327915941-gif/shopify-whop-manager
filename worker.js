@@ -2857,6 +2857,33 @@ function v26RenderCartPreview(cart, whop = null) {
 .shell #v27-calculate-shipping{width:100%}
 .shell .cartlink{font-weight:600}
 
+
+/* V104: reference checkout proportions and genuine provider payment surface. */
+.shell .left{padding-top:24px}
+.shell h2{font-size:19px;font-weight:670;margin:25px 0 14px}
+.shell .field input,.shell .field select{border-radius:11px;background:#fff;border:1px solid #d2d6dc;font-size:14px}
+.shell .row,.shell .row-three{gap:12px}
+.shell .phone-composite{display:flex;align-items:center;overflow:hidden;border:1px solid #d2d6dc;border-radius:11px;min-height:49px;background:#fff}
+.shell .phone-composite:focus-within{outline:2px solid #206b9b;outline-offset:1px}
+.shell .phone-prefix{display:inline-flex;align-items:center;white-space:nowrap;padding:0 12px;border-right:1px solid #e3e4e6;height:29px;font-size:13px;font-weight:600;color:#273242}
+.shell .phone-composite input{border:0!important;box-shadow:none!important;outline:0!important;min-width:0;flex:1;width:100%;border-radius:0}
+.shell .phone-composite input:focus,.shell .phone-composite input:focus-visible{outline:0!important;box-shadow:none!important}
+.shell .ship{border:0;border-radius:11px;background:#f4f4f5;padding:15px;color:#454b53}
+.shell .ship label{font-size:13px}
+.shell .ship input[type="radio"]{accent-color:#0a62d8}
+.shell .right{background:#f7f7f7}
+.shell .totalrow{font-size:13px}
+.shell .grand{font-size:21px}
+.shell .payment-slot{border:0;border-radius:11px;background:#fff;box-shadow:none;overflow:visible;margin-top:12px}
+.shell .embed{background:#f7f7f8;border:1px solid #e7e7e9;border-radius:11px;padding:22px;min-height:150px;height:auto}
+.shell .embed[data-provider-mounted="true"]{background:#fff;border:0;padding:0;min-height:380px}
+.shell .embed .whop-checkout-embed{min-height:380px;width:100%}
+.shell #v102-payment-hint{background:#f6f7f8;color:#536170;padding:11px 12px;border-radius:9px}
+.shell #v102-checkout-status{background:#f8f9fa;color:#526172;border-color:#e9edf1;padding:12px;border-radius:9px}
+.shell #v27-calculate-shipping{border-radius:10px!important}
+.shell .terms{font-size:11px;color:#767a80}
+@media(max-width:520px){.shell .phone-prefix{padding:0 9px}}
+
 /* V102: Checkout visual hierarchy and responsive merchant layout. */
 :root{--checkout-blue:#145e96;--checkout-ink:#1f2937;--checkout-border:#d9e2ea}
 body{color:var(--checkout-ink)}
