@@ -566,7 +566,7 @@ async function authorized(request,env){
 export async function createStandaloneHandler(request,env,requestFetch=fetch){
  const url=new URL(request.url);
  if(url.pathname==='/health'&&request.method==='GET')
-  return json({mode:'shopify_storage_isolated',build:'v53-synthetic-encrypted-snapshot-test',
+  return json({mode:'shopify_storage_isolated',build:'v54-encrypted-snapshot-key-fix',
    read_only_default:true,no_whop_access:true,automatic_order_sync:false,
    database_required:false,shopify_order_creation:false,
    configured:!!(env.SHOPIFY_TEST_DOMAIN&&env.SHOPIFY_TEST_CLIENT_ID&&
