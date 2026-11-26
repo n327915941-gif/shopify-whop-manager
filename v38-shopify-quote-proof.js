@@ -5,7 +5,9 @@ const enc=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(
 function dec(s){
   if(typeof s!=='string'||s.length<1||s.length>6000||!/^[A-Za-z0-9_-]+$/.test(s))throw Error('Invalid proof encoding');
   const v=s.replace(/-/g,'+').replace(/_/g,'/');
-  return Uint8Array.from(atob(v.padEnd(Math.ceil(v.length/4)*4,'=')),x=>x.charCodeAt(0));
+  const bytes=Uint8Array.from(atob(v.padEnd(Math.ceil(v.length/4)*4,'=')),x=>x.charCodeAt(0));
+  if(enc(bytes)!==s)throw Error('Noncanonical proof encoding');
+  return bytes;
 }
 async function key(secret){
   if(typeof secret!=='string'||secret.length<32)throw Error('Quote signing secret unavailable');
