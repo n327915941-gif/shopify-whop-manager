@@ -22,6 +22,57 @@ function safeCloudflareFailure(response,payload) {
     cloudflare_http_status:status,cloudflare_error_codes:codes};
 }
 
+// SHOPIFY_STORES is deployed as a plain_text binding, unlike WHOP_ACCOUNTS.
+// The Secrets PUT endpoint cannot replace an existing plain_text binding (10053).
+// Read the deployed binding descriptors first, and inherit every untouched binding.
+async function writeShopifyPlainText(env,expectedText,newText,requestFetch) {
+  const url='https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+
+    '/workers/scripts/whop-to-shopify/settings';
+  const headers={Authorization:'Bearer '+env.CLOUDFLARE_MANAGEMENT_TOKEN};
+  let res;
+  try {
+    res=await requestFetch(url,{method:'GET',headers,signal:AbortSignal.timeout(15000)});
+  }catch{return {ok:false,status:502,result:{error:'Cloudflare settings lookup failed'}};}
+  let data;
+  try{data=await res.json();}catch{data=null;}
+  if(!res.ok||data?.success!==true)
+    return {ok:false,status:502,result:safeCloudflareFailure(res,data)};
+  const bindings=data.result?.bindings;
+  if(!Array.isArray(bindings)||bindings.length===0||bindings.length>100 ||
+     bindings.some(b=>!b||typeof b.name!=='string'||!b.name||
+       !/^[A-Za-z_][A-Za-z0-9_]*$/.test(b.name)))
+    return {ok:false,status:409,result:{error:'Cloudflare bindings are unavailable; no changes made'}};
+  const target=bindings.filter(b=>b.name==='SHOPIFY_STORES');
+  if(target.length!==1||target[0].type!=='plain_text'||typeof target[0].text!=='string')
+    return {ok:false,status:409,result:{error:'SHOPIFY_STORES is not the expected plain_text binding; no changes made'}};
+  const seen=new Set(bindings.map(b=>b.name));
+  if(seen.size!==bindings.length)
+    return {ok:false,status:409,result:{error:'Cloudflare binding names are ambiguous; no changes made'}};
+  let current,expected;
+  try {current=JSON.parse(target[0].text);expected=JSON.parse(expectedText);}
+  catch {return {ok:false,status:409,result:{error:'Shopify configuration could not be verified'}};}
+  // Reject stale snapshots rather than overwrite unrelated changes.
+  const sortObject=v=>Array.isArray(v)?v.map(sortObject):
+    v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,sortObject(v[k])])):v;
+  if(JSON.stringify(sortObject(current))!==JSON.stringify(sortObject(expected)))
+    return {ok:false,status:409,result:{error:'Shopify config was changed in Cloudflare; refresh and retry'}};
+  const nextBindings=bindings.map(b=>b.name==='SHOPIFY_STORES'
+    ?{name:'SHOPIFY_STORES',type:'plain_text',text:newText}
+    :{name:b.name,type:'inherit'});
+  const form=new FormData();
+  form.append('settings',new Blob([JSON.stringify({bindings:nextBindings})],{type:'application/json'}),'settings.json');
+  try {
+    res=await requestFetch(url,{method:'PATCH',headers,body:form,
+      signal:AbortSignal.timeout(15000)});
+  }catch{return {ok:false,status:502,result:{error:'Cloudflare settings update request failed'}};}
+  try{data=await res.json();}catch{data=null;}
+  if(!res.ok||data?.success!==true)
+    return {ok:false,status:502,result:safeCloudflareFailure(res,data)};
+  return {ok:true,status:200,result:{success:true,secret:'SHOPIFY_STORES',
+    binding_type:'plain_text',
+    note:'Cloudflare accepted Shopify binding update; refresh inventory to confirm'}}; 
+}
+
 export function credentialWriteReady(env) {
   return typeof env.CLOUDFLARE_MANAGEMENT_TOKEN==='string' && env.CLOUDFLARE_MANAGEMENT_TOKEN.length>30 &&
     /^[0-9a-f]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID||'');
@@ -132,6 +183,12 @@ export async function updateCredential(env,body,requestFetch=fetch) {
         return {ok:false,status:409,result:{error:'This Whop Account ID is already registered in the same environment'}};
   }
   const name=SAFE_KIND[kind];
+  if(kind==='shopify'){
+    const updated=await writeShopifyPlainText(env,env.SHOPIFY_STORES,JSON.stringify(next),requestFetch);
+    if(!updated.ok)return updated;
+    return {ok:true,status:200,result:{...updated.result,id,
+      fields_updated:Object.keys(patch)}};
+  }
   let response;
   try {
     response=await requestFetch('https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+
