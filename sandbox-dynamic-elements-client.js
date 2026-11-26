@@ -21,7 +21,9 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
   payment.insertBefore(shell,embed);
   let current=null,mounted=false;
   const clear=()=>{
-    current=null;mounted=false;btn.style.display='none';
+    current=null;mounted=false;btn.disabled=false;btn.style.display='none';
+    const active=embed.querySelector('#shopify-cart-dynamic-whop-elements');
+    if(active)embed.replaceChildren();
     notice.textContent='Shopify details changed. Reverify final price and checkout intent.';
   };
   window.addEventListener('shopify-dynamic-quote-invalidated',clear);
@@ -79,6 +81,9 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
       let verifying=false;
       const onComplete=async result=>{
         if(result?.result!=='payment'||verifying)return;
+        if(current?.intent!==d.intent){
+          notice.textContent='Checkout changed after payment. Save the receipt and reconcile in /manager.';return;
+        }
         const paymentId=String(result.paymentId||'');
         if(!/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId)){
           notice.textContent='Whop returned an invalid payment ID. Do not retry blindly.';return;
