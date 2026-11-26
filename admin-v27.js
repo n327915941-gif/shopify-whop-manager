@@ -174,6 +174,32 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        'Whop Sandbox → Bright Loom → Payments → 点击已经完成的测试支付 → 详情右侧 Payment ID，复制 pay_ 开头的完整编号。不要填写订单号、会员 ID 或银行卡尾号。');
    }
  }
+ if(professional){
+   const quick=document.createElement('nav');
+   quick.id='v125quickNav';
+   quick.setAttribute('aria-label','专业调试功能导航');
+   quick.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin:12px 0';
+   const destinations=[
+     ['综合检测','healthStore'],['商品与库存','cartInput'],
+     ['Whop 支付','paymentInput'],['Sandbox 结账','v100sandboxLab'],
+     ['账户管理','v108AccountRegistry']
+   ];
+   for(const [label,id] of destinations){
+     const link=document.createElement('button');
+     link.type='button';
+     link.textContent=label;
+     link.style.cssText='padding:8px 12px;background:white;color:#1e4774;border:1px solid #ced9e6;border-radius:999px;font-size:12px';
+     link.addEventListener('click',()=>{
+       const target=$(id);
+       if(!target)return;
+       const details=target.closest('details');
+       if(details)details.open=true;
+       target.scrollIntoView({behavior:'smooth',block:'start'});
+     });
+     quick.append(link);
+   }
+   head.after(quick);
+ }
  if(!professional){
    const hint=document.createElement('p');
    hint.textContent='连接测试、付款诊断、订单预检已集中到「专业调试」页面。';
