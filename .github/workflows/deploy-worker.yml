@@ -7,6 +7,8 @@ on:
     paths:
       - 'worker.js'
       - 'checkout-v26.js'
+      - 'v26-client.js'
+      - 'v26-shopify-quote.js'
       - '.github/workflows/deploy-worker.yml'
   workflow_dispatch:
 
