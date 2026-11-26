@@ -100,7 +100,7 @@
         hideCartAcceleratedButtons();
       });
     });
-    paymentObserver.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','open']});
+    paymentObserver.observe(document.documentElement,{subtree:true,childList:true});
     document.addEventListener('shopify:section:load',hideCartAcceleratedButtons);
   }
 
