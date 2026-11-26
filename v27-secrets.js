@@ -158,6 +158,28 @@ export async function updateCredential(env,body,requestFetch=fetch) {
     return {ok:false,status:400,result:{error:'Unsupported value'}};
   if(Object.hasOwn(patch,'note') && (typeof patch.note!=='string'||patch.note.length>160))
     return {ok:false,status:400,result:{error:'Account note must be 160 characters or fewer'}};
+  // A Shopify/Whop relationship is a compound configuration, not just an ID.
+  // Resolve the selected Whop plan server-side so a previous merchant's Plan
+  // can never take precedence over the newly bound merchant.
+  if(kind==='shopify' && Object.hasOwn(patch,'whop_profile')){
+    const target=other[patch.whop_profile];
+    if(!target)return {ok:false,status:400,
+      result:{error:'Selected Whop profile does not exist'}};
+    const boundPlan=String(target.embed_test_plan_id||'');
+    if(boundPlan && !/^plan_[A-Za-z0-9]+$/.test(boundPlan))
+      return {ok:false,status:400,
+        result:{error:'Selected Whop profile has an invalid Sandbox Plan ID'}};
+    // The plan ID is copied as configuration only; the checkout still verifies
+    // remote ownership, product, one-time billing and final payable amount.
+    patch.whop_embed_test_plan_id=boundPlan;
+    const changing=existing[id]?.whop_profile!==patch.whop_profile;
+    if(changing){
+      // Never carry an existing merchant's order-sync authorization forward.
+      patch.enable_webhook_order_sync=false;
+      patch.enable_order_import=false;
+      if(target.sandbox!==true)patch.whop_embed_test_enabled=false;
+    }
+  }
   const next={...existing,[id]:{...(existing[id]||{}),...patch}};
   // Preserve all other accounts and secrets, and validate all associations.
   const validString=s=>typeof s==='string'&&s.length>0&&s.length<501;
