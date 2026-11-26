@@ -1,0 +1,20 @@
+name: V41 Encrypted Shopify Snapshots
+on:
+  pull_request:
+    paths:
+      - 'v41-shopify-snapshot.js'
+      - 'tests/v41-snapshot.test.js'
+      - '.github/workflows/v41-snapshot.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v41-shopify-snapshot.js
+      - run: node --test tests/v37-order-preflight.test.js tests/v38-shopify-quote-proof.test.js tests/v39-payment-audit.test.js tests/v40-whop-elements.test.js tests/v41-snapshot.test.js
