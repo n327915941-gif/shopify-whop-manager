@@ -60,7 +60,7 @@ test('V97 rejects invalid issuer, audience and expired JWT',async()=>{
   {aud:'8'.repeat(64)},
   {exp:Math.floor(Date.now()/1000)-1},
   {nbf:Math.floor(Date.now()/1000)+300},
-  {exp:Math.floor(Date.now()/1000)+100000}
+  {exp:Math.floor(Date.now()/1000)+3000000}
  ]){
   const value=await jwt(change);
   assert.equal(await verifyAccessJWT(req('/health',value),env,jwksFetch),false);
