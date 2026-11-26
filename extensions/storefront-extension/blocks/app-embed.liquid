@@ -1,5 +1,35 @@
 
 {% if block.settings.enabled %}
+  {% if block.settings.checkout_preview %}
+    {% comment %}
+      V26 testing: keep Shopify's cart drawer and primary checkout button,
+      but hide accelerated checkout buttons within the cart UI only.
+      Product-page Shop Pay / Buy Now buttons remain unchanged.
+    {% endcomment %}
+    <style>
+      :is(
+        cart-drawer,
+        cart-drawer-component,
+        #CartDrawer,
+        #cart-drawer,
+        .cart-drawer,
+        [data-cart-drawer],
+        [id*="cart-drawer"],
+        [class*="cart-drawer"]
+      ) :is(
+        .additional-checkout-buttons,
+        .cart__dynamic-checkout-buttons,
+        .dynamic-checkout__content,
+        .cart-drawer__accelerated-checkout,
+        .cart-drawer__dynamic-checkout-buttons,
+        .accelerated-checkout,
+        shopify-accelerated-checkout-cart,
+        shopify-accelerated-checkout
+      ) {
+        display: none !important;
+      }
+    </style>
+  {% endif %}
   <div
     id="storefront-manager-{{ block.id }}"
     data-storefront-manager
