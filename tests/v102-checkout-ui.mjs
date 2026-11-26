@@ -10,6 +10,11 @@ assert.match(preview,/Checkout UI demonstration — no payments/);
 assert.match(preview,/Secure checkout powered by Whop/);
 assert.match(preview,/payment-choice,\.secondary-choice,button\.pay\{display:none!important\}/);
 assert.doesNotMatch(preview,/value="4242 4242"/);
+// Static demo must never run a payable Whop embed. Signed checkout eagerly
+// preloads SDK bytes, while payment activation continues to require a valid plan.
+const workerSource=(await import('node:fs')).readFileSync(new URL('../worker.js',import.meta.url),'utf8');
+assert.match(workerSource,/rel=\\"preload\\" as=\\"script\\" href=\\"https:\/\/js\.whop\.com\/static\/checkout\/loader\.js\\"/);
+assert.doesNotMatch(preview,/rel="preload" as="script" href="https:\/\/js\.whop\.com/);
 
 const script=V26_CLIENT_SCRIPT.replace(/^<script>/,'').replace(/<\/script>$/,'');
 new Script(script,{filename:'v26-checkout-client.js'});
