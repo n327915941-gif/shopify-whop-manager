@@ -1880,6 +1880,28 @@ async function v25Import(req,c,env) {
     stage='whop';const r=await fetch((w.sandbox===true?'https://sandbox-api.whop.com/api/v1/payments/':'https://api.whop.com/api/v1/payments/')+encodeURIComponent(payment),{redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+w.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
     if(!r.ok)throw Error('lookup');const d=await r.json();
     if(d.id!==payment||(d.company?.id??d.company_id??d.account_id)!==w.account_id||d.status!=='paid'||d.substatus!=='succeeded')return reply({error:'Payment identity or status unverified'},409);
+    // A fixed USD 1 Sandbox demonstration payment is never evidence that
+    // the unrelated Shopify cart was paid. Return a precise result before
+    // Shopify lock, order or draft APIs are called (including create requests).
+    const rawTotal=d.total;
+    const amountIsOne=rawTotal?.currency?.toUpperCase?.()==='USD' &&
+      rawTotal?.amount==='1.00' && rawTotal?.decimals===2;
+    const configuredTestPlan=String(s.whop_embed_test_plan_id||w.embed_test_plan_id||'');
+    const paidPlan=String(d.variant_id??d.variant?.id??'');
+    if(w.sandbox===true && amountIsOne &&
+       paidPlan===configuredTestPlan){
+      return reply({
+        version:VERSION,store:id,payment_id:payment,
+        sandbox_payment:true,provider_payment_verified:true,
+        payment_total:'1.00',currency:'USD',
+        purpose:'independent_sandbox_elements_test',
+        reason:'SEPARATE_SANDBOX_TEST_NOT_SHOPIFY_CART',
+        blockers:['separate_sandbox_test_not_shopify_cart'],
+        order_import_ready:false,order_created:false,
+        shopify_test_order:false,automatic_retry_allowed:false,
+        next_action:'Use a checkout configuration whose verified final amount and cart identity match the Shopify order.'
+      },b.action==='preview'?200:409);
+    }
     // Auto-sync may only import payments for the exact verified single
     // Whop plan bound to this Shopify store. Never import unrelated Whop sales.
     if(env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true' &&
