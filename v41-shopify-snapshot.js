@@ -25,7 +25,7 @@ async function aesKey(secret){
 export async function v41SnapshotKey(checkoutId){
   if(!uuid(checkoutId))throw Error('Checkout ID invalid');
   const d=await crypto.subtle.digest('SHA-256',te.encode(checkoutId));
-  return 'c_'+hex(d);
+  return 'c_'+hex(d).slice(0,62);
 }
 function validateSnapshot(s,now) {
   if(!s||!uuid(s.checkout_id)||!storeId(s.store_id)||
@@ -103,7 +103,7 @@ export async function v41WriteShopifySnapshot({
  shop,accessToken,shopId,record,requestFetch=fetch
 }){
  if(!shopGid(shopId)||record?.namespace!==NS||
-   record?.type!=='multi_line_text_field'||!/^c_[a-f0-9]{64}$/.test(record.key||'')||
+   record?.type!=='multi_line_text_field'||!/^c_[a-f0-9]{62}$/.test(record.key||'')||
    typeof record.value!=='string'||record.value.length>40000)
    return {written:false,reason:'snapshot_record_invalid'};
  try {
