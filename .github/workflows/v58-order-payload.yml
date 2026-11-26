@@ -1,0 +1,20 @@
+name: V58 Shopify Order Payload Preflight
+on:
+  pull_request:
+    paths:
+      - 'v58-order-payload-preflight.js'
+      - 'tests/v58-order-payload-preflight.test.js'
+      - '.github/workflows/v58-order-payload.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v58-order-payload-preflight.js
+      - run: node --test tests/v54-key-length.test.js tests/v55-order-reconciliation.test.js tests/v56-finalization.test.js tests/v57-admin-order-outcome.test.js tests/v58-order-payload-preflight.test.js
