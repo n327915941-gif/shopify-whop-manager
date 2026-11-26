@@ -4,6 +4,7 @@ import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v38IssueQuoteProof} from './v38-shopify-quote-proof.js';
 import {v42PersistVerifiedCheckout} from './v42-persist-checkout.js';
 import {v43PaymentSnapshotAudit} from './v43-payment-snapshot-audit.js';
+import {v44ShopifyStorageProbe} from './v44-shopify-storage-probe.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 const VERSION = 'V26.1.0';
 const reply = (data, status = 200) =>
@@ -1904,6 +1905,35 @@ export default {
       );
     }
     // 其他接口仅允许 GET
+    // V44: Shopify storage permission diagnostic. Read-only by default.
+    // A test write requires explicit admin authorization, env opt-in and
+    // exact user confirmation. Writes only a temporary no-PII probe field.
+    if (u.pathname === '/admin/shopify-storage-readiness' && req.method === 'POST') {
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+        return reply({error:'JSON required'},415);
+      let body;
+      try {
+        const raw=await req.text();
+        if(raw.length>1000)return reply({error:'Input too large'},413);
+        body=JSON.parse(raw);
+      }catch{return reply({error:'Invalid JSON'},400);}
+      const storeId=body?.store;
+      if(typeof storeId!=='string'||!/^[\\w-]{1,80}$/.test(storeId))
+        return reply({error:'Valid store ID required'},400);
+      const requested=body?.write_test===true;
+      if(requested && (env.WHOP_SHOPIFY_PERMISSION_PROBE!=='true' ||
+         body.confirm!=='SHOPIFY_METAFIELD_TEST_WRITE'))
+        return reply({error:'Temporary write test requires explicit opt-in and confirmation'},403);
+      try {
+        const cfg=config(env);
+        if(!cfg.stores[storeId]?.enabled)return reply({error:'Store disabled or unavailable'},404);
+        const result=await v44ShopifyStorageProbe({
+          store:cfg.stores[storeId],runWriteTest:requested
+        });
+        return reply({store:storeId,...result});
+      }catch{return reply({error:'Shopify storage readiness unavailable'},503);}
+    }
     // V39: server-side, ADMIN-ONLY diagnostic. Never creates orders or charges.
     if (u.pathname === '/admin/reconciliation-preview' && req.method === 'POST') {
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
