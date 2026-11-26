@@ -207,7 +207,7 @@ function amountIsOneUSD(money,defaultCurrency=null) {
     ?money.currency:defaultCurrency;
   return typeof code==='string'&&code.toLowerCase()==='usd'&&
     (typeof raw==='number'||typeof raw==='string')&&
-    /^1(?:\\.0{1,2})?$/.test(String(raw));
+    /^1(?:\.0{1,2})?$/.test(String(raw));
 }
 const moneyInfo=(money,fallback=null)=>{
   const value=money&&typeof money==='object'&&!Array.isArray(money)
@@ -240,13 +240,12 @@ export function summarizeSandboxReceipt(payment,expectedId,companyId) {
   // total excludes buyer fees; amount_charged includes buyer fees. Match the
   // merchant's $1.00 quote to total, but display charged separately for review.
   const paid=status==='paid'&&substatus==='succeeded'&&
-    typeof payment.paid_at!=='undefined'?payment.paid_at!==null:
-    status==='paid'&&substatus==='succeeded';
+    (typeof payment.paid_at==='undefined'||payment.paid_at!==null);
   const exact=amountIsOneUSD(payment.total??payment.amount,payment.currency);
   const refunded=payment.auto_refunded===true||payment.refunded_at!=null||
     payment.dispute_created_at!=null||
     (payment.refunded_amount&&
-      !/^(?:0|0\\.0{1,2})$/.test(String(payment.refunded_amount.amount??'')));
+      !/^(?:0|0\.0{1,2})$/.test(String(payment.refunded_amount.amount??'')));
   const reason=!paid?'payment_not_confirmed':
     refunded?'payment_refunded_or_disputed':
     !exact?'payment_amount_or_currency_mismatch':
