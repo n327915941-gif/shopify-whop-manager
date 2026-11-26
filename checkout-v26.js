@@ -1,6 +1,6 @@
 // V26: isolated checkout layout preview, intentionally not a payment integration.
-export function checkoutPreviewHtml() {
-  return String.raw`<!doctype html>
+export function checkoutPreviewHtml(options = {}) {
+  const html = String.raw`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -134,4 +134,20 @@ p{margin:8px 0;line-height:1.5}
 </div>
 </body>
 </html>`;
+  const plan=String(options.planId || '');
+  if (!/^plan_[A-Za-z0-9]+$/.test(plan)) return html;
+  // One official Whop checkout instance owns all methods. Never render or collect card fields ourselves.
+  const whopNode='<div class="whop-checkout-embed" data-whop-checkout-plan-id="'+plan+'" data-whop-color-scheme="light" style="min-height:360px;width:100%"></div>';
+  return html
+    .replace('</head>', '<script async defer src="https://js.whop.com/static/checkout/loader.js"></script></head>')
+    .replace('<div class="preview"><strong>V26 layout preview only.</strong> Example products and amounts below are not connected to a cart. Payment and order creation are disabled.</div>',
+      '<div class="preview"><strong>WHOP LIVE EMBED TEST</strong> — The payment widget may charge real money. This page is NOT connected to the sample Shopify cart and will NOT create a Shopify order. Whop controls the actual plan price and taxes.</div>')
+    .replace('<section class="express">','<section class="express" hidden>')
+    .replace('<div class="payment-slot">','<div class="payment-slot">')
+    .replace('<div class="payment-choice"><label><input type="radio" checked disabled> Credit card</label><div class="brands">VISA · Mastercard · AMEX</div></div>','')
+    .replace('<div class="embed"><div><strong>Whop official payment component</strong><small>Reserved embed region. No card information is collected on this preview.<br>Activation requires a valid Whop plan and verified order total.</small></div></div>',whopNode)
+    .replace('<div class="secondary-choice"><label><input type="radio" disabled> Google Pay</label></div>','')
+    .replace('<button type="button" class="pay" disabled>Pay now</button>','')
+    .replace('<p class="terms">Payment powered by Whop (integration pending verification)</p>','<p class="terms">Payment form provided and secured by Whop. The test page does not create Shopify orders.</p>')
+    .replace('<aside class="right">','<aside class="right" hidden>');
 }
