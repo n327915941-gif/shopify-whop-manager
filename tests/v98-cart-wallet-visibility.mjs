@@ -5,7 +5,7 @@ import {Script,createContext} from 'node:vm';
 const source=readFileSync(new URL('../extensions/storefront-extension/assets/storefront.js',import.meta.url),'utf8');
 const liquid=readFileSync(new URL('../extensions/storefront-extension/blocks/app-embed.liquid',import.meta.url),'utf8');
 new Script(source,{filename:'storefront.js'});
-assert.match(source,/const cartPage = \/\^\\\/cart/);
+assert.ok(source.includes(String.raw`const cartPage = /^\/cart`));
 assert.match(liquid,/{% if request\.page_type == 'cart' %}/);
 assert.match(liquid,/shopify-accelerated-checkout-cart/);
 assert.match(liquid,/shopify-payment-terms/);
