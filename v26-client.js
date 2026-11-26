@@ -12,6 +12,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const status = document.createElement('p');
   status.style.cssText = 'font-size:12px;color:#666;margin:8px 0';
   shipping.after(status);
+  const discountStatus=document.createElement('p');
+  discountStatus.style.cssText='font-size:12px;color:#666;margin:8px 0';
+  q('.discount')?.after(discountStatus);
   const methods = new Map();
   let shippingHandles = [];
   let busy = false;
@@ -146,9 +149,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     if (taxRow) taxRow.lastElementChild.textContent = 'Calculated by Shopify';
     const total = q('.grand span:last-child');
     if (total && Number.isSafeInteger(data.total_cents)) total.textContent = 'USD ' + money(data.total_cents) + (data.total_estimated ? ' (estimated)' : '');
-    if (data.discount?.status === 'applied') status.textContent = 'Discount code ' + data.discount.code + ' applied by Shopify.';
-    else if (data.discount?.status === 'invalid_or_inapplicable') status.textContent = 'Discount code not valid for this cart.';
-    else status.textContent = data.total_estimated ? 'Shopify total is estimated. Payment unavailable.' : 'Shipping quote from Shopify. Payment remains disabled.';
+    if (data.discount?.status === 'applied') discountStatus.textContent = 'Discount code ' + data.discount.code + ' applied by Shopify.';
+    else if (data.discount?.status === 'invalid_or_inapplicable') discountStatus.textContent = 'Discount code not valid for this cart.';
+    else discountStatus.textContent = '';
+    status.textContent = data.total_estimated ? 'Shopify total is estimated. Payment unavailable.' : 'Shipping quote from Shopify. Payment remains disabled.';
     if (payment) payment.setAttribute('data-quote-verified',data.ready ? 'true' : 'false');
     if (data.whop_test_plan_id) mountWhop(data);
     else if (data.whop_test_reason) status.textContent = 'Whop test payment unavailable: ' + data.whop_test_reason;
