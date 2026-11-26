@@ -11,10 +11,31 @@ export default {
     if(url.pathname!=='/'&&url.pathname!=='/checkout-preview'&&url.pathname!=='/whop-embed-test')
       return new Response('Not Found',{status:404});
     const embed = url.pathname === '/whop-embed-test';
-    const plan = String(env.WHOP_TEST_PLAN_ID || '');
-    if (embed && !/^plan_[A-Za-z0-9]+$/.test(plan))
-      return new Response('Whop test plan not configured',{status:503});
-    return new Response(checkoutPreviewHtml(embed ? {planId:plan} : {}),{headers:{
+    // Each test store resolves its own Whop profile and plan. No global plan fallback.
+    let plan='';
+    let storeLabel='';
+    if (embed) {
+      const storeId=url.searchParams.get('store');
+      let stores,accounts;
+      try {
+        stores=JSON.parse(env.SHOPIFY_STORES || '{}');
+        accounts=JSON.parse(env.WHOP_ACCOUNTS || '{}');
+      } catch {
+        return new Response('Invalid store/account configuration',{status:503});
+      }
+      if (!storeId || !Object.prototype.hasOwnProperty.call(stores,storeId))
+        return new Response('Unknown Shopify store',{status:404});
+      const shop=stores[storeId];
+      const profile=shop?.whop_profile;
+      const account=accounts[profile];
+      if (!shop?.enabled || !account?.enabled)
+        return new Response('Shopify/Whop binding unavailable',{status:503});
+      plan=String(account.test_plan_id || '');
+      if (!/^plan_[A-Za-z0-9]+$/.test(plan))
+        return new Response('Bound Whop test plan not configured',{status:503});
+      storeLabel=storeId+' / '+profile;
+    }
+    return new Response(checkoutPreviewHtml(embed ? {planId:plan,storeLabel} : {}),{headers:{
       'Content-Type':'text/html; charset=utf-8',
       'Cache-Control':'no-store',
       'X-Content-Type-Options':'nosniff',
