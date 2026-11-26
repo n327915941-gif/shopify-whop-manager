@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import {Script} from 'node:vm';
-import {updateCredential} from '../v27-secrets.js';
+import {updateCredential,deleteCredentialProfile} from '../v27-secrets.js';
 import {enhanceAdminHtml} from '../admin-v27.js';
 import worker from '../worker.js';
 globalThis.crypto??=webcrypto;
@@ -66,11 +66,33 @@ const info=await inv.json();
 assert.equal(info.whops[0].fields.account_id.value,'biz_Existing');
 assert.equal(info.credential_values_exposed,false);
 assert.doesNotMatch(JSON.stringify(info),/secretOldKey|oldSecret/);
+const deleted=await deleteCredentialProfile({
+ ...env,WHOP_ACCOUNTS:JSON.stringify({...JSON.parse(env.WHOP_ACCOUNTS),
+  whop_test:{name:'Disposable',enabled:false,account_id:'biz_Disposable',
+   product_id:'prod_Disposable',api_key:'test',webhook_secret:'test'}})
+},{kind:'whop',id:'whop_test',confirm:'whop_test',acknowledge:'DELETE whop_test'},mock);
+assert.equal(deleted.status,200);
+assert.equal(saved.whop_test,undefined);
+assert.ok(saved.whop_01);
+const liveRemoval=await deleteCredentialProfile(env,
+ {kind:'whop',id:'whop_01',confirm:'whop_01',acknowledge:'DELETE whop_01'},mock);
+assert.equal(liveRemoval.status,409);
+const boundRemoval=await deleteCredentialProfile({
+ ...env,WHOP_ACCOUNTS:JSON.stringify({whop_01:{
+  ...JSON.parse(env.WHOP_ACCOUNTS).whop_01,enabled:false}})
+},{kind:'whop',id:'whop_01',confirm:'whop_01',acknowledge:'DELETE whop_01'},mock);
+assert.equal(boundRemoval.status,409);
+const badConfirmation=await deleteCredentialProfile(env,
+ {kind:'whop',id:'whop_01',confirm:'whop_01',acknowledge:'wrong'},mock);
+assert.equal(badConfirmation.status,400);
 const enhanced=enhanceAdminHtml('<html><head></head><body><main></main></body></html>');
 const js=enhanced.match(/<script id="v27-admin">([\s\S]*?)<\/script>/)?.[1];
 assert.ok(js);
 new Script(js);
 assert.match(js,/v108AccountRegistry/);
+assert.match(js,/v109credentialWorkspace/);
+assert.match(js,/选择现有账户/);
+assert.match(js,/admin\\/credentials\\/delete/);
 assert.match(js,/create:true,patch/);
 assert.match(js,/修改备注/);
 assert.match(js,/Whop 官方 Account ID/);
