@@ -1905,6 +1905,30 @@ export default {
         error: 'Method not allowed'
       },405);
     }
+    // V26 signed cart preview. App Proxy performs HMAC verification first.
+    if (u.pathname === '/proxy/checkout' && u.searchParams.has('signature')) {
+      const verification = await proxyCheck(u,env);
+      if (!verification.ok) return verification;
+      try {
+        const status = await verification.json();
+        if (status.proxy_verified !== true) return reply({error:'Proxy not verified'},401);
+        const c = config(env), s = c.stores[status.store];
+        if (!s?.enabled) return reply({error:'Store unavailable'},404);
+        const cart = v26ParseCart(u.searchParams.get('data'));
+        const verified = await v26CartSnapshot(s,cart);
+        return new Response(v26RenderCartPreview(verified),{
+          headers:{
+            'Content-Type':'text/html; charset=utf-8',
+            'Cache-Control':'no-store',
+            'X-Content-Type-Options':'nosniff',
+            'Referrer-Policy':'no-referrer',
+            'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+          }
+        });
+      } catch(e) {
+        return reply({error:'Checkout preview unavailable',reason:e.message},400);
+      }
+    }
     // V12.1.0 App Proxy 诊断路由
     if (
       u.pathname === '/proxy/diagnostic' ||
@@ -2404,4 +2428,82 @@ p{margin:8px 0;line-height:1.5}
 </div>
 </body>
 </html>`;
+}
+
+
+function v26ParseCart(raw) {
+  if (typeof raw !== 'string' || raw.length > 30000 || !/^[A-Za-z0-9+/_=-]+$/.test(raw))
+    throw Error('Valid encoded cart required');
+  const normalized = raw.replace(/-/g,'+').replace(/_/g,'/');
+  const bytes = Uint8Array.from(atob(normalized.padEnd(Math.ceil(normalized.length/4)*4,'=')),c=>c.charCodeAt(0));
+  const cart = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  if (!cart || !Array.isArray(cart.items) || !cart.items.length || cart.items.length>20)
+    throw Error('Cart must contain 1-20 items');
+  if (String(cart.currency).toUpperCase()!=='USD') throw Error('USD cart required');
+  const items=cart.items.map(x=>{
+    const variantId=String(x.variant_id||'');
+    const qty=Number(x.quantity);
+    if (!/^\d{1,20}$/.test(variantId)||!Number.isSafeInteger(qty)||qty<1||qty>99)
+      throw Error('Invalid cart variant/quantity');
+    return {variantId,quantity:qty};
+  });
+  return {items};
+}
+async function v26CartSnapshot(store,cart) {
+  const auth=await fetch('https://'+store.domain+'/admin/oauth/access_token',{
+    method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({grant_type:'client_credentials',client_id:store.client_id,client_secret:store.client_secret})
+  });
+  if (!auth.ok) throw Error('Shopify authentication failed');
+  const token=(await auth.json()).access_token;
+  if (typeof token!=='string'||!token) throw Error('No access token');
+  const ids=cart.items.map(x=>'gid://shopify/ProductVariant/'+x.variantId);
+  const query='query($ids:[ID!]!){shop{currencyCode} nodes(ids:$ids){... on ProductVariant{id title price image{url} product{title status featuredImage{url}}}}}';
+  const response=await fetch('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
+    method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+    headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+    body:JSON.stringify({query,variables:{ids}})
+  });
+  if (!response.ok) throw Error('Shopify variant lookup failed');
+  const j=await response.json();
+  if (j.errors?.length||j.data?.shop?.currencyCode!=='USD'||!Array.isArray(j.data?.nodes))
+    throw Error('Shopify cart validation failed');
+  const rows=cart.items.map((x,i)=>{
+    const n=j.data.nodes[i];
+    if(!n||n.id!==ids[i]||n.product?.status!=='ACTIVE'||!/^\d{1,12}(?:\.\d{1,2})?$/.test(String(n.price)))
+      throw Error('Cart product missing, inactive or unpriced');
+    const [whole,decimal='']=String(n.price).split('.');
+    const cents=Number(whole)*100+Number(decimal.padEnd(2,'0'));
+    if(!Number.isSafeInteger(cents)) throw Error('Amount outside safe range');
+    return {title:n.product.title,variant:n.title,quantity:x.quantity,cents,image:n.image?.url||n.product.featuredImage?.url||''};
+  });
+  const total=rows.reduce((sum,x)=>sum+x.cents*x.quantity,0);
+  if(!Number.isSafeInteger(total)||total<=0)throw Error('Invalid subtotal');
+  return {items:rows,total,store:store.domain};
+}
+function v26Escape(v) {
+  return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function v26RenderCartPreview(cart) {
+  const money=c=>'$'+(c/100).toFixed(2);
+  const items=cart.items.map(x=>{
+    const img=typeof x.image==='string'&&/^https:\/\//.test(x.image)
+      ?'<img alt="" src="'+v26Escape(x.image)+'" style="width:100%;height:100%;object-fit:cover;border-radius:6px">'
+      :'▣';
+    return '<div class="item"><div class="thumb">'+img+'<span class="qty">'+x.quantity+'</span></div>'+
+      '<div><div class="itemname">'+v26Escape(x.title)+'</div><div class="variant">'+v26Escape(x.variant)+'</div></div>'+
+      '<div class="price">'+money(x.cents*x.quantity)+'</div></div>';
+  }).join('');
+  const base=checkoutPreviewHtml();
+  const start=base.indexOf('<div class="items">'),end=base.indexOf('<div class="discount">',start);
+  if(start<0||end<0)throw Error('Preview layout unavailable');
+  return base.slice(0,start)+
+    '<div class="items">'+items+'</div>\n'+
+    base.slice(end)
+      .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
+      .replaceAll('$59.98',money(cart.total))
+      .replace('V26 layout preview only.','V26 verified Shopify cart preview — '+v26Escape(cart.store)+'.')
+      .replace('Example products and amounts below are not connected to a cart. Payment and order creation are disabled.','Prices are Shopify Admin base prices only; discounts, taxes, and shipping are not verified. Payment and order creation remain disabled.')
+      .replace('Estimated taxes</span><span>$0.00','Estimated taxes</span><span>Not calculated');
 }
