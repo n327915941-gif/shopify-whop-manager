@@ -2120,7 +2120,7 @@ export default {
               'WHOP_SANDBOX_PLAN_MISMATCH':'WHOP_SANDBOX_PLAN_CHECK_FAILED';
           }
         }
-        return new Response(v26RenderCartPreview(verified,whopEmbed,whopStartStatus),{
+        return new Response(v26RenderCartPreview(verified,whopEmbed,whopStartStatus,{name:s.name,domain:s.domain}),{
           headers:{
             'Content-Type':'text/html; charset=utf-8',
             'Cache-Control':'no-store',
@@ -2891,7 +2891,7 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
   return {plan,profile:profileId,price:Number(result.initial_price)};
 }
 
-function v26RenderCartPreview(cart, whop = null, whopStartStatus = null) {
+function v26RenderCartPreview(cart, whop = null, whopStartStatus = null, storeBrand = null) {
   const money=c=>'$'+(c/100).toFixed(2);
   const items=cart.items.map(x=>{
     const img=typeof x.image==='string'&&/^https:\/\//.test(x.image)
@@ -2912,7 +2912,8 @@ function v26RenderCartPreview(cart, whop = null, whopStartStatus = null) {
     .replace('<title>Checkout UI demonstration — no payments</title>',
       '<title>Secure Shopify × Whop Checkout</title>')
     .replace('<div class="brand">Your store</div>',
-      '<div class="brand">Secure checkout <small style="font-size:12px;font-weight:400;color:#607080">· Shopify × Whop</small></div>')
+      '<div class="brand">'+v26Escape(String(storeBrand?.name||storeBrand?.domain||'Your store').slice(0,100))+
+      '<small style="font-size:12px;font-weight:400;color:#607080"> · Secure checkout</small></div>')
     .replace('</style>',() => `
 .v27-steps{display:flex;justify-content:center;gap:28px;padding:12px 16px;border-bottom:1px solid #e5ebf2;background:#fff;color:#536579;font-size:12px;font-weight:600}
 .v27-steps span:first-child{color:#1476b8}
