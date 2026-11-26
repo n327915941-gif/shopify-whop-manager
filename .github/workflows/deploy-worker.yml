@@ -11,6 +11,11 @@ on:
       - 'v26-shopify-quote.js'
       - 'shopify-admin-draft-quote.js'
       - 'admin-v27.js'
+      - 'dynamic-admin-ui.js'
+      - 'checkout-intents.js'
+      - 'checkout-customer.js'
+      - 'whop-dynamic-checkout.js'
+      - 'sandbox-elements-client.js'
       - 'v27-secrets.js'
       - '.github/workflows/deploy-worker.yml'
   workflow_dispatch:
