@@ -81,7 +81,7 @@ small{color:#617083} .warn{color:#aa5100}
 <label for="token">SANDBOX_CHECK_TOKEN（仅用于本次请求）</label>
 <input type="password" id="token" autocomplete="off" placeholder="粘贴你保存的测试令牌">
 <div><button id="health">查看配置</button><button id="connection">测试 API 连接</button>
-<button id="catalog">检查商品及 Plan</button></div>
+<button id="catalog">检查商品及 Plan</button><button id="recent">查找最近 Sandbox 测试付款</button></div>
 <p class="warn">页面不会保存令牌，也不会显示 Whop API Key。不要使用真实银行卡。</p>
 <small>如看到 400，请复制下方返回的 HTTP 状态，不要添加 Full access 权限。</small>
 <pre id="result" role="status">准备就绪。建议先点击“查看配置”。</pre></main>
@@ -89,7 +89,7 @@ small{color:#617083} .warn{color:#aa5100}
 (()=>{
 'use strict';
 const el=id=>document.getElementById(id),out=el('result');
-const buttons=['health','connection','catalog'];
+const buttons=['health','connection','catalog','recent'];
 const run=async(path)=>{
 const token=el('token').value;
 if(path!=='health'&&token.length<32){out.textContent='请输入至少 32 字符的 SANDBOX_CHECK_TOKEN';return;}
@@ -108,6 +108,7 @@ finally{buttons.forEach(id=>el(id).disabled=false);}
 el('health').addEventListener('click',()=>run('health'));
 el('connection').addEventListener('click',()=>run('api-check'));
 el('catalog').addEventListener('click',()=>run('catalog'));
+el('recent').addEventListener('click',()=>run('recent-payments'));
 })();
 </script></body></html>`;
 const EMBED_PLAN='plan_qPTerllrdvJsJ';
@@ -235,6 +236,51 @@ export function summarizeSandboxReceipt(payment,expectedId,companyId) {
   };
 }
 
+// List up to 10 newest payments, then re-fetch each matching candidate by ID.
+// Never disclose buyers, card details, raw metadata, or raw upstream errors.
+// Absence of matches is inconclusive; this is NOT a global payment search.
+export async function findRecentSandboxPayments(env,fetchImpl=fetch) {
+  const listing=await callSandbox(env,'payments',{},fetchImpl);
+  if(!listing.ok)return {ok:false,reason:'payments_list_unavailable',
+    upstream_status:listing.status,checked:0,matches:[],
+    manual_review_required:true,automatic_order_sync:false};
+  let page;
+  try {
+    const url=new URL('payments',base);
+    url.searchParams.set('first','10');
+    url.searchParams.set('account_id',env.WHOP_SANDBOX_COMPANY_ID);
+    const resp=await fetchImpl(url,{method:'GET',redirect:'manual',
+      signal:AbortSignal.timeout(10000),
+      headers:{Authorization:'Bearer '+env.WHOP_SANDBOX_API_KEY,Accept:'application/json'}});
+    if(!resp.ok)return {ok:false,reason:'payment_list_data_unavailable',
+      upstream_status:resp.status,checked:0,matches:[],
+      manual_review_required:true,automatic_order_sync:false};
+    page=await resp.json();
+  }catch{return {ok:false,reason:'payment_list_data_unavailable',
+    checked:0,matches:[],manual_review_required:true,automatic_order_sync:false};}
+  if(!Array.isArray(page?.data))return {ok:false,reason:'unexpected_payment_list_format',
+    checked:0,matches:[],manual_review_required:true,automatic_order_sync:false};
+  const ids=[...new Set(page.data.map(p=>p?.id).filter(id=>
+    typeof id==='string'&&/^pay_[A-Za-z0-9]{3,100}$/.test(id)))].slice(0,10);
+  const outcomes=await Promise.all(ids.map(async id=>{
+    try{
+      const resp=await fetchImpl(new URL('payments/'+encodeURIComponent(id),base),{
+        method:'GET',redirect:'manual',signal:AbortSignal.timeout(10000),
+        headers:{Authorization:'Bearer '+env.WHOP_SANDBOX_API_KEY,Accept:'application/json'}});
+      if(!resp.ok)return {checked:false};
+      const receipt=summarizeSandboxReceipt(await resp.json(),id,env.WHOP_SANDBOX_COMPANY_ID);
+      return {checked:true,match:receipt.verified===true?receipt:null};
+    }catch{return {checked:false};}
+  }));
+  const matches=outcomes.filter(o=>o.match).map(o=>o.match);
+  const failures=outcomes.filter(o=>!o.checked).length;
+  return {ok:failures===0,checked:ids.length,details_failed:failures,
+    matches,more_available:page.page_info?.has_next_page===true,
+    no_match_is_not_proof_of_no_payment:true,
+    manual_review_required:true,automatic_order_sync:false,
+    database_required:false};
+}
+
 export function createSandboxHandler(fetchImpl=fetch){
   return async function handler(request,env){
     const url=new URL(request.url);
@@ -256,12 +302,18 @@ export function createSandboxHandler(fetchImpl=fetch){
       company_id_configured:businessValid(env.WHOP_SANDBOX_COMPANY_ID),
       check_token_configured:tokenValid(env.SANDBOX_CHECK_TOKEN)
     });
-    if(!['/api-check','/catalog','/embed-check','/receipt-check'].includes(url.pathname))return reply({error:'Not found'},404);
+    if(!['/api-check','/catalog','/embed-check','/receipt-check','/recent-payments'].includes(url.pathname))return reply({error:'Not found'},404);
     if(!tokenValid(env.SANDBOX_CHECK_TOKEN)||
       request.headers.get('X-Sandbox-Check-Token')!==env.SANDBOX_CHECK_TOKEN)
       return reply({error:'Unauthorized'},401);
     if(!env.WHOP_SANDBOX_API_KEY||!businessValid(env.WHOP_SANDBOX_COMPANY_ID))
       return reply({error:'Missing sandbox key or company ID'},503);
+    if(url.pathname==='/recent-payments'){
+      if(env.WHOP_SANDBOX_COMPANY_ID!==EMBED_COMPANY)
+        return reply({error:'Wrong sandbox company'},409);
+      return reply({mode:'sandbox',read_only:true,
+        ...await findRecentSandboxPayments(env,fetchImpl)});
+    }
     if(url.pathname==='/receipt-check') {
       const id=url.searchParams.get('payment_id');
       if(!/^pay_[A-Za-z0-9]{3,100}$/.test(id||''))
