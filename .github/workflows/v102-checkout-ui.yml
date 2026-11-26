@@ -1,0 +1,25 @@
+name: V102 Checkout UI and Form Regression
+on:
+  pull_request:
+    paths:
+      - 'worker.js'
+      - 'v26-client.js'
+      - 'tests/v102-checkout-ui.mjs'
+      - '.github/workflows/v102-checkout-ui.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.js
+      - run: node --check v26-client.js
+      - run: node tests/v102-checkout-ui.mjs
+      - run: node tests/v26-smoke.mjs
+      - run: node tests/live-checkout-embed-guard.mjs
+      - run: node tests/checkout-financial-reconciliation.mjs
