@@ -1801,6 +1801,7 @@ async function webhookDiagnostic(req,env,id) {
     try{
       await env.WHOP_ORDER_QUEUE.send({
         profile:id,payment_id:route.payment,store_id:route.storeId,
+        account_id:event.account_id??event.company_id,
         message_id:wid,kind:'verified_whop_paid_v1'
       });
     }catch{return reply({error:'order_queue_unavailable',
@@ -1917,7 +1918,8 @@ export default {
         message.ack();continue;
       }
       // Revalidate exact account/store association and opt-in at consumption.
-      const event={type:'payment.succeeded',data:{id:payload.payment_id}};
+      const event={type:'payment.succeeded',account_id:payload.account_id,
+        data:{id:payload.payment_id}};
       const gated=routeWhopPaymentEvent(event,payload.profile,cfg,env);
       if(!gated.eligible||gated.storeId!==payload.store_id){
         message.ack();continue;
