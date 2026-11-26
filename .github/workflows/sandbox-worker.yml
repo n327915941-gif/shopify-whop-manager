@@ -1,0 +1,20 @@
+name: Sandbox Worker Read-only Tests
+on:
+  pull_request:
+    paths:
+      - 'sandbox/sandbox-worker.js'
+      - 'tests/sandbox-worker.test.js'
+      - '.github/workflows/sandbox-worker.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/sandbox-worker.js
+      - run: node --test tests/sandbox-worker.test.js
