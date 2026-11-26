@@ -199,43 +199,75 @@ button.addEventListener('click',async()=>{
 </script></body></html>`;
 
 // V22: inspect only exact sandbox payment, never expose card/customer details.
+// Parse major-unit money exactly, never using floating-point comparison.
+function amountIsOneUSD(money,defaultCurrency=null) {
+  const raw=money&&typeof money==='object'&&!Array.isArray(money)
+    ?money.amount:money;
+  const code=money&&typeof money==='object'&&!Array.isArray(money)
+    ?money.currency:defaultCurrency;
+  return typeof code==='string'&&code.toLowerCase()==='usd'&&
+    (typeof raw==='number'||typeof raw==='string')&&
+    /^1(?:\.0{1,2})?$/.test(String(raw));
+}
+const moneyInfo=(money,fallback=null)=>{
+  const value=money&&typeof money==='object'&&!Array.isArray(money)
+    ?money.amount:money;
+  const currency=money&&typeof money==='object'&&!Array.isArray(money)
+    ?money.currency:fallback;
+  return {amount:(typeof value==='string'||typeof value==='number')?
+    String(value).slice(0,32):null,
+    currency:typeof currency==='string'?currency.toLowerCase():null};
+};
 export function summarizeSandboxReceipt(payment,expectedId,companyId) {
-  if(!payment||typeof payment!=='object'||payment.id!==expectedId)
-    return {verified:false,reason:'payment_id_mismatch',order_creation_allowed:false};
-  const owner=payment.company?.id??payment.account?.id??
-    payment.company_id??payment.account_id??null;
-  if(owner!==companyId)
-    return {verified:false,reason:'company_mismatch',order_creation_allowed:false};
-  const planId=payment.plan?.id??payment.plan_id??payment.variant?.id??null;
-  const productId=payment.product?.id??payment.product_id??null;
+  const fail=(reason)=>({verified:false,reason,
+    order_creation_allowed:false,automatic_order_sync:false});
+  if(!payment||typeof payment!=='object'||Array.isArray(payment)||
+     payment.id!==expectedId)return fail('payment_id_mismatch');
+  // Current Whop API returns account_id, variant_id and Money objects.
+  const owner=payment.account_id??payment.company?.id??
+    payment.account?.id??payment.company_id??null;
+  if(owner!==companyId)return fail('company_mismatch');
+  const planId=payment.variant_id??payment.plan?.id??
+    payment.plan_id??payment.variant?.id??null;
+  const productId=payment.product_id??payment.product?.id??null;
   const rawMetadata=payment.metadata;
   const metadata=rawMetadata&&typeof rawMetadata==='object'&&!Array.isArray(rawMetadata)
     ?rawMetadata:null;
-  // Never echo metadata values: user information or checkout secrets might be present.
   const status=typeof payment.status==='string'?payment.status.slice(0,40):null;
   const substatus=typeof payment.substatus==='string'?payment.substatus.slice(0,40):null;
-  const amount=typeof payment.amount==='number'||typeof payment.amount==='string'
-    ?String(payment.amount):null;
-  const currency=typeof payment.currency==='string'?payment.currency.toLowerCase():null;
-  const isPaid=status==='paid'&&substatus==='succeeded';
-  const isExact=currency==='usd'&&amount!==null&&
-    /^1(?:\.0{1,2})?$/.test(amount);
+  const total=moneyInfo(payment.total??payment.amount,payment.currency);
+  const charged=moneyInfo(payment.amount_charged??payment.amount,payment.currency);
+  // total excludes buyer fees; amount_charged includes buyer fees. Match the
+  // merchant's $1.00 quote to total, but display charged separately for review.
+  const paid=status==='paid'&&substatus==='succeeded'&&
+    (typeof payment.paid_at==='undefined'||payment.paid_at!==null);
+  const exact=amountIsOneUSD(payment.total??payment.amount,payment.currency);
+  const refunded=payment.auto_refunded===true||payment.refunded_at!=null||
+    payment.dispute_created_at!=null||
+    (payment.refunded_amount&&
+      !/^(?:0|0\.0{1,2})$/.test(String(payment.refunded_amount.amount??'')));
+  const reason=!paid?'payment_not_confirmed':
+    refunded?'payment_refunded_or_disputed':
+    !exact?'payment_amount_or_currency_mismatch':
+    planId!==EMBED_PLAN?'plan_not_matched':
+    productId!==null&&productId!==EMBED_PRODUCT?'product_not_matched':
+    'sandbox_payment_status_amount_and_plan_matched';
   return {
-    verified:isPaid&&isExact&&planId===EMBED_PLAN,
-    reason:!isPaid?'payment_not_confirmed':
-      !isExact?'payment_amount_or_currency_mismatch':
-      planId!==EMBED_PLAN?'plan_not_matched':'sandbox_payment_status_amount_and_plan_matched',
-    payment_id:expectedId,status,substatus,currency,amount,
+    verified:reason==='sandbox_payment_status_amount_and_plan_matched',
+    reason,payment_id:expectedId,status,substatus,
+    currency:total.currency,amount:total.amount,
+    charged_currency:charged.currency,charged_amount:charged.amount,
+    amount_source:payment.total!=null?'total':payment.amount!=null?
+      'legacy_amount':'missing',
     plan_id:typeof planId==='string'?planId:null,
     product_id:typeof productId==='string'?productId:null,
     metadata_present:metadata!==null,
-    metadata_keys:metadata?Object.keys(metadata)
-      .filter(k=>/^[A-Za-z0-9_]{1,100}$/.test(k)).slice(0,20):[],
+    metadata_keys:metadata?Object.keys(metadata).filter(
+      k=>/^[A-Za-z0-9_]{1,100}$/.test(k)).slice(0,20):[],
     metadata_value_exposed:false,
     order_creation_allowed:false,automatic_order_sync:false
   };
 }
-
 // List up to 10 newest payments, then re-fetch each matching candidate by ID.
 // Never disclose buyers, card details, raw metadata, or raw upstream errors.
 // Absence of matches is inconclusive; this is NOT a global payment search.
@@ -265,13 +297,18 @@ export async function findRecentSandboxPayments(env,fetchImpl=fetch) {
         headers:{Authorization:'Bearer '+env.WHOP_SANDBOX_API_KEY,Accept:'application/json'}});
       if(!resp.ok)return {checked:false};
       const receipt=summarizeSandboxReceipt(await resp.json(),id,env.WHOP_SANDBOX_COMPANY_ID);
-      return {checked:true,match:receipt.verified===true?receipt:null};
+      if(receipt.reason==='company_mismatch'||receipt.reason==='payment_id_mismatch')
+        return {checked:true,receipt:null};
+      return {checked:true,match:receipt.verified===true?receipt:null,
+        receipt:receipt.verified===true?null:receipt};
     }catch{return {checked:false};}
   }));
-  const matches=outcomes.filter(o=>o.match).map(o=>o.match);
+  const matches=outcomes.filter(o=>o.match?.verified===true).map(o=>o.match);
+  const candidates=outcomes.filter(o=>o.receipt&&o.receipt.verified!==true)
+    .map(o=>o.receipt).slice(0,10);
   const failures=outcomes.filter(o=>!o.checked).length;
   return {ok:failures===0,checked:ids.length,details_failed:failures,
-    matches,more_available:page.page_info?.has_next_page===true,
+    matches,candidates,more_available:page.page_info?.has_next_page===true,
     no_match_is_not_proof_of_no_payment:true,
     manual_review_required:true,automatic_order_sync:false,
     database_required:false};

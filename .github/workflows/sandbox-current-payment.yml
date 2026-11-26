@@ -1,0 +1,20 @@
+name: Sandbox Current Whop Payment Schema
+on:
+  pull_request:
+    paths:
+      - 'sandbox/sandbox-worker.js'
+      - 'tests/sandbox-current-payment.test.js'
+      - '.github/workflows/sandbox-current-payment.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox/sandbox-worker.js
+      - run: node --test tests/sandbox-worker.test.js tests/sandbox-catalog.test.js tests/sandbox-embed.test.js tests/sandbox-receipt.test.js tests/sandbox-recent-payments.test.js tests/sandbox-current-payment.test.js
