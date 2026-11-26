@@ -28,6 +28,21 @@
       ) {
         display: none !important;
       }
+
+      /* Only cart / cart drawer Shop Pay installments financing notice.
+         Leave totals, taxes/shipping text and product page notices alone. */
+      :is(
+        cart-drawer, cart-drawer-component, #CartDrawer, #cart-drawer,
+        .cart-drawer, [data-cart-drawer], [id*="cart-drawer"], [class*="cart-drawer"]
+      ) :is(
+        shopify-payment-terms,
+        .shopify-payment-terms,
+        [data-shopify="payment-terms"],
+        .shop-pay-installments,
+        .shop-pay-installments-message
+      ) {
+        display: none !important;
+      }
     </style>
   {% endif %}
   <div
