@@ -129,11 +129,13 @@ const shopifyQuoteMock=async(url,req)=>{
       deliveryOptions:[{handle:'standard',title:'Standard',deliveryMethodType:'SHIPPING',estimatedCost:{amount:'5.00',currencyCode:'USD'}},
         {handle:'express',title:'Express',deliveryMethodType:'SHIPPING',estimatedCost:{amount:'10.00',currencyCode:'USD'}}],
       selectedDeliveryOption:query.includes('V26SelectShipping')?{handle:'standard'}:null}}]}};
-  if(quoteCalls===1){
+  if(query.includes('V26SelectShipping')) {
+    assert.equal(variables.selectedDeliveryOptions[0].deliveryOptionHandle,'standard');
+  } else {
     assert.equal(variables.input.lines.length,2);
     assert.equal(variables.input.discountCodes[0],'SAVE10');
     assert.equal(variables.input.delivery.addresses[0].address.deliveryAddress.provinceCode,'IL');
-  }else assert.equal(variables.selectedDeliveryOptions[0].deliveryOptionHandle,'standard');
+  }
   return Response.json({data:query.includes('V26SelectShipping')?
     {cartSelectedDeliveryOptionsUpdate:{cart:node,userErrors:[]}}:{cartCreate:{cart:node,userErrors:[]}}});
 };
