@@ -4,6 +4,8 @@ import {webcrypto} from 'node:crypto';
 import {mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright';
 import worker from '../worker.js';
+import {V26_CLIENT_SCRIPT} from '../v26-client.js';
+import {Script} from 'node:vm';
 
 globalThis.crypto ??= webcrypto;
 const enc=new TextEncoder();
@@ -86,6 +88,17 @@ try{
   page.on('pageerror',e=>console.log('[BROWSER ERROR]',e.stack));
   page.on('console',msg=>console.log('[BROWSER CONSOLE]',msg.type(),msg.text()));
   await page.goto('http://127.0.0.1:'+server.address().port+url,{waitUntil:'networkidle'});
+  const actualScript=await page.locator('script').first().textContent();
+  const expectedScript=V26_CLIENT_SCRIPT.slice('<script>'.length,-'</script>'.length);
+  let firstDiff=0;
+  while(firstDiff<Math.min(actualScript.length,expectedScript.length) && actualScript[firstDiff]===expectedScript[firstDiff]) firstDiff++;
+  console.log('INLINE SCRIPT COMPARISON',JSON.stringify({
+    actualLength:actualScript.length,expectedLength:expectedScript.length,
+    firstDiff,actualContext:actualScript.slice(Math.max(0,firstDiff-80),firstDiff+160),
+    expectedContext:expectedScript.slice(Math.max(0,firstDiff-80),firstDiff+160)
+  }));
+  try{new Script(actualScript,{filename:'browser-inline-actual.js'});}
+  catch(error){console.log('ACTUAL SCRIPT SYNTAX',error.stack);throw error;}
   assert.equal(await page.locator('input[placeholder="Email"]').isEnabled(),true);
   assert.equal(await page.locator('#v26-shipping').count(),1,'Shipping widget was not mounted');
   assert.equal(await page.locator('#v26-apply').count(),1,'Apply button not mounted');
