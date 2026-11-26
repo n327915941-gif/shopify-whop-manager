@@ -7,6 +7,8 @@ const FIELDS = {
 };
 const SENSITIVE=new Set(['client_secret','api_key','webhook_secret','client_id','storefront_access_token']);
 function objectValue(v) {return v !== null && typeof v === 'object' && !Array.isArray(v);}
+const UNSAFE_IDS=new Set(['__proto__','prototype','constructor']);
+const own=(obj,key)=>Object.prototype.hasOwnProperty.call(obj,key);
 export function credentialWriteReady(env) {
   return typeof env.CLOUDFLARE_MANAGEMENT_TOKEN==='string' && env.CLOUDFLARE_MANAGEMENT_TOKEN.length>30 &&
     /^[0-9a-f]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID||'');
@@ -16,25 +18,32 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   const kind=String(body?.kind||'');
   const id=String(body?.id||'');
   const patch=body?.patch;
-  if(!Object.hasOwn(SAFE_KIND,kind)||!/^[A-Za-z0-9_-]{1,64}$/.test(id)||
+  if(!own(SAFE_KIND,kind)||!/^[A-Za-z0-9_-]{1,64}$/.test(id)||UNSAFE_IDS.has(id)||
     body?.confirm!==id || !objectValue(patch) || Object.keys(patch).length===0 ||
     Object.keys(patch).some(k=>!FIELDS[kind].includes(k)))
     return {ok:false,status:400,result:{error:'Invalid credential patch or confirmation'}};
-  const existing=JSON.parse(env[SAFE_KIND[kind]]);
-  const other=JSON.parse(env[SAFE_KIND[kind==='shopify'?'whop':'shopify']]);
+  let existing,other;
+  try {
+    existing=JSON.parse(env[SAFE_KIND[kind]]);
+    other=JSON.parse(env[SAFE_KIND[kind==='shopify'?'whop':'shopify']]);
+  } catch {
+    return {ok:false,status:503,result:{error:'Stored configuration unavailable'}};
+  }
   if(!objectValue(existing)||!objectValue(other))return {ok:false,status:503,result:{error:'Stored configuration unavailable'}};
   if(Object.values(patch).some(v=>v===null || typeof v==='object' || (typeof v==='string'&&v.length>500)))
     return {ok:false,status:400,result:{error:'Unsupported value'}};
-  const next={...existing,[id]:{...(existing[id]||{}),...patch}};
+  if (own(existing,id) && !objectValue(existing[id]))
+    return {ok:false,status:400,result:{error:'Existing profile is invalid'}};
+  const next={...existing,[id]:{...(own(existing,id)?existing[id]:{}),...patch}};
   // Preserve all other accounts and secrets, and validate all associations.
   const validString=s=>typeof s==='string'&&s.length>0&&s.length<501;
   if(kind==='shopify') {
     const s=next[id];
     if(!/^[a-z0-9-]+\.myshopify\.com$/.test(s.domain||'') ||
       !validString(s.client_id)||!validString(s.client_secret)||
-      !Object.hasOwn(other,s.whop_profile)||typeof s.enabled!=='boolean')
+      !own(other,s.whop_profile)||typeof s.enabled!=='boolean')
       return {ok:false,status:400,result:{error:'Missing Shopify fields or invalid Whop association'}};
-    for(const [k,v] of Object.entries(next)) if(k!==id&&v.domain===s.domain)
+    for(const [k,v] of Object.entries(next)) if(k!==id&&objectValue(v)&&v.domain===s.domain)
       return {ok:false,status:400,result:{error:'Shopify domain already in use'}};
   } else {
     const w=next[id];
