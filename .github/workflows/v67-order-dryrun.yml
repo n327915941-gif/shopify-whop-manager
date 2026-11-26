@@ -1,0 +1,20 @@
+name: V67 Shopify Strict OrderCreate Payload Dry Run
+on:
+  pull_request:
+    paths:
+      - 'v67-order-create-dryrun.js'
+      - 'tests/v67-order-create-dryrun.test.js'
+      - '.github/workflows/v67-order-dryrun.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v67-order-create-dryrun.js
+      - run: node --test tests/v65-discount-applications.test.js tests/v66-draft-tax-preview.test.js tests/v67-order-create-dryrun.test.js
