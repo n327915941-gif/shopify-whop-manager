@@ -1,4 +1,4 @@
-const VERSION = 'V22.0.0';
+const VERSION = 'V22.1.0';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -592,7 +592,7 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
     <button id="simulationCheck">运行全部模拟测试</button>
     <pre id="simulationOut" hidden></pre>
     <h2>Whop 支付记录只读诊断</h2>
-    <p>使用上方选定店铺的绑定账户。仅查询已有支付，不创建支付或订单。无商品映射时预演自定义商品；缺少收货地址时禁止发货。商品映射可在 SHOPIFY_STORES 的 variant_mapping 中配置（Whop plan ID 对应 Shopify 数字 Variant ID），V21 查询时实时核验目标规格是否存在及商品状态；库存仅为汇总快照。</p>
+    <p>使用上方选定店铺的绑定账户。仅查询已有支付，不创建支付或订单。无商品映射时预演自定义商品；缺少收货地址时禁止发货。店铺可配置 use_billing_as_shipping: true，将账单地址作为候选，仍需客户确认；仅显示字段存在状态。商品映射可在 SHOPIFY_STORES 的 variant_mapping 中配置（Whop plan ID 对应 Shopify 数字 Variant ID），V21 查询时实时核验目标规格是否存在及商品状态；库存仅为汇总快照。</p>
     <input id="paymentInput" placeholder="pay_..." aria-label="Payment ID">
     <button id="paymentCheck">查询支付与订单关联</button>
     <pre id="paymentOut" hidden></pre>
@@ -892,6 +892,7 @@ function showTemplate(kind) {
           client_secret: 'REPLACE',
           whop_profile: 'whop_01',
           variant_mapping: {},
+          use_billing_as_shipping: false,
           enabled: false
         }
       }
@@ -1964,7 +1965,19 @@ export default {
         if (!successful) blockers.push('payment_not_successful');
         if (!unrefunded) blockers.push('refund_status_not_clear');
         const shippingPresent = addressPresent(d.shipping_address);
-        const fulfillmentBlockers = shippingPresent ? [] : ['shipping_address_unverified'];
+        const billingPresent = addressPresent(d.billing_address);
+        const reuseEnabled = store.use_billing_as_shipping === true;
+        const explicitShipping = d.shipping_address && typeof d.shipping_address === 'object' && Object.values(d.shipping_address).some(present);
+        const useCandidate = !explicitShipping && reuseEnabled && billingPresent;
+        const address = shippingPresent ? d.shipping_address : useCandidate ? d.billing_address : null;
+        const addressSource = shippingPresent ? 'shipping_address' : useCandidate ? 'billing_address' : null;
+        const fields = {name:address?.name || [address?.first_name,address?.last_name].filter(present).join(' '),line1:address?.line1,city:address?.city,state:address?.state || address?.province,postal_code:address?.postal_code || address?.zip,country:address?.country};
+        const missingFields = Object.keys(fields).filter(k=>!present(fields[k]));
+        const fulfillmentBlockers = [];
+        if (!address) fulfillmentBlockers.push('shipping_address_unverified');
+        if (address && missingFields.length) fulfillmentBlockers.push('shipping_address_fields_incomplete');
+        if (useCandidate) fulfillmentBlockers.push('billing_as_shipping_confirmation_required');
+        const addressDiagnostic = {billing_as_shipping_enabled:reuseEnabled,shipping_address_source:addressSource,shipping_address_confirmation_required:useCandidate,address_fields_present:Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,present(v)])),missing_fields:missingFields,field_check_scope:'conservative_presence_only',shipping_address_verified:false};
         const mapping = store.variant_mapping;
         const mapped = (lines || []).map(line => {
           const key = line.variant_id;
@@ -2014,7 +2027,7 @@ export default {
           product_id:scalar(d.product_id),variant_id:scalar(d.variant_id),line_items:lines,
           metadata_present:!!(d.metadata && typeof d.metadata==='object' && Object.keys(d.metadata).length),
           customer_email_present:emailPresent,billing_address_present:addressPresent(d.billing_address),shipping_address_present:addressPresent(d.shipping_address),
-          order_preview:{source:'whop_payment_snapshot',order_mode:mappingRequested?'mapped':'custom_line_items',custom_line_items_preview:!mappingRequested && itemsValid ? mapped.map(x=>({title:x.product_title,quantity:x.quantity,subtotal:x.subtotal,discount_amount:x.discount_amount})) : null,totals_diagnostic:totalsDiagnostic,fulfillment_blockers:fulfillmentBlockers,fulfillment_ready:false,payment_success_verified:successful,refund_clear:unrefunded,shopify_variant_mapping_configured:mappingConfigured,shopify_variant_mapping_verified:mappingVerified,mapping_snapshot:mappingSnapshot,inventory_verified:false,mapped_items:mapped,order_import_ready:false,order_created:false,blockers},
+          order_preview:{source:'whop_payment_snapshot',order_mode:mappingRequested?'mapped':'custom_line_items',custom_line_items_preview:!mappingRequested && itemsValid ? mapped.map(x=>({title:x.product_title,quantity:x.quantity,subtotal:x.subtotal,discount_amount:x.discount_amount})) : null,totals_diagnostic:totalsDiagnostic,address_diagnostic:addressDiagnostic,fulfillment_blockers:fulfillmentBlockers,fulfillment_ready:false,payment_success_verified:successful,refund_clear:unrefunded,shopify_variant_mapping_configured:mappingConfigured,shopify_variant_mapping_verified:mappingVerified,mapping_snapshot:mappingSnapshot,inventory_verified:false,mapped_items:mapped,order_import_ready:false,order_created:false,blockers},
           order_audit:audit,order_link_verified:false,amount_match_verified:false,deduplication:false,payment_enabled:false,automatic_order_sync:false});
       } catch { return reply({error:'Payment diagnostic failed'},502); }
     }
