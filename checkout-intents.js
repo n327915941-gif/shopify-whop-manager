@@ -49,6 +49,15 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
     return respond(400,'CART_ITEMS_INVALID');
   const items=cart.items.map(v=>({variantId:String(v.variantId),quantity:v.quantity}));
   const cartHash=await sha({storeId,items});
+  const selectedShipping=(quote.shipping_groups||[]).map(group=>{
+    const choice=(group.options||[]).find(x=>x.handle===group.selected_handle);
+    return {title:String(choice?.title||'').slice(0,100),
+      price_cents:choice?.price_cents};
+  });
+  if(!selectedShipping.length ||
+     selectedShipping.some(x=>!x.title||!safe(x.price_cents)) ||
+     selectedShipping.reduce((sum,x)=>sum+x.price_cents,0)!==shipping)
+    return respond(409,'SHOPIFY_SELECTED_SHIPPING_DETAILS_UNVERIFIED');
   const quoteHash=await sha({cartHash,subtotal,shipping,tax,discount,total,
     handles:form.shippingHandles||[],postal:form.zip||'',
     province:form.provinceCode||'',country:'US'});
@@ -56,7 +65,8 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
   const key='ci_'+quoteHash.slice(0,56);
   const now=Math.floor(Date.now()/1000);
   const record={v:1,store:storeId,profile:store.whop_profile,cart_hash:cartHash,
-    quote_hash:quoteHash,currency:'USD',subtotal_cents:subtotal,
+    quote_hash:quoteHash,items,selected_shipping:selectedShipping,
+    quote_hash_algorithm:'sha256',currency:'USD',subtotal_cents:subtotal,
     shipping_cents:shipping,tax_cents:tax,discount_cents:discount,
     total_cents:total,state:'quoted',created_at:now,expires_at:now+900};
   try{
