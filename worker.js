@@ -1,3 +1,4 @@
+import {verifyWhopPaymentEvent} from './v32-whop-payment.js';
 import {enhanceAdminHtml} from './admin-v27.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
@@ -1776,11 +1777,20 @@ async function webhookDiagnostic(req,env,id) {
         error: 'Invalid event'
       },400);
     }
+    // Separate opt-in: only a correctly signed payment.succeeded event
+    // can trigger a server-side READ-ONLY Whop API verification.
+    // A verification failure cannot trigger a Shopify order.
+    let paymentVerification = null;
+    if (env.WHOP_VERIFY_WEBHOOK_PAYMENTS === 'true' && event.type === 'payment.succeeded') {
+      paymentVerification = await verifyWhopPaymentEvent(event,c.whops[id]);
+    }
     console.log(
       '[' + VERSION + '] Webhook verified',
       {
         profile: id,
-        event: event.type
+        event: event.type,
+        payment_checked: paymentVerification !== null,
+        payment_verified: paymentVerification?.verified === true
       }
     );
     return reply({
@@ -1789,6 +1799,7 @@ async function webhookDiagnostic(req,env,id) {
       version: VERSION,
       profile: id,
       event: event.type,
+      payment_verification: paymentVerification,
       order_sync: false,
       persisted: false,
       deduplication: false

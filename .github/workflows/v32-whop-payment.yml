@@ -1,0 +1,23 @@
+name: V32 Whop Payment Verification Tests
+on:
+  pull_request:
+    paths:
+      - 'worker.js'
+      - 'v32-whop-payment.js'
+      - 'tests/v32-*.test.js'
+      - '.github/workflows/v32-whop-payment.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check syntax
+        run: node --check worker.js && node --check v32-whop-payment.js
+      - name: Run read-only Whop payment verification tests
+        run: node --test tests/v32-whop-payment.test.js
