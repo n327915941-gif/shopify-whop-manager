@@ -551,7 +551,7 @@ $('write').onclick=()=>inspect(true);
 // V74: ONLY Shopify Admin read queries. This works even with
 // SHOPIFY_TEST_ALLOW_WRITE=false. No Whop, no Shopify mutations or orders.
 async function v74ShopifyAdminSchemaAudit({env,requestFetch}){
- const flags={version:'v74-shopify-admin-schema-readiness',
+ const flags={version:'v80-shopify-admin-paid-fields-readiness',
   read_only:true,shopify_order_created:false,whop_payment_attempted:false,
   database_required:false,write_test_required:false};
  const fail=reason=>({...flags,ok:false,reason,
