@@ -1,0 +1,22 @@
+name: V64 Shopify Checkout Quote Evidence Gate
+on:
+  pull_request:
+    paths:
+      - 'v64-shopify-quote-gate.js'
+      - 'v26-shopify-quote.js'
+      - 'tests/v64-shopify-quote-gate.test.js'
+      - '.github/workflows/v64-quote-gate.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v26-shopify-quote.js
+      - run: node --check v64-shopify-quote-gate.js
+      - run: node --test tests/v59-shopify-line-cost.test.js tests/v60-cart-total-residual.test.js tests/v61-shipping-discount.test.js tests/v62-net-shipping-reconciliation.test.js tests/v63-cart-completeness.test.js tests/v64-shopify-quote-gate.test.js
