@@ -205,8 +205,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     script.defer=true;
     script.onload=()=>{
       if(sequence!==whopLoadSequence || whopNode!==node) return;
-      setStatus('Whop Sandbox checkout loaded. Use sandbox test cards only; Shopify order sync is not yet validated.','verified');
-      setPaymentHint('Official Whop checkout SDK loaded. Payment fields are provided by Whop.','verified');
+      setStatus('Whop SDK script loaded. Waiting for the provider checkout to become available; payment readiness is not yet confirmed.','waiting');
+      setPaymentHint('Whop controls the payment form. If it says checkout unavailable, verify the Sandbox Plan status in /dashboard.','waiting');
     };
     script.onerror=()=>{
       if(sequence!==whopLoadSequence || whopNode!==node) return;
