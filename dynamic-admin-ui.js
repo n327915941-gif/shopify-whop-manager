@@ -22,6 +22,38 @@ export const DYNAMIC_CHECKOUT_ADMIN_UI = String.raw`<script id="dynamic-checkout
   result.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px';
   panel.append(summary,hint,input,button,result);
   lab.append(panel);
+  const scopesPanel=document.createElement('div');
+  scopesPanel.style.cssText='margin:10px 0;padding:10px;border-top:1px solid #dce3ed';
+  const scopeButton=document.createElement('button');
+  scopeButton.type='button';
+  scopeButton.textContent='检查 Shopify 实际授权权限';
+  const scopeStatus=document.createElement('p');
+  scopeStatus.setAttribute('role','status');
+  scopeStatus.style.cssText='font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere';
+  scopesPanel.append(scopeButton,scopeStatus);
+  panel.append(scopesPanel);
+  scopeButton.addEventListener('click',async()=>{
+    if(!stores.value){scopeStatus.textContent='请先选择店铺。';return;}
+    scopeButton.disabled=true;scopeStatus.textContent='正在查询 Shopify 已授权权限…';
+    try{
+      const token=sessionStorage.getItem('shopify-whop-admin-session')||'';
+      const response=await fetch('/admin/shopify-scope-diagnostic',{
+        method:'POST',cache:'no-store',headers:{
+          Authorization:'Bearer '+token,'Content-Type':'application/json'
+        },body:JSON.stringify({store_id:stores.value})
+      });
+      const data=await response.json();
+      if(response.ok&&data.ok){
+        scopeStatus.textContent=data.missing_scopes.length?
+          '未获批权限：'+data.missing_scopes.join(', ')+
+          '\n请在 Shopify 审批更新后的 App 权限，再重新计算报价。':
+          '必要权限均已获批。若仍无法核价，需继续检查 draftOrderCalculate 的具体 API 错误。';
+      }else{
+        scopeStatus.textContent='检查失败：'+String(data.reason||data.error||response.status);
+      }
+    }catch{scopeStatus.textContent='网络错误，无法检查权限。';}
+    finally{scopeButton.disabled=false;}
+  });
   button.addEventListener('click',async()=>{
     if(!/^ci_[a-f0-9]{56}$/.test(input.value.trim())||!stores.value){
       result.textContent='请选择 Sandbox 店铺并填写有效的 ci_ 意图。';return;
