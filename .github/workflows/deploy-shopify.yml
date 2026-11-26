@@ -60,6 +60,14 @@ jobs:
           node --check extensions/storefront-extension/assets/storefront.js
           echo "Extension files check passed"
 
+      - name: Verify app identity and required Draft Order scope
+        run: |
+          grep -Fq 'client_id = "d5953d88bbd19de108cdc22d1ca37810"' shopify.app.toml
+          grep -Fq 'write_draft_orders' shopify.app.toml
+          grep -Fq 'write_app_proxy' shopify.app.toml
+          test -f extensions/storefront-extension/shopify.extension.toml
+          echo "Existing Shopify App, Draft Order permission and Theme Extension are present"
+
       - name: Check Shopify authentication
         run: |
           if [ -z "$SHOPIFY_SERVICE_ACCOUNT_TOKEN" ]; then
