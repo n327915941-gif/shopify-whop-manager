@@ -110,7 +110,7 @@ const whopCart=await worker.fetch(new Request(await proxyUrl('',5998)),enabledEn
 assert.equal(whopCart.status,200);
 const whopPage=await whopCart.text();
 assert.doesNotMatch(whopPage,/data-whop-checkout-plan-id="plan_Test123"/);
-assert.match(whopPage,/Contact and address data will be sent to Shopify/);
+assert.match(whopPage,/Complete contact and delivery details/);
 assert.match(whopPage,/id="v26-apply"/);
 assert.match(whopPage,/id="v26-shipping"/);
 assert.doesNotMatch(whopPage,/disabled>Pay now/);
