@@ -1,0 +1,20 @@
+name: V69 Whop Shopify Atomic Order Identity Dry Run
+on:
+  pull_request:
+    paths:
+      - 'v69-order-identity-payload.js'
+      - 'tests/v69-order-identity-payload.test.js'
+      - '.github/workflows/v69-order-identity.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v69-order-identity-payload.js
+      - run: node --test tests/v38-shopify-quote-proof.test.js tests/v55-order-reconciliation.test.js tests/v67-order-create-dryrun.test.js tests/v69-order-identity-payload.test.js
