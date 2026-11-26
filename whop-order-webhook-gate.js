@@ -13,6 +13,11 @@ export function routeWhopPaymentEvent(event,profileId,config,env={}){
   return deny('payment_id_missing_or_invalid');
  if(!config?.whops?.[profileId]?.enabled)
   return deny('whop_account_not_enabled');
+ // Whop v1 envelopes use account_id (or company_id on older pinned dates).
+ // Reject account-ambiguous paid events before they can enter the queue.
+ const owner=event.account_id??event.company_id;
+ if(owner!==config.whops[profileId].account_id)
+  return deny('whop_event_account_mismatch');
  const candidates=Object.entries(config.stores||{}).filter(([,s])=>
   s?.enabled===true&&s.whop_profile===profileId);
  if(candidates.length!==1)
