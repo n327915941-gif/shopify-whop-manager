@@ -1,0 +1,25 @@
+name: V99 Shopify Cart Drawer and Product Wallet UI
+on:
+  pull_request:
+    paths:
+      - 'extensions/storefront-extension/assets/storefront.js'
+      - 'extensions/storefront-extension/blocks/app-embed.liquid'
+      - 'worker.js'
+      - 'tests/v98-cart-wallet-visibility.mjs'
+      - '.github/workflows/v99-wallet-and-banner.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.js
+      - run: node --check extensions/storefront-extension/assets/storefront.js
+      - run: node tests/v98-cart-wallet-visibility.mjs
+      - run: node tests/v26-smoke.mjs
+      - run: node tests/live-checkout-embed-guard.mjs
