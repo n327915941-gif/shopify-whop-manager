@@ -1,0 +1,22 @@
+name: V98 Cart Express Wallet Suppression
+on:
+  pull_request:
+    paths:
+      - 'extensions/storefront-extension/assets/storefront.js'
+      - 'extensions/storefront-extension/blocks/app-embed.liquid'
+      - 'tests/v98-cart-wallet-visibility.mjs'
+      - '.github/workflows/v98-cart-express-wallets.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check extensions/storefront-extension/assets/storefront.js
+      - run: node tests/v98-cart-wallet-visibility.mjs
+      - run: node tests/v26-smoke.mjs

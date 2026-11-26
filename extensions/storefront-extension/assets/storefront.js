@@ -1,7 +1,7 @@
 
 (function () {
   'use strict';
-  const VERSION = '26.0.0';
+  const VERSION = '26.1.0';
 
   let previewInstalled = false;
   let redirecting = false;
@@ -12,7 +12,7 @@
     return /^(checkout|check out)$/i.test((el.textContent || el.value || '').replace(/\s+/g,' ').trim());
   };
   // Only the Shopify cart page or the cart drawer may redirect.
-  // Product-page Add to cart, Shop Pay, PayPal and Google Pay remain native.
+  // Keep the standard cart Checkout button; suppress only alternative wallet entries in cart.
   const CART_CONTAINERS = [
     'form[action*="/cart"]',
     'cart-drawer',
@@ -31,32 +31,41 @@
   // Dwell may render accelerated buttons inside custom elements or replace the
   // cart drawer after Ajax requests. Hide only recognized checkout accelerators.
   let paymentObserver = null;
+  const QUICK_PAY = [
+    'shopify-accelerated-checkout-cart',
+    '.additional-checkout-buttons',
+    '.cart__dynamic-checkout-buttons',
+    '.dynamic-checkout__content',
+    '.accelerated-checkout',
+    '.cart-drawer__accelerated-checkout',
+    '.cart-drawer__dynamic-checkout-buttons',
+    '[data-testid="accelerated-checkout"]',
+    '#dynamic-checkout-cart'
+  ].join(',');
+  const INSTALLMENTS = [
+    'shopify-payment-terms', '.shopify-payment-terms',
+    '[data-shopify="payment-terms"]',
+    '.shop-pay-installments', '.shop-pay-installments-message'
+  ].join(',');
   function hideCartAcceleratedButtons() {
-    const roots = document.querySelectorAll(CART_CONTAINERS);
-    const selectors = [
-      'shopify-accelerated-checkout-cart',
-      '.additional-checkout-buttons',
-      '.cart__dynamic-checkout-buttons',
-      '.dynamic-checkout__content',
-      '.accelerated-checkout',
-      '.cart-drawer__accelerated-checkout',
-      '.cart-drawer__dynamic-checkout-buttons',
-      '[data-testid="accelerated-checkout"]'
-    ].join(',');
+    // Shopify cart wallet hosts often render in the cart footer OUTSIDE
+    // form[action="/cart"]. Searching only inside forms misses them.
+    const cartPage = /^\/cart(?:\/|$)/.test(location.pathname);
+    const roots = cartPage ? [document] : Array.from(
+      document.querySelectorAll(CART_CONTAINERS)
+    );
     for (const root of roots) {
-      // Exclude product page controls and preserve the standard Checkout button.
-      if (root.closest('product-form, .product-form, [data-product-form]')) continue;
-      for (const element of root.querySelectorAll(selectors)) {
-        if (element.querySelector('button[name="checkout"], [name="checkout"]')) continue;
+      if (root instanceof Element &&
+          root.closest('product-form, .product-form, [data-product-form]')) continue;
+      for (const element of root.querySelectorAll(QUICK_PAY)) {
+        // Do not touch product-page express checkout or primary checkout.
+        if (element.closest('product-form, .product-form, [data-product-form]')) continue;
+        if (element.querySelector('button[name="checkout"], input[name="checkout"], a[href="/checkout"]')) continue;
         element.style.setProperty('display','none','important');
         element.setAttribute('data-v26-hidden-quickpay','true');
       }
-      // Hide the Shopify installment finance notice, not the adjacent
-      // tax/shipping note or primary checkout button.
-      for (const term of root.querySelectorAll(
-        'shopify-payment-terms, .shopify-payment-terms, [data-shopify="payment-terms"], ' +
-        '.shop-pay-installments, .shop-pay-installments-message'
-      )) {
+      for (const term of root.querySelectorAll(INSTALLMENTS)) {
+        if (term.closest('product-form, .product-form, [data-product-form]')) continue;
         term.style.setProperty('display','none','important');
         term.setAttribute('data-v26-hidden-installments','true');
       }

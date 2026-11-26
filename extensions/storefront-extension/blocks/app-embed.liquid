@@ -7,6 +7,25 @@
       Product-page Shop Pay / Buy Now buttons remain unchanged.
     {% endcomment %}
     <style>
+      {% if request.page_type == 'cart' %}
+      /* Cart page accelerated wallets are often siblings of the cart form
+         rather than descendants of it. Never hide the primary Checkout. */
+      :is(
+        shopify-accelerated-checkout-cart,
+        #dynamic-checkout-cart,
+        .additional-checkout-buttons,
+        .cart__dynamic-checkout-buttons,
+        .dynamic-checkout__content,
+        .accelerated-checkout,
+        [data-testid="accelerated-checkout"]
+      ) { display:none!important; }
+      :is(
+        shopify-payment-terms,
+        .shopify-payment-terms,
+        .shop-pay-installments,
+        .shop-pay-installments-message
+      ) { display:none!important; }
+      {% endif %}
       :is(
         cart-drawer,
         cart-drawer-component,
@@ -49,7 +68,7 @@
     id="storefront-manager-{{ block.id }}"
     data-storefront-manager
     data-shop="{{ shop.permanent_domain | escape }}"
-    data-version="26.0.0"
+    data-version="26.1.0"
     data-debug="{{ block.settings.debug }}"
     data-checkout-preview="{{ block.settings.checkout_preview }}"
     hidden
