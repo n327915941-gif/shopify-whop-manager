@@ -2938,6 +2938,14 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
      Number(result.renewal_price||0)!==0) {
     throw Error('Whop plan ownership, currency, billing or subtotal mismatch');
   }
+  // A readable Plan is not necessarily a purchasable Checkout Plan.
+  // A hidden link may still be directly purchasable, so don't reject visibility.
+  if(result.release_method && result.release_method!=='buy_now')
+    throw Error('WHOP_SANDBOX_PLAN_NOT_BUY_NOW');
+  if(result.active===false || result.available===false ||
+     (result.unlimited_stock===false && Number.isFinite(Number(result.stock)) &&
+      Number(result.stock)<=0))
+    throw Error('WHOP_SANDBOX_PLAN_UNAVAILABLE');
   return {plan,profile:profileId,price:Number(result.initial_price)};
 }
 
@@ -3108,6 +3116,8 @@ body{color:var(--checkout-ink)}
       WHOP_SANDBOX_PLAN_NOT_FOUND_OR_INACCESSIBLE_HTTP_404:'Whop Sandbox Plan was not found or is not accessible (HTTP 404). Check the Plan ID and Sandbox account.',
       WHOP_SANDBOX_API_RATE_LIMITED_HTTP_429:'Whop Sandbox is rate limiting Plan lookups (HTTP 429). Retry after checking account limits.',
       WHOP_SANDBOX_PLAN_MISMATCH:'The Sandbox Plan does not match the linked Whop account, product, currency or one-time billing requirements.',
+      WHOP_SANDBOX_PLAN_NOT_BUY_NOW:'Whop Plan is not configured for buy-now checkout. Use a purchasable one-time Sandbox Plan.',
+      WHOP_SANDBOX_PLAN_UNAVAILABLE:'Whop Sandbox Plan is disabled, unavailable or out of stock. Check the Plan in Whop Sandbox.',
       WHOP_SANDBOX_PLAN_CHECK_FAILED:'Whop Sandbox Plan verification failed. Review the profile and retry.'
     };
     const label=messages[whopStartStatus]||'Whop checkout startup is unavailable.';
