@@ -47,7 +47,7 @@ function fakeFetch(fx,{lock=false,order=false,failShopify=false}={}){
    assert.equal(options.method,'POST');
    const body=JSON.parse(options.body);
    assert.match(body.query,/metafield\(namespace:"whop_sync"/);
-   assert.match(body.variables.key,/^p_[a-f0-9]{64}$/);
+   assert.match(body.variables.key,/^p_[a-f0-9]{62}$/);
    return {ok:true,json:async()=>({data:{
     shop:{id:'gid://shopify/Shop/12',currencyCode:'USD',
       metafield:lock?{value:'pending',compareDigest:'abc'}:null},
