@@ -2274,11 +2274,11 @@ export default {
         'api_key','webhook_secret'
       ]);
       const fields={
-        shopify:['name','domain','client_id','client_secret',
+        shopify:['name','note','domain','client_id','client_secret',
           'storefront_access_token','whop_profile','enabled',
           'whop_embed_test_enabled','whop_embed_test_plan_id',
           'enable_order_import','enable_webhook_order_sync','variant_mapping'],
-        whop:['name','account_id','product_id','api_key',
+        whop:['name','note','account_id','product_id','api_key',
           'webhook_secret','embed_test_plan_id','enabled','sandbox']
       };
       const key=await crypto.subtle.importKey('raw',
@@ -2328,6 +2328,7 @@ export default {
                 ? s.name
                 : id,
             domain: s.domain,
+            note: typeof s.note==='string'?s.note:'',
             whop_profile: s.whop_profile,
             enabled: s.enabled
           })),
@@ -2339,7 +2340,9 @@ export default {
                 ? w.name
                 : id,
             enabled: w.enabled,
-            sandbox: w.sandbox===true
+            sandbox: w.sandbox===true,
+            account_id: w.account_id,
+            note: typeof w.note==='string'?w.note:''
           }))
       });
     }
