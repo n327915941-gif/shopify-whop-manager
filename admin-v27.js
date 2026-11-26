@@ -28,6 +28,7 @@ main{max-width:1160px!important;margin:24px auto!important}
 body[data-v27-mode="simple"] #accounts>section{display:none!important}
 body[data-v27-mode="simple"] #accounts>h2{font-size:17px}
 body[data-v27-mode="simple"] #accounts>section#v27secrets{display:block!important}
+body[data-v27-mode="simple"] #accounts>section#v100sandboxLab{display:block!important}
 body[data-v27-mode="simple"] #accounts #batchOut,
 body[data-v27-mode="simple"] #accounts #visualResults+details{display:none!important}
 body[data-v27-mode="simple"] #accounts pre{display:none!important}
