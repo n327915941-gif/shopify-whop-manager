@@ -39,11 +39,44 @@ export async function inspectLockedSandboxCheckout({storeId,store,profile,intent
       headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
         'Api-Version-Date':'2026-11-25'}
     });
-    if(!list.ok)return {ok:false,status:list.status===403?403:502,
-      reason:list.status===403?'WHOP_SANDBOX_CHECKOUT_LIST_ACCESS_DENIED':
-        'WHOP_SANDBOX_CHECKOUT_LIST_HTTP_'+list.status,
-      intent_id:intentId,state,shopify_amount_cents:record.total_cents,
-      read_only:true,no_checkout_create_attempted:true};
+    if(!list.ok){
+      // Keep diagnostics specific without returning provider bodies, request
+      // headers, API keys, customer details, or untrusted error messages.
+      let providerCode=null;
+      try{
+        const rawError=await list.text();
+        if(rawError.length<=4096){
+          const parsed=JSON.parse(rawError);
+          const candidate=String(parsed?.error?.code??parsed?.code??
+            parsed?.error?.type??parsed?.type??'').toLowerCase();
+          if(/^[a-z][a-z0-9_-]{1,64}$/.test(candidate))
+            providerCode=candidate;
+        }
+      }catch{}
+      const reason=list.status===401?'WHOP_SANDBOX_API_KEY_UNAUTHORIZED':
+        list.status===403?'WHOP_SANDBOX_CHECKOUT_LIST_ACCESS_DENIED':
+        list.status===400||list.status===422?
+          'WHOP_SANDBOX_CHECKOUT_LIST_REQUEST_REJECTED':
+        list.status===404?'WHOP_SANDBOX_CHECKOUT_LIST_ENDPOINT_UNAVAILABLE':
+        list.status===429?'WHOP_SANDBOX_RATE_LIMITED':
+        'WHOP_SANDBOX_CHECKOUT_LIST_HTTP_'+list.status;
+      return {ok:false,status:[400,401,403,404,422,429].includes(list.status)?
+        list.status:502,reason,provider_status:list.status,
+        provider_error_code:providerCode,diagnostic_stage:'whop_checkout_list',
+        request_environment:'sandbox',request_api:'v1/checkout_configurations',
+        suspected_causes:list.status===401?
+          ['invalid_or_expired_sandbox_key','wrong_api_environment']:
+          list.status===403?
+          ['missing_checkout_list_permission','account_not_accessible',
+            'endpoint_access_restricted']:
+          [400,422].includes(list.status)?
+          ['unsupported_query_parameters','api_version_mismatch']:
+          list.status===404?['endpoint_not_supported_or_not_found']:
+          list.status===429?['provider_rate_limit']:['provider_error'],
+        intent_id:intentId,state,shopify_amount_cents:record.total_cents,
+        read_only:true,no_checkout_create_attempted:true,
+        safe_to_retry:false,shopify_order_created:false,payment_attempted:false};
+    }
     const payload=await list.json();
     if(!Array.isArray(payload.data))return {ok:false,status:502,
       reason:'WHOP_LIST_RESPONSE_UNEXPECTED',read_only:true};
