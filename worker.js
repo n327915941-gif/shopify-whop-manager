@@ -2212,11 +2212,6 @@ export default {
       const result=await updateCredential(env,body);
       return reply(result.result,result.status);
     }
-    if (req.method !== 'GET') {
-      return reply({
-        error: 'Method not allowed'
-      },405);
-    }
     // Read-only inspection of Shopify scopes granted to the installed app.
     // TOML scopes alone are not proof of installed permissions.
     if(u.pathname==='/admin/shopify-scope-diagnostic' && req.method==='POST'){
@@ -2260,6 +2255,11 @@ export default {
           dynamic_whop_checkout_enabled:false,order_created:false,
           note:missing.length?'SHOPIFY_APP_SCOPE_APPROVAL_REQUIRED':'REQUIRED_SCOPES_GRANTED_RECHECK_DRAFT_CALCULATION'});
       }catch{return reply({ok:false,reason:'SHOPIFY_SCOPE_INSPECTION_UNAVAILABLE'},502);}
+    }
+    if (req.method !== 'GET') {
+      return reply({
+        error: 'Method not allowed'
+      },405);
     }
     // No D1/KV: shop-owned metafields persist a CAS-guarded checkout intent.
     if(u.pathname==='/admin/checkout-pipeline-status' && req.method==='GET'){
