@@ -92,7 +92,7 @@ new Script(js);
 assert.match(js,/v108AccountRegistry/);
 assert.match(js,/v109credentialWorkspace/);
 assert.match(js,/选择现有账户/);
-assert.match(js,/admin\\/credentials\\/delete/);
+assert.ok(js.includes('/admin/credentials/delete'));
 assert.match(js,/create:true,patch/);
 assert.match(js,/修改备注/);
 assert.match(js,/Whop 官方 Account ID/);
