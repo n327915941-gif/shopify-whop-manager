@@ -2426,6 +2426,14 @@ export default {
           configured:true,connected:true,plan_id:plan,store:id,profile:store.whop_profile,
           account_match,product_match,one_time:p.billing_type==='one_time',
           currency:p.currency||null,base_price:p.initial_price??null,
+          provider_variant_status:typeof p.status==='string'?p.status:null,
+          provider_variant_visibility:typeof p.visibility==='string'?p.visibility:null,
+          provider_variant_active:typeof p.active==='boolean'?p.active:null,
+          provider_variant_available:typeof p.available==='boolean'?p.available:null,
+          provider_variant_metadata_present:{
+            status:Object.hasOwn(p,'status'),visibility:Object.hasOwn(p,'visibility'),
+            active:Object.hasOwn(p,'active'),available:Object.hasOwn(p,'available')
+          },
           test_enabled:store.whop_embed_test_enabled===true,
           can_quote_payment:account_match&&product_match&&p.billing_type==='one_time'&&p.currency==='usd',
           note:'Informational only. Final Shopify shipping/tax/discount and Whop tax must still match. No order will be created.'
