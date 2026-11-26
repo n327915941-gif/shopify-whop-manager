@@ -1,3 +1,4 @@
+import {verifyPaymentCheckoutCorrelation} from './v36-payment-correlation.js';
 // V32: independently verify a signed Whop webhook's payment via Whop's API.
 // READ ONLY: No Shopify write, payment capture, database, queue, or retry state.
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -12,7 +13,7 @@ export function signedEventPaymentId(event) {
   return typeof id==='string' && paymentIdPattern.test(id) ? id : null;
 }
 
-export async function verifyWhopPaymentEvent(event,profile,requestFetch=fetch) {
+export async function verifyWhopPaymentEvent(event,profile,requestFetch=fetch,options={}) {
   const id=signedEventPaymentId(event);
   if (!id) return {verified:false,reason:'missing_or_invalid_event_payment_id'};
   if (!object(profile)||!/^biz_[A-Za-z0-9]+$/.test(profile.account_id||'')||
@@ -36,10 +37,19 @@ export async function verifyWhopPaymentEvent(event,profile,requestFetch=fetch) {
     return {verified:false,reason:'payment_account_unverified'};
   if (record.status!=='paid'||record.substatus!=='succeeded')
     return {verified:false,reason:'payment_not_succeeded'};
+  // Opt-in diagnostic never treats a signed reference as an order authorization.
+  let checkout_correlation=null;
+  if(options?.correlation_enabled===true) {
+    checkout_correlation=await verifyPaymentCheckoutCorrelation({
+      payment:record,eventPaymentId:id,profileId:options.profile_id,
+      accountId:profile.account_id,secret:options.signing_secret
+    });
+  }
   // No numeric charge, item/plan, refund, tax or shipping claim is made
   // without a server-authenticated checkout session and exact money model.
   return {verified:true,reason:'payment_status_and_account_verified',
     payment_id:id,profile_account_verified:true,
-    final_amount_verified:false,cart_link_verified:false,
-    shipping_verified:false,order_creation_allowed:false,automatic_order_sync:false};
+    final_amount_verified:false,cart_link_verified:checkout_correlation?.verified===true,
+    checkout_correlation,shipping_verified:false,
+    order_creation_allowed:false,automatic_order_sync:false};
 }
