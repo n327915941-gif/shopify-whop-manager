@@ -2374,7 +2374,7 @@ p{margin:8px 0;line-height:1.5}
 </head>
 <body>
 <header class="top"><div class="brand">Your store</div></header>
-<div class="preview"><strong>V26 layout preview only.</strong> Example products and amounts below are not connected to a cart. Payment and order creation are disabled.</div>
+<div class="preview"><strong>V26 layout preview only.</strong> Customer fields can be edited for visual testing; data is not submitted or saved. Payments and orders remain disabled.</div>
 <div class="shell">
 <main class="left">
 <section class="express">
@@ -2384,26 +2384,26 @@ p{margin:8px 0;line-height:1.5}
 </section>
 <section>
 <div class="between"><h2>Contact</h2><a href="#" onclick="return false">Log in</a></div>
-<label class="field"><span>Email</span><input type="email" autocomplete="email" placeholder="Email" disabled></label>
-<label class="check"><input type="checkbox" disabled> Email me with news and offers</label>
+<label class="field"><span>Email</span><input type="email" autocomplete="email" placeholder="Email"></label>
+<label class="check"><input type="checkbox"> Email me with news and offers</label>
 </section>
 <section>
 <h2>Delivery</h2>
-<label class="field"><span>Country/Region</span><select disabled><option>United States</option></select></label>
+<label class="field"><span>Country/Region</span><select><option>United States</option></select></label>
 <div class="row">
-<label class="field"><span>First name (optional)</span><input placeholder="First name" disabled></label>
-<label class="field"><span>Last name</span><input placeholder="Last name" disabled></label>
+<label class="field"><span>First name (optional)</span><input placeholder="First name"></label>
+<label class="field"><span>Last name</span><input placeholder="Last name"></label>
 </div>
-<label class="field"><span>Address</span><input placeholder="Address" disabled></label>
-<label class="field"><span>Apartment, suite, etc. (optional)</span><input placeholder="Apartment, suite, etc." disabled></label>
+<label class="field"><span>Address</span><input placeholder="Address"></label>
+<label class="field"><span>Apartment, suite, etc. (optional)</span><input placeholder="Apartment, suite, etc."></label>
 <div class="row-three">
-<label class="field"><span>City</span><input placeholder="City" disabled></label>
-<label class="field"><span>State</span><select disabled><option>Select</option></select></label>
-<label class="field"><span>ZIP code</span><input placeholder="ZIP code" disabled></label>
+<label class="field"><span>City</span><input placeholder="City"></label>
+<label class="field"><span>State</span><select aria-label="State"><option value="">Select</option><option value="AL">AL</option><option value="AK">AK</option><option value="AZ">AZ</option><option value="AR">AR</option><option value="CA">CA</option><option value="CO">CO</option><option value="CT">CT</option><option value="DE">DE</option><option value="FL">FL</option><option value="GA">GA</option><option value="HI">HI</option><option value="IA">IA</option><option value="ID">ID</option><option value="IL">IL</option><option value="IN">IN</option><option value="KS">KS</option><option value="KY">KY</option><option value="LA">LA</option><option value="MA">MA</option><option value="MD">MD</option><option value="ME">ME</option><option value="MI">MI</option><option value="MN">MN</option><option value="MO">MO</option><option value="MS">MS</option><option value="MT">MT</option><option value="NC">NC</option><option value="ND">ND</option><option value="NE">NE</option><option value="NH">NH</option><option value="NJ">NJ</option><option value="NM">NM</option><option value="NV">NV</option><option value="NY">NY</option><option value="OH">OH</option><option value="OK">OK</option><option value="OR">OR</option><option value="PA">PA</option><option value="RI">RI</option><option value="SC">SC</option><option value="SD">SD</option><option value="TN">TN</option><option value="TX">TX</option><option value="UT">UT</option><option value="VA">VA</option><option value="VT">VT</option><option value="WA">WA</option><option value="WI">WI</option><option value="WV">WV</option><option value="WY">WY</option></select></label>
+<label class="field"><span>ZIP code</span><input placeholder="ZIP code"></label>
 </div>
-<label class="field"><span>Phone</span><input placeholder="+1" disabled></label>
+<label class="field"><span>Phone</span><input placeholder="+1"></label>
 </section>
-<section><h2>Shipping method</h2><div class="ship">Enter a shipping address to view available shipping methods.</div></section>
+<section><h2>Shipping method</h2><div class="ship">Shipping methods are not calculated in this preview.</div></section>
 <section>
 <h2>Payment</h2><p class="desc">All transactions are secure and encrypted.</p>
 <div class="payment-slot">
@@ -2414,15 +2414,15 @@ p{margin:8px 0;line-height:1.5}
 <button type="button" class="pay" disabled>Pay now</button>
 <p class="terms">Payment powered by Whop (integration pending verification)</p>
 </section>
-<div class="footer"><a href="#" onclick="return false">Refund policy</a><a href="#" onclick="return false">Privacy policy</a><a href="#" onclick="return false">Terms of service</a></div>
-<a class="cartlink" href="#" onclick="return false">← Return to cart</a>
+<div class="footer"><a href="/policies/refund-policy">Refund policy</a><a href="/policies/privacy-policy">Privacy policy</a><a href="/policies/terms-of-service">Terms of service</a></div>
+<a class="cartlink" href="/cart">← Return to cart</a>
 </main>
 <aside class="right">
 <div class="items">
 <div class="item"><div class="thumb">▣<span class="qty">1</span></div><div><div class="itemname">Odorless Garlic Extract Capsules</div><div class="variant">Example item</div></div><div class="price">$29.99</div></div>
 <div class="item"><div class="thumb">▣<span class="qty">1</span></div><div><div class="itemname">Amla Superfruit Capsules</div><div class="variant">Example item</div></div><div class="price">$29.99</div></div>
 </div>
-<div class="discount"><input aria-label="Discount code" placeholder="Discount code" disabled><button disabled>Apply</button></div>
+<div class="discount"><input aria-label="Discount code" placeholder="Discount code"><button disabled>Apply</button></div>
 <div class="totals">
 <div class="totalrow"><span>Subtotal · 2 items</span><span>$59.98</span></div>
 <div class="totalrow"><span>Shipping</span><span class="muted">Enter shipping address</span></div>
