@@ -17,12 +17,12 @@ function fakeFetch({productStatus=200,planStatus=200}={}){
     calls.push({url:String(url),options});
     const type=url.pathname.split('/').pop();
     assert.equal(url.host,'sandbox-api.whop.com');
-    assert.equal(url.searchParams.get('company_id'),'biz_test123');
-    assert.equal(url.searchParams.has('account_id'),false);
+    assert.equal(url.searchParams.get('account_id'),'biz_test123');
+    assert.equal(url.searchParams.has('company_id'),false);
     assert.equal(options.method,'GET');
     assert.equal(options.headers.Authorization,'Bearer test-only-sandbox-api-key');
     if(type==='products'&&productStatus!==200)return {ok:false,status:productStatus};
-    if(type==='plans'&&planStatus!==200)return {ok:false,status:planStatus};
+    if(type==='variants'&&planStatus!==200)return {ok:false,status:planStatus};
     const data=type==='products'
       ?[{id:'prod_valid123',title:'Sandbox product',account:{id:'biz_test123'},
           default_variant:{id:'plan_valid123'},customer_email:'never-return-this'},
@@ -97,7 +97,7 @@ test('missing company ID cannot reach Whop',async()=>{
   assert.equal(invoked,0);
 });
 test('catalog response with no items is not fabricated',()=>{
-  const result=summarizeCatalog({endpoint:'plans',
+  const result=summarizeCatalog({endpoint:'variants',
     result:{ok:true,body:{data:[],page_info:{has_next_page:false}}},
     status:200,companyId:'biz_test123'});
   assert.deepEqual(result.items,[]);
@@ -111,4 +111,17 @@ test('HTTP 400 is labeled invalid query and never interpreted as missing permiss
     assert.equal(group.http_status,400);
     assert.equal(group.reason,'invalid_query_or_api_version');
   }
+});
+
+test('test panel is available without exposing secrets or payment actions',async()=>{
+  const r=await createSandboxHandler()(request('/panel',null),env);
+  const html=await r.text();
+  assert.equal(r.status,200);
+  assert.match(html,/Whop Sandbox/);
+  assert.match(html,/SANDBOX_CHECK_TOKEN/);
+  assert.match(html,/autocomplete="off"/);
+  assert.match(html,/run\('catalog'\)/);
+  assert.equal(html.includes(env.WHOP_SANDBOX_API_KEY),false);
+  assert.equal(html.includes(env.SANDBOX_CHECK_TOKEN),false);
+  assert.equal(r.headers.get('Cache-Control'),'no-store');
 });
