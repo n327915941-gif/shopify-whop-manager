@@ -104,7 +104,8 @@ try{
       shipping:document.querySelector('#v26-shipping')?.textContent,
       status:document.querySelector('#v26-shipping')?.nextElementSibling?.textContent,
       apply:document.querySelector('#v26-apply')?.outerHTML,
-      scripts:[...document.scripts].map(x=>({length:x.textContent.length,first:x.textContent.slice(0,120),last:x.textContent.slice(-700)})),\n      syntax:(()=>{try{new Function(document.scripts[0]?.textContent||'');return 'ok';}catch(e){return String(e.stack)}})()
+      scripts:[...document.scripts].map(x=>({length:x.textContent.length,first:x.textContent.slice(0,120),last:x.textContent.slice(-700)})),
+      syntax:(()=>{try{new Function(document.scripts[0]?.textContent||'');return 'ok';}catch(e){return String(e.stack)}})()
     })));
     throw e;
   }
