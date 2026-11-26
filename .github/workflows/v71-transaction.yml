@@ -1,0 +1,20 @@
+name: V71 Whop External Payment Transaction Dry Run
+on:
+  pull_request:
+    paths:
+      - 'v71-whop-transaction-dryrun.js'
+      - 'tests/v71-whop-transaction-dryrun.test.js'
+      - '.github/workflows/v71-transaction.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v71-whop-transaction-dryrun.js
+      - run: node --test tests/v67-order-create-dryrun.test.js tests/v69-order-identity-payload.test.js tests/v70-order-create-outcome.test.js tests/v71-whop-transaction-dryrun.test.js
