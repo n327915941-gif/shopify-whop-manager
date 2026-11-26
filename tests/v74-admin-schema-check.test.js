@@ -185,3 +185,49 @@ test('V82 missing write_orders scope blocks readiness, not schema introspection'
  assert.equal(o.manual_review_required,true);
  assert.equal(o.order_creation_allowed,false);
 });
+
+test('V83 invalid Shopify domain explicitly blocks all order creation',async()=>{
+ const m=mock();
+ const bad={...env,SHOPIFY_TEST_DOMAIN:'invalid.example.com'};
+ const o=await (await createStandaloneHandler(request('/schema-check'),bad,m.fetcher)).json();
+ assert.equal(o.ok,false);
+ assert.equal(o.reason,'shopify_domain_invalid');
+ assert.equal(o.schema_readiness,'BLOCKED');
+ assert.equal(o.paid_order_fields_verified,false);
+ assert.equal(o.order_scopes_verified,false);
+ assert.equal(o.all_schema_fields_verified,false);
+ assert.equal(o.manual_review_required,true);
+ assert.equal(o.order_creation_allowed,false);
+ assert.equal(o.automatic_order_sync,false);
+ assert.equal(m.calls.length,0);
+});
+test('V83 OAuth failure explicitly blocks all order creation',async()=>{
+ let calls=0;
+ const fetcher=async(url,opts)=>{
+  calls++;
+  assert.ok(url.endsWith('/admin/oauth/access_token'));
+  return {ok:false,json:async()=>({error:'unauthorized'})};
+ };
+ const o=await (await createStandaloneHandler(request('/schema-check'),env,fetcher)).json();
+ assert.equal(calls,1);
+ assert.equal(o.ok,false);
+ assert.equal(o.reason,'shopify_oauth_unavailable');
+ assert.equal(o.schema_readiness,'BLOCKED');
+ assert.equal(o.manual_review_required,true);
+ assert.equal(o.order_creation_allowed,false);
+ assert.equal(o.automatic_order_sync,false);
+});
+test('V83 GraphQL error response explicitly blocks order creation',async()=>{
+ const fetcher=async(url,opts)=>{
+  if(url.endsWith('/admin/oauth/access_token'))
+   return {ok:true,json:async()=>({access_token:'private-test-token'})};
+  return {ok:false,json:async()=>({errors:[{message:'failed'}]})};
+ };
+ const o=await (await createStandaloneHandler(request('/schema-check'),env,fetcher)).json();
+ assert.equal(o.ok,false);
+ assert.equal(o.schema_readiness,'BLOCKED');
+ assert.equal(o.manual_review_required,true);
+ assert.equal(o.order_creation_allowed,false);
+ assert.equal(o.automatic_order_sync,false);
+ assert.equal(JSON.stringify(o).includes('private-test-token'),false);
+});

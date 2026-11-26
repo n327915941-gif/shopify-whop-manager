@@ -555,7 +555,10 @@ async function v74ShopifyAdminSchemaAudit({env,requestFetch}){
   read_only:true,shopify_order_created:false,whop_payment_attempted:false,
   database_required:false,write_test_required:false};
  const fail=reason=>({...flags,ok:false,reason,
-  manual_review_required:true});
+  all_schema_fields_verified:false,paid_order_fields_verified:false,
+  order_scopes_verified:false,schema_readiness:'BLOCKED',
+  manual_review_required:true,order_creation_allowed:false,
+  automatic_order_sync:false});
  const domain=env.SHOPIFY_TEST_DOMAIN;
  if(!/^[a-z0-9-]+\.myshopify\.com$/.test(domain||''))
    return fail('shopify_domain_invalid');
