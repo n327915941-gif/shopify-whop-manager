@@ -12,6 +12,7 @@ assert.match(client,/data\.whop_test_environment!=='sandbox'/);
 assert.match(client,/Whop Sandbox checkout loaded/);
 assert.match(admin,/embed_test_plan_id','sandbox'/);
 assert.match(admin,/v100sandboxLab/);
+assert.match(admin,/#accounts>section#v100sandboxLab\{display:block!important\}/);
 assert.match(admin,/创建 Shopify 测试订单/);
 assert.match(admin,/\/admin\/external-import/);
 assert.match(admin,/data\.sandbox_payment===true/);
