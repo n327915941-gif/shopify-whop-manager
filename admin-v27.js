@@ -69,6 +69,19 @@ body[data-v27-logged-in="true"] #v27-auth-section{display:none!important}
 body[data-v27-logged-in="false"] #v27-auth-section{display:block}
 body[data-v27-mode="simple"] #accounts>p>small{font-size:12px}
 @media(max-width:640px){#v27top{padding:14px}main{padding:12px!important}#v27links{width:100%}#v27links a{flex:1;text-align:center}}
+
+/* Management view stays concise; full diagnostics live in /manager only. */
+body[data-v27-mode="simple"] #v100sandboxLab,
+body[data-v27-mode="simple"] #accounts > section:not(#v109credentialWorkspace),
+body[data-v27-mode="simple"] #accounts > h2,
+body[data-v27-mode="simple"] #accounts > p,
+body[data-v27-mode="simple"] #accounts > #summary,
+body[data-v27-mode="simple"] #accounts > #links,
+body[data-v27-mode="simple"] #accounts > #batch,
+body[data-v27-mode="simple"] #accounts > #batchOut,
+body[data-v27-mode="simple"] #accounts > #visualResults,
+body[data-v27-mode="simple"] #accounts > #stores,
+body[data-v27-mode="simple"] #accounts > #whops{display:none!important}
 </style>`;
 const EXTRA_JS=String.raw`<script id="v27-admin">
 (() => {
@@ -90,6 +103,12 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    (professional?' aria-current="page"':'')+'>专业调试</a><span id="v27pill">尚未登录</span>'+
    '<button id="v27logout" type="button">退出登录</button></div>';
  main.prepend(head);
+ if(!professional){
+   const hint=document.createElement('p');
+   hint.textContent='连接测试、付款诊断、订单预检已集中到「专业调试」页面。';
+   hint.style.cssText='font-size:13px;color:#64748b;margin:10px 0';
+   head.after(hint);
+ }
  const loginSection=$('token')?.closest('section');
  if(loginSection)loginSection.id='v27-auth-section';
  $('v27logout').addEventListener('click',()=>{document.getElementById('logout').click();syncAuth();});
@@ -753,6 +772,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    '<button type="button" id="v100create" disabled>创建 Shopify 测试订单</button>'+
    '<div id="v100result" role="status" style="white-space:pre-wrap;margin:12px 0"></div>';
  $('accounts').insertBefore(lab,associations);
+ lab.hidden=!professional;
  // Bind this preflight inside the main manager script: no second-script race.
  const checkPanel=document.createElement('details');
  checkPanel.style.cssText='margin:12px 0;padding:12px;border:1px solid #dce3ed;border-radius:8px;background:#f8fbff';
