@@ -10,7 +10,9 @@ const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
  * This is a pure diagnostic decision, NOT authorization to create an order.
  * Quote and payment proofs need authenticated persistence in a later release.
  */
-export function reconciliationPreflight({event,payment,quote,existing,now=Date.now()}={}) {
+export function reconciliationPreflight(input={}) {
+  if(!object(input)) return {eligible_for_manual_review:false,blockers:['missing_verified_records'],order_creation_allowed:false,automatic_order_sync:false};
+  const {event,payment,quote,existing,now=Date.now()}=input;
   const blockers=[];
   if(!object(event)||!object(payment)||!object(quote)||!object(existing)) {
     return {eligible_for_manual_review:false,blockers:['missing_verified_records'],order_creation_allowed:false};
