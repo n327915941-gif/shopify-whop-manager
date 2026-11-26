@@ -9,6 +9,7 @@ on:
       - 'checkout-v26.js'
       - 'v26-client.js'
       - 'v26-shopify-quote.js'
+      - 'shopify-admin-draft-quote.js'
       - 'admin-v27.js'
       - 'v27-secrets.js'
       - '.github/workflows/deploy-worker.yml'
