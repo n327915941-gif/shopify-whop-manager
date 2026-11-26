@@ -82,6 +82,33 @@ body[data-v27-mode="simple"] #accounts > #batchOut,
 body[data-v27-mode="simple"] #accounts > #visualResults,
 body[data-v27-mode="simple"] #accounts > #stores,
 body[data-v27-mode="simple"] #accounts > #whops{display:none!important}
+
+/* Professional diagnostics: concise, grouped, responsive; keep all DOM IDs. */
+body[data-v27-mode="professional"] main > h1,
+body[data-v27-mode="professional"] main > p,
+body[data-v27-mode="professional"] main > small{display:none!important}
+body[data-v27-mode="professional"] #accounts>h2:first-child{margin:0 0 8px;font-size:18px}
+body[data-v27-mode="professional"] #accounts>section.v125-diagnostic-zone{margin-top:12px;padding:14px;background:#f8fafc}
+.v125-diagnostic-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.v125-tool-card{min-width:0;border:1px solid #dbe5f1;border-radius:12px;background:#fff;padding:14px;display:flex;align-content:start;align-items:center;flex-wrap:wrap;gap:9px}
+.v125-tool-card h2{flex:1 0 100%;font-size:15px;margin:0!important}
+.v125-tool-card p{flex:1 0 100%;font-size:12px;color:#53647a;line-height:1.55;margin:0!important}
+.v125-tool-card select{max-width:100%;min-width:130px}
+.v125-tool-card button{font-size:12px!important;padding:9px 12px!important;min-height:36px}
+.v125-tool-card textarea,.v125-tool-card input{min-width:0;max-width:100%;width:100%;font-size:13px}
+.v125-tool-card pre,.v125-tool-card [role="status"]{flex:1 0 100%;margin:0;max-height:360px;overflow:auto}
+.v125-help{font-size:12px;line-height:1.5;color:#334155;border:1px solid #dbe5f1;border-radius:8px;background:#f8fbff;padding:8px 10px;margin:8px 0}
+.v125-help summary{cursor:pointer;font-weight:650;color:#20537c;list-style:revert}
+.v125-help p{margin:7px 0 0;line-height:1.6}
+.v125-help code{font-size:12px;overflow-wrap:anywhere}
+.v125-help a{color:#155a91;text-decoration:underline}
+#v100sandboxLab button,#v100sandboxLab input,#v100sandboxLab select{max-width:100%}
+#v100sandboxLab button{margin:3px 5px 3px 0;font-size:13px}
+#v100sandboxLab .v125-sandbox-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#v100sandboxLab .v125-sandbox-actions button{margin:0;flex:0 1 auto}
+#v100sandboxLab #v100payment,#v100sandboxLab #v118intent{width:min(100%,420px)}
+#v100sandboxLab #v100result{max-height:280px;overflow:auto}
+@media(max-width:850px){.v125-diagnostic-grid{grid-template-columns:1fr}.v125-tool-card{padding:12px}#v100sandboxLab .v125-sandbox-actions button{flex:1 1 160px}}
 </style>`;
 const EXTRA_JS=String.raw`<script id="v27-admin">
 (() => {
@@ -103,6 +130,50 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    (professional?' aria-current="page"':'')+'>专业调试</a><span id="v27pill">尚未登录</span>'+
    '<button id="v27logout" type="button">退出登录</button></div>';
  main.prepend(head);
+
+ // Original page has a second title and a static preview warning. Both are
+ // redundant after the persistent manager header; keep the preview URL unchanged.
+ if(professional){
+   const oldTitle=main.querySelector(':scope > h1');
+   if(oldTitle)oldTitle.hidden=true;
+ }
+ // Move existing elements into compact cards, preserving their IDs, state,
+ // event listeners, result fields and execution behavior.
+ if(professional){
+   const legacy=$('accounts')?.querySelector(':scope > section');
+   if(legacy){
+     legacy.classList.add('v125-diagnostic-zone');
+     const blocks=document.createElement('div');
+     blocks.className='v125-diagnostic-grid';
+     const original=[...legacy.children];
+     let card=null;
+     for(const el of original){
+       if(el.tagName==='H2'){
+         card=document.createElement('section');
+         card.className='v125-tool-card';
+         blocks.append(card);
+       }
+       if(card)card.append(el);
+     }
+     legacy.append(blocks);
+     const help=(target,title,lines)=>{
+       if(!target)return;
+       const d=document.createElement('details');
+       d.className='v125-help';
+       const summary=document.createElement('summary');
+       summary.textContent=title;
+       const body=document.createElement('p');
+       // Lines are controlled UI copy; no remote HTML or credentials.
+       body.textContent=lines;
+       d.append(summary,body);
+       target.after(d);
+     };
+     help($('cartInput'),'如何获取 Shopify Variant ID？',
+       'Shopify 管理后台 → Products（产品）→ 打开商品 → Variants（规格）→ 打开具体规格。从浏览器地址末尾 /variants/ 后复制纯数字 ID，例如 12345678901234；每行输入「Variant ID,数量」，例如 12345678901234,1。这里不是 Product ID。');
+     help($('paymentInput'),'如何获取 Whop pay_ 支付 ID？',
+       'Whop Sandbox → Bright Loom → Payments → 点击已经完成的测试支付 → 详情右侧 Payment ID，复制 pay_ 开头的完整编号。不要填写订单号、会员 ID 或银行卡尾号。');
+   }
+ }
  if(!professional){
    const hint=document.createElement('p');
    hint.textContent='连接测试、付款诊断、订单预检已集中到「专业调试」页面。';
