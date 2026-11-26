@@ -78,10 +78,6 @@ export async function v75FindExistingOrderByMarkers({
    // A capped search cannot rule out a second duplicate outside the window.
    // Therefore a verified candidate is useful for human reconciliation,
    // not automatic finalization if the scan did not finish.
-   const exhausted=pages<maxPages &&
-     // Last page is marked exhausted only when the query explicitly says
-     // there is no next page.
-     after!==null;
    return result('MATCHED_ORDER','exact_shopify_order_verified_by_id',{
      verified:true,matched_order_id:orderId,
      scanned_order_count:scanned,
