@@ -1,0 +1,22 @@
+name: V59 Storefront Cart Line Evidence
+on:
+  pull_request:
+    paths:
+      - 'v26-shopify-quote.js'
+      - 'v59-shopify-line-cost.js'
+      - 'tests/v59-shopify-line-cost.test.js'
+      - '.github/workflows/v59-line-cost.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v26-shopify-quote.js
+      - run: node --check v59-shopify-line-cost.js
+      - run: node --test tests/v38-shopify-quote-proof.test.js tests/v42-persist-checkout.test.js tests/v58-order-payload-preflight.test.js tests/v59-shopify-line-cost.test.js
