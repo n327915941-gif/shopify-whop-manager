@@ -11,6 +11,8 @@ on:
       - 'worker.js'
       - 'checkout-v26.js'
       - 'tests/v26-smoke.mjs'
+      - 'extensions/storefront-extension/assets/storefront.js'
+      - 'extensions/storefront-extension/blocks/app-embed.liquid'
       - '.github/workflows/v26-ci.yml'
 
 permissions:
@@ -28,6 +30,8 @@ jobs:
         run: node --check worker.js
       - name: Check UI component syntax
         run: node --check checkout-v26.js
+      - name: Check storefront extension script syntax
+        run: node --check extensions/storefront-extension/assets/storefront.js
       - name: Run isolated checkout smoke tests (mocked upstream only)
         run: node tests/v26-smoke.mjs
       - name: Install Playwright Chromium
