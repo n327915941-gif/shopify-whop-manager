@@ -18,6 +18,19 @@ main{max-width:1160px!important;margin:24px auto!important}
 #v27secrets small{display:block;margin:8px 0}
 #v27secrets button{font-size:13px}
 #v27keyvalue{max-width:100%}
+#v108AccountRegistry .v110columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:16px 0}
+#v108AccountRegistry .v110column{min-width:0;border:1px solid #dce5ef;background:#f8fafc;border-radius:12px;padding:12px}
+#v108AccountRegistry .v110column h3{font-size:15px;margin:0 0 10px}
+#v108AccountRegistry .v110stack{display:grid;gap:10px}
+#v108AccountRegistry .v110column article{min-width:0;overflow-wrap:anywhere}
+#v108AccountRegistry .v110binding{display:grid;gap:8px;font-size:12px}
+#v108AccountRegistry .v110binding label{display:grid;gap:6px;font-size:12px;font-weight:650}
+#v108AccountRegistry .v110binding select{width:100%;min-width:0;max-width:100%;padding:10px;border-radius:8px;border:1px solid #ccd6e2;background:#fff}
+#v108AccountRegistry .v110binding button{width:100%;margin-top:3px}
+#v108AccountRegistry .v110muted{color:#64748b;font-size:12px;line-height:1.5}
+@media(max-width:1050px){#v108AccountRegistry .v110columns{grid-template-columns:repeat(2,minmax(0,1fr))}#v108AccountRegistry .v110column:last-child{grid-column:1/-1}}
+@media(max-width:650px){#v108AccountRegistry .v110columns{grid-template-columns:minmax(0,1fr)}#v108AccountRegistry .v110column:last-child{grid-column:auto}}
+
 #v108AccountRegistry details{margin-top:16px;border:1px solid #e0e6ee;border-radius:10px;padding:16px}
 #v108AccountRegistry details summary{list-style-position:inside}
 #v108AccountRegistry .v27row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px;margin:16px 0}
@@ -319,7 +332,11 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  accountsPanel.innerHTML='<h2>Shopify / Whop 多账户管理</h2>'+
   '<p>区分内部编号与官方账户标识。每个账户都支持备注，已有密钥绝不会回显。</p>'+
   '<button type="button" id="v108Reload">刷新所有账户</button>'+
-  '<div id="v108Accounts" style="display:grid;gap:10px;margin:12px 0"></div>'+
+  '<div class="v110columns" id="v110columns">'+
+  '<section class="v110column"><h3>Shopify 店铺</h3><div id="v110Shopify" class="v110stack"></div></section>'+
+  '<section class="v110column"><h3>Whop 账户</h3><div id="v110Whop" class="v110stack"></div></section>'+
+  '<section class="v110column"><h3>店铺关联</h3><div id="v110Associations" class="v110stack"></div></section>'+
+  '</div>'+
   '<details><summary style="cursor:pointer;font-weight:650">添加 Shopify 店铺或 Whop 收款账户</summary>'+
   '<p>新增账户默认停用；保存后需检查绑定与连接，再单独启用。</p>'+
   '<div class="v27row"><label>账户类型<select id="v108Kind"><option value="whop">Whop</option><option value="shopify">Shopify</option></select></label>'+
@@ -362,7 +379,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  $('v108Kind').addEventListener('change',v108Draw);v108Draw();
  let v108Writable=false;
  async function v108Load(){
-   const output=$('v108Accounts');output.replaceChildren();output.textContent='读取账户中…';
+   const output=$('v110Shopify'),whopOutput=$('v110Whop'),linksOutput=$('v110Associations');
+   for(const element of [output,whopOutput,linksOutput])element.replaceChildren();
+   output.textContent='读取账户中…';
    if($('accounts').hidden)return;
    try{
      const [inventoryRes,statusRes]=await Promise.all([
@@ -374,6 +393,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      v108Writable=status.write_enabled===true;
      $('v108Add').disabled=!v108Writable;
      output.replaceChildren();
+     whopOutput.replaceChildren();
+     linksOutput.replaceChildren();
      for(const kind of ['shopify','whop']){
        for(const entry of (kind==='shopify'?data.stores:data.whops)||[]){
          const fields=entry.fields||{};
@@ -428,10 +449,68 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            }catch{$('v108Feedback').textContent='删除结果不确定，请先刷新账户清单，勿重复操作。';}
            finally{remove.disabled=!v108Writable || val('enabled')!==false || usedByStore;}
          });
-         card.append(title,subtitle,button,remove);output.append(card);
+         card.append(title,subtitle,button,remove);(kind==='shopify'?output:whopOutput).append(card);
        }
      }
-     if(!output.children.length)output.textContent='没有已配置账户';
+     if(!output.children.length)output.textContent='暂无 Shopify 店铺';
+     if(!whopOutput.children.length)whopOutput.textContent='暂无 Whop 账户';
+     const whops=data.whops||[];
+     for(const store of data.stores||[]){
+       const current=store.fields?.whop_profile?.value||'';
+       const row=document.createElement('article');
+       row.className='v110binding';
+       row.style.cssText='background:#fff;border:1px solid #dce5ef;border-radius:9px;padding:10px';
+       const heading=document.createElement('strong');
+       heading.textContent=(store.name||store.id)+' ('+store.id+')';
+       const currentText=document.createElement('span');
+       currentText.className='v110muted';
+       currentText.textContent='当前绑定：'+(whops.find(w=>w.id===current)?.name||current||'未关联');
+       const label=document.createElement('label');label.textContent='切换到 Whop';
+       const select=document.createElement('select');
+       select.setAttribute('aria-label','为 '+store.id+' 选择 Whop 账户');
+       for(const whop of whops){
+         const option=document.createElement('option');
+         option.value=whop.id;
+         const sandbox=whop.fields?.sandbox?.value===true;
+         option.textContent=(whop.name||whop.id)+' ('+whop.id+') · '+(sandbox?'Sandbox':'正式');
+         select.append(option);
+       }
+       if(whops.some(w=>w.id===current))select.value=current;
+       const notice=document.createElement('span');notice.className='v110muted';
+       notice.textContent='仅更改店铺关联；不会删除旧账户，也不会自动开启付款或订单同步。';
+       const save=document.createElement('button');
+       save.type='button';save.textContent='保存关联';
+       save.disabled=!v108Writable || !whops.length || select.value===current;
+       select.addEventListener('change',()=>{save.disabled=!v108Writable||select.value===current;});
+       save.addEventListener('click',async()=>{
+         const next=select.value;
+         const target=whops.find(w=>w.id===next);
+         if(!target||next===current)return;
+         const sandbox=target.fields?.sandbox?.value===true;
+         if(!confirm('确认更换 '+store.id+' 的 Whop 关联？\\n'+
+           '原来：'+current+'\\n新的：'+next+
+           (sandbox?'（Sandbox）':'（正式）')+
+           '\\n不会删除旧 Whop，也不会自动启用付款或订单同步。'))return;
+         save.disabled=true;
+         notice.textContent='正在提交到 Cloudflare…';
+         try{
+           const res=await fetch('/admin/credentials/upsert',{
+             method:'POST',cache:'no-store',
+             headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
+             body:JSON.stringify({kind:'shopify',id:store.id,confirm:store.id,
+               patch:{whop_profile:next}})
+           });
+           const body=await res.json();
+           notice.textContent=res.ok?'关联已保存。刷新查看最新状态。':
+             (body.error||'保存失败');
+           if(res.ok){await v108Load();await refreshBindings();}
+         }catch{notice.textContent='保存状态未知，请刷新核对后再操作。';}
+         finally{save.disabled=!v108Writable || select.value===current;}
+       });
+       label.append(select);row.append(heading,currentText,label,save,notice);
+       linksOutput.append(row);
+     }
+     if(!linksOutput.children.length)linksOutput.textContent='暂无可关联的 Shopify 店铺';
      if(!v108Writable)$('v108Feedback').textContent='只读模式：须先配置 Cloudflare 管理令牌才能添加或修改账户。';
    }catch{
      output.textContent='账户清单无法读取，请检查管理员登录。';
@@ -468,7 +547,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  });
  if(loginSection)new MutationObserver(()=>{
    if(!$('accounts').hidden)v108Load();
-   else{$('v108Accounts').replaceChildren();$('v108Add').disabled=true;}
+   else{for(const id of ['v110Shopify','v110Whop','v110Associations'])$(id).replaceChildren();$('v108Add').disabled=true;}
  }).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
  if(!$('accounts').hidden)v108Load();
 
