@@ -72,6 +72,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   let autoQuoteTimer = null;
   let whopNode = null;
   let whopLoader = null;
+  let whopMountKey = null;
+  let whopLoadSequence = 0;
   const originalEmbed = q('.embed')?.innerHTML || '';
   const money = cents => '$' + (cents / 100).toFixed(2);
   const fieldData = () => ({
@@ -130,10 +132,15 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     }
   }
   function clearWhop() {
-    if (!whopNode) return;
-    whopNode.remove();
-    whopNode = null;
-    if (whopLoader) {whopLoader.remove();whopLoader = null;}
+    whopLoadSequence++;
+    whopMountKey = null;
+    if (whopNode) {whopNode.remove();whopNode = null;}
+    if (whopLoader) {
+      whopLoader.onload = null;
+      whopLoader.onerror = null;
+      whopLoader.remove();
+      whopLoader = null;
+    }
     const target = q('.embed');
     if (target) {target.innerHTML = originalEmbed;target.style.height = '';target.removeAttribute('data-provider-mounted');}
     if (payment) for (const selector of ['.payment-choice','.secondary-choice']) {
@@ -150,17 +157,23 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     if (!data.ready || !data.payment_reconciliation_ready ||
       !data.whop_payment_ready || data.whop_test_environment!=='sandbox' ||
       data.total_estimated || !/^plan_[A-Za-z0-9]+$/.test(plan)) return;
+    const fields=fieldData();
+    const mountKey=[plan,String(data.total_cents),fields.email,
+      fields.firstName,fields.lastName].join('|');
+    if (whopNode && whopNode.isConnected && whopMountKey===mountKey) return;
     clearWhop();
     const target=q('.embed');
     if (!target) return;
+    const sequence=whopLoadSequence;
+    whopMountKey=mountKey;
     const node=document.createElement('div');
     node.className='whop-checkout-embed';
     node.setAttribute('data-whop-checkout-plan-id',plan);
     node.setAttribute('data-whop-checkout-theme','light');
     node.setAttribute('data-whop-checkout-environment','sandbox');
-    node.setAttribute('data-whop-checkout-prefill-email',fieldData().email);
+    node.setAttribute('data-whop-checkout-prefill-email',fields.email);
     node.setAttribute('data-whop-checkout-prefill-name',
-      [fieldData().firstName,fieldData().lastName].filter(Boolean).join(' '));
+      [fields.firstName,fields.lastName].filter(Boolean).join(' '));
     node.style.cssText='width:100%;min-height:410px';
     target.replaceChildren(node);
     target.style.height='auto';
@@ -174,14 +187,25 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     if (express) express.hidden=true;
     const pay=q('.pay');
     if (pay) pay.hidden=true;
-    setStatus('Whop Sandbox checkout loaded. Use sandbox test cards only; Shopify order sync is not yet validated.','verified');
-    setPaymentHint('Whop Sandbox checkout is available below. Confirm the final amount before paying.','verified');
+    setStatus('Whop Sandbox plan verified. Loading official payment component...','verified');
+    setPaymentHint('Loading official Whop Sandbox checkout. Use sandbox test methods only.','verified');
     const script=document.createElement('script');
     script.src='https://js.whop.com/static/checkout/loader.js';
     script.async=true;
     script.defer=true;
-    document.head.append(script);
+    script.onload=()=>{
+      if(sequence!==whopLoadSequence || whopNode!==node) return;
+      setStatus('Whop Sandbox checkout loaded. Use sandbox test cards only; Shopify order sync is not yet validated.','verified');
+      setPaymentHint('Official Whop checkout SDK loaded. Payment fields are provided by Whop.','verified');
+    };
+    script.onerror=()=>{
+      if(sequence!==whopLoadSequence || whopNode!==node) return;
+      clearWhop();
+      setStatus('Whop payment SDK could not load. Check browser extensions or content security restrictions.','error');
+      setPaymentHint('The official Whop component failed to load. No payment was attempted.','error');
+    };
     whopLoader=script;
+    document.head.append(script);
   }
   function invalidateQuote() {
     quoteSequence++;
@@ -275,6 +299,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       }
       else if (!data.payment_reconciliation_ready)
         status.textContent='Shopify shipping, tax, duties or discounts have not reconciled; payment remains unavailable.';
+      else if(data.whop_test_reason==='WHOP_EMBED_TEST_DISABLED')
+        status.textContent='Whop Sandbox checkout is disabled for this store. Enable the embed test in /dashboard.';
+      else if(data.whop_test_reason==='WHOP_PROFILE_DISABLED')
+        status.textContent='Linked Whop profile is not enabled in /dashboard.';
       else if(data.whop_test_reason==='TEST_ONLY_REQUIRES_WHOP_SANDBOX_ACCOUNT')
         status.textContent='Payment test is sandbox-only. The linked Whop profile must use genuine Sandbox credentials and a matching plan in /dashboard.';
       else if(data.whop_test_reason)
@@ -284,7 +312,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       else if(data.ready)
         status.textContent='Whop checkout waiting for a matching configured plan.';
       setPaymentHint(data.total_estimated ?
-        'Waiting for a non-estimated Shopify total. Verify shipping, tax and discounts in your Shopify store if this persists.' :
+        'Waiting for Shopify price verification. Complete the Shopify draft calculation and Whop Sandbox configuration if needed.' :
         !data.payment_reconciliation_ready ? 'Shipping, tax, duty and discount totals must reconcile before payment.' :
         data.ready ? 'Whop payment requires a verified Sandbox account and a plan matching the final total.' :
         'Choose a shipping method and calculate a verified final total.');
