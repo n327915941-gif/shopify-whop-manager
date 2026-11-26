@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import worker from '../worker.js';
+import previewWorker from '../preview-worker.js';
 globalThis.crypto ??= webcrypto;
 const enc=new TextEncoder();
 const store={domain:'test-store.myshopify.com',client_id:'testClient',client_secret:'testSecret',whop_profile:'whop_01',enabled:true};
@@ -34,6 +35,11 @@ async function proxyUrl(overrideSig=''){
   params.set('signature',overrideSig||signature);
   return 'https://worker.test/proxy/checkout?'+params.toString();
 }
+const previewOnly=await previewWorker.fetch(new Request('https://preview.test/checkout-preview'));
+assert.equal(previewOnly.status,200);
+assert.match(await previewOnly.text(),/Payment and order creation are disabled/);
+assert.equal((await (await previewWorker.fetch(new Request('https://preview.test/health'))).json()).payment_enabled,false);
+assert.equal((await previewWorker.fetch(new Request('https://preview.test/admin/config'))).status,404);
 const health=await worker.fetch(new Request('https://worker.test/health'),env);
 assert.equal(health.status,200);
 assert.equal((await health.json()).payment_enabled,false);
