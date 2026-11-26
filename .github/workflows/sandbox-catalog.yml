@@ -1,0 +1,23 @@
+name: Sandbox Catalog Readiness Regression
+on:
+  pull_request:
+    paths:
+      - 'sandbox/sandbox-worker.js'
+      - 'tests/sandbox-catalog.test.js'
+      - 'tests/sandbox-worker.test.js'
+      - '.github/workflows/sandbox-catalog.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax
+        run: node --check sandbox/sandbox-worker.js
+      - name: Sandbox security and catalog tests
+        run: node --test tests/sandbox-worker.test.js tests/sandbox-catalog.test.js
