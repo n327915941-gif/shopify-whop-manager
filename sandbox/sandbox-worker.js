@@ -168,7 +168,7 @@ button.addEventListener('click',async()=>{
   const response=await fetch('/embed-check',{headers:{'X-Sandbox-Check-Token':token},
    cache:'no-store'});
   const r=await response.json();
-  if(!response.ok || r.ready!==true){
+  if(!response.ok || r.ready!==true || !r.sandbox_checkout_reference){
    log.textContent='验证未通过：'+(r.reason||'unknown')+' / HTTP '+response.status;
    button.disabled=false;return;
   }
@@ -186,7 +186,7 @@ button.addEventListener('click',async()=>{
       const checkout=sdk.checkout.create({
         plan:'plan_qPTerllrdvJsJ',
         returnUrl:location.origin+'/embed-complete',
-        metadata:{sandbox_test:'shopify_whop_embed_preview'}
+        metadata:{sandbox_checkout_reference:r.sandbox_checkout_reference}
       });
       checkout.create('checkout').mount('#checkout');
       log.textContent='已调用 Whop Elements Sandbox 嵌入接口。请检查下面是否完整显示付款表单；这不是已完成支付的证明。';
@@ -197,6 +197,58 @@ button.addEventListener('click',async()=>{
 });
 })();
 </script></body></html>`;
+
+// Sandbox-only signed checkout proof; never authorizes production orders.
+const utf8=new TextEncoder();
+const url64=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function decode64(value){
+  if(typeof value!=='string'||!value||value.length>2048||!/^[A-Za-z0-9_-]+$/.test(value))
+    throw Error('Bad encoding');
+  const base=value.replace(/-/g,'+').replace(/_/g,'/');
+  return Uint8Array.from(atob(base.padEnd(Math.ceil(base.length/4)*4,'=')),x=>x.charCodeAt(0));
+}
+async function sandboxProofKey(token){
+  if(!tokenValid(token))throw Error('Sandbox secret missing');
+  const digest=await crypto.subtle.digest('SHA-256',utf8.encode('sandbox-proof:v1:'+token));
+  return crypto.subtle.importKey('raw',digest,{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+}
+export async function issueSandboxReference(token,now=Date.now()){
+  const claims={v:1,id:crypto.randomUUID(),company:EMBED_COMPANY,
+    product:EMBED_PRODUCT,plan:EMBED_PLAN,currency:'usd',cents:100,
+    issued:now,expires:now+10800000};
+  const payload=url64(utf8.encode(JSON.stringify(claims)));
+  const signature=url64(new Uint8Array(await crypto.subtle.sign(
+    'HMAC',await sandboxProofKey(token),utf8.encode(payload))));
+  return payload+'.'+signature;
+}
+export async function verifySandboxReference(token,proof,now=Date.now()){
+  try {
+    if(typeof proof!=='string'||proof.length>2900)return {verified:false,reason:'reference_missing'};
+    const parts=proof.split('.');
+    if(parts.length!==2)return {verified:false,reason:'reference_malformed'};
+    const sig=decode64(parts[1]);
+    if(sig.length!==32||!await crypto.subtle.verify('HMAC',
+      await sandboxProofKey(token),sig,utf8.encode(parts[0])))
+      return {verified:false,reason:'reference_signature_invalid'};
+    const claims=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(decode64(parts[0])));
+    if(!claims||claims.v!==1||typeof claims.id!=='string'||
+      !/^[0-9a-f-]{36}$/.test(claims.id)||claims.company!==EMBED_COMPANY||
+      claims.product!==EMBED_PRODUCT||claims.plan!==EMBED_PLAN||
+      claims.currency!=='usd'||claims.cents!==100||
+      !Number.isSafeInteger(claims.issued)||!Number.isSafeInteger(claims.expires)||
+      claims.expires-claims.issued!==10800000||
+      now<claims.issued-60000||now>claims.expires)
+      return {verified:false,reason:'reference_claims_or_expiry_invalid'};
+    return {verified:true,reason:'signed_sandbox_checkout_matched',
+      checkout_id:claims.id,order_creation_allowed:false};
+  } catch{return {verified:false,reason:'reference_invalid'};}
+}
+export async function sandboxCorrelation(payment,token){
+  const reference=payment?.metadata?.sandbox_checkout_reference;
+  if(typeof reference!=='string')return {verified:false,
+    reason:'sandbox_checkout_reference_not_in_payment'};
+  return verifySandboxReference(token,reference);
+}
 
 // V22: inspect only exact sandbox payment, never expose card/customer details.
 // Parse major-unit money exactly, never using floating-point comparison.
@@ -296,11 +348,14 @@ export async function findRecentSandboxPayments(env,fetchImpl=fetch) {
         method:'GET',redirect:'manual',signal:AbortSignal.timeout(10000),
         headers:{Authorization:'Bearer '+env.WHOP_SANDBOX_API_KEY,Accept:'application/json'}});
       if(!resp.ok)return {checked:false};
-      const receipt=summarizeSandboxReceipt(await resp.json(),id,env.WHOP_SANDBOX_COMPANY_ID);
+      const payment=await resp.json();
+      const receipt=summarizeSandboxReceipt(payment,id,env.WHOP_SANDBOX_COMPANY_ID);
       if(receipt.reason==='company_mismatch'||receipt.reason==='payment_id_mismatch')
         return {checked:true,receipt:null};
-      return {checked:true,match:receipt.verified===true?receipt:null,
-        receipt:receipt.verified===true?null:receipt};
+      const correlation=await sandboxCorrelation(payment,env.SANDBOX_CHECK_TOKEN);
+      const audited={...receipt,checkout_correlation:correlation};
+      return {checked:true,match:audited.verified===true?audited:null,
+        receipt:audited.verified===true?null:audited};
     }catch{return {checked:false};}
   }));
   const matches=outcomes.filter(o=>o.match?.verified===true).map(o=>o.match);
@@ -364,8 +419,10 @@ export function createSandboxHandler(fetchImpl=fetch){
       let payment;
       try{payment=await api.json();}
       catch{return reply({verified:false,reason:'invalid_payment_response'},502);}
-      return reply({mode:'sandbox',read_only:true,
-        ...summarizeSandboxReceipt(payment,id,env.WHOP_SANDBOX_COMPANY_ID)});
+      const receipt=summarizeSandboxReceipt(payment,id,env.WHOP_SANDBOX_COMPANY_ID);
+      const correlation=await sandboxCorrelation(payment,env.SANDBOX_CHECK_TOKEN);
+      return reply({mode:'sandbox',read_only:true,...receipt,
+        checkout_correlation:correlation,automatic_order_sync:false,order_creation_allowed:false});
     }
     if(url.pathname==='/embed-check') {
       if(env.WHOP_SANDBOX_COMPANY_ID!==EMBED_COMPANY)
@@ -380,7 +437,8 @@ export function createSandboxHandler(fetchImpl=fetch){
         plans:summarizeCatalog({endpoint:'variants',result:variants,
           status:variants.status,companyId:env.WHOP_SANDBOX_COMPANY_ID})};
       const ready=sandboxPlanReady(catalog);
-      return reply({mode:'sandbox',ready,reason:ready?'verified_sandbox_plan':'plan_or_price_mismatch',
+      const sandbox_checkout_reference=ready?await issueSandboxReference(env.SANDBOX_CHECK_TOKEN):null;
+      return reply({mode:'sandbox',ready,sandbox_checkout_reference,reason:ready?'verified_sandbox_plan':'plan_or_price_mismatch',
         plan_id:ready?EMBED_PLAN:null,amount_usd:ready?'1.00':null,
         payments_are_sandbox_only:true,automatic_order_sync:false},ready?200:409);
     }
