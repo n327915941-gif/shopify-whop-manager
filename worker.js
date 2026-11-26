@@ -8,6 +8,7 @@ import {prepareSandboxCheckoutIntent} from './checkout-intents.js';
 import {buildSandboxCheckoutConfiguration} from './whop-dynamic-checkout.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
+import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
 const VERSION = 'V26.1.0';
 const reply = (data, status = 200) =>
@@ -3496,5 +3497,5 @@ body{color:var(--checkout-ink)}
     .replace('placeholder="Discount code" disabled','placeholder="Discount code"')
     .replace('<button disabled>Apply</button>','<button type="button" id="v26-apply">Apply</button>')
     .replace('<div class="ship">Shipping methods are not calculated in this preview.</div>', '<div class="ship" id="v26-shipping">Enter your shipping address to calculate delivery options.</div>');
-  return rendered.replace('</body>', () => V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+'</body>');
+  return rendered.replace('</body>', () => V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT+'</body>');
 }
