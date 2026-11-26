@@ -1,0 +1,20 @@
+name: V77 Shopify External Whop PAID State Dry Run
+on:
+  pull_request:
+    paths:
+      - 'v77-external-paid-state.js'
+      - 'tests/v77-external-paid-state.test.js'
+      - '.github/workflows/v77-paid-state.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check v77-external-paid-state.js
+      - run: node --test tests/v67-order-create-dryrun.test.js tests/v69-order-identity-payload.test.js tests/v71-whop-transaction-dryrun.test.js tests/v77-external-paid-state.test.js
