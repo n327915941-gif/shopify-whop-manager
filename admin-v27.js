@@ -1251,6 +1251,178 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  $('accounts').insertBefore(credentialWorkspace,associations);
  credentialWorkspace.append(credentialNav,accountsPanel,container,associations);
  openCredentialTab('accounts');
+
+ // v130 professional workspace: organize EVERY inherited diagnostic, not only
+ // the Sandbox screenshot area. Moving existing nodes preserves event listeners.
+ if(professional){
+   const root=$('accounts');
+   const makeSection=(id,title)=>{
+     const section=document.createElement('section');
+     section.id=id;section.className='v130-section';
+     const heading=document.createElement('h2');
+     heading.textContent=title;section.append(heading);
+     return section;
+   };
+   const overview=makeSection('v130-overview','账户与连接概览');
+   const metrics=document.createElement('div');
+   metrics.className='v130-overview-grid';
+   const metric=(title,node)=>{
+     const card=document.createElement('div');
+     card.className='v130-metric';
+     const heading=document.createElement('strong');
+     heading.textContent=title;card.append(heading);
+     if(node)card.append(node);
+     metrics.append(card);
+   };
+   metric('店铺 / Whop 账户 / 关联数量',$('summary'));
+   metric('快速健康检查',null);
+   metric('当前配置关系',null);
+   // Preserve original batch handler and output IDs.
+   const cards=metrics.children;
+   cards[1].append($('batch'),$('batchOut'));
+   cards[2].append($('links'));
+   overview.append(metrics);
+   const accountsHeading=root.querySelector(':scope > h2');
+   if(accountsHeading)accountsHeading.hidden=true;
+   root.prepend(overview);
+
+   // Account connection tests remain available in a dedicated collapsible area.
+   const connections=makeSection('v130-connections','店铺与 Whop 连接测试');
+   const connectionInfo=document.createElement('p');
+   connectionInfo.textContent='逐个测试配置中的 Shopify 店铺和 Whop 账户；仅执行连接诊断。';
+   connections.append(connectionInfo);
+   for(const [id,label] of [
+     ['stores','Shopify 店铺连接'],['whops','Whop 收款账户连接']]){
+     const d=document.createElement('details');
+     d.open=false;
+     const summary=document.createElement('summary');
+     summary.textContent=label;
+     d.append(summary,$(id));connections.append(d);
+   }
+   overview.after(connections);
+
+   // Existing configuration templates and installation notes were far below
+   // the diagnostics; give them their own collapsible utilities section.
+   const auxiliary=makeSection('v130-aux-tools','模板、安装指引与配置工具');
+   const oldTools=[...root.children].find(el=>el.tagName==='SECTION' &&
+     el!==overview&&el!==connections&&el!==lab&&
+     el!==$('v109credentialWorkspace')&&
+     el.querySelector('#shopTemplate')!==null);
+   if(oldTools){
+     const d=document.createElement('details');
+     const label=document.createElement('summary');
+     label.textContent='展开 Shopify / Whop 配置模板及安装说明';
+     d.append(label,oldTools);auxiliary.append(d);
+   }
+   // Legacy bottom-of-page update instructions stay visible in this section.
+   const notes=[...root.children].filter(el=>el.tagName==='P'&&
+     el.querySelector('small')&&el.textContent.includes('新增或修改账户'));
+   notes.forEach(el=>auxiliary.append(el));
+   connections.after(auxiliary);
+
+   // Whop Plan diagnosis is relevant to Sandbox tests, not a field editor.
+   const plan=makeSection('v130-whop-plan','Whop 产品与 Plan 诊断');
+   whopSection.id='v130-whop-plan-card';
+   plan.append(whopSection);
+   auxiliary.after(plan);
+
+   // Keep the existing three-tab credential editor fully functional.
+   credentialWorkspace.classList.add('v130-section');
+   const credentialHeading=document.createElement('h2');
+   credentialHeading.textContent='账户、密钥与店铺绑定管理';
+   credentialWorkspace.prepend(credentialHeading);
+   // Consistent section order for the entire professional page.
+   const oldDiagnostics=root.querySelector('.v125-diagnostic-zone');
+   const ordered=[overview,connections,oldDiagnostics,lab,plan,
+     credentialWorkspace,auxiliary];
+   for(const node of ordered)if(node)root.append(node);
+
+   // Give every legacy diagnostic card a proper action row and keep all
+   // original input, status, error and JSON elements in the same card.
+   root.querySelectorAll('.v125-tool-card').forEach(card=>{
+     const actions=[...card.children].filter(el=>
+       el.tagName==='BUTTON'&&!el.hidden);
+     if(!actions.length)return;
+     const toolbar=document.createElement('div');
+     toolbar.className='v130-actions';
+     actions[0].before(toolbar);
+     actions.forEach(el=>toolbar.append(el));
+   });
+   // Reference examples for fields omitted from the first redesign.
+   const help=(target,title,description)=>{
+     if(!target||target.nextElementSibling?.classList.contains('v125-help'))return;
+     const d=document.createElement('details');d.className='v125-help';
+     const summary=document.createElement('summary');
+     summary.textContent=title;
+     const p=document.createElement('p');
+     p.textContent=description;
+     d.append(summary,p);target.after(d);
+   };
+   help($('healthStore'),'如何选择检测店铺？',
+     '这里自动读取已授权的 Shopify 店铺。先在精简管理中完成店铺与 Whop 账户关联，再从下拉框选择，不需要手工输入 Shopify Shop ID。');
+   help($('v108Id'),'Shopify / Whop 内部账户编号是什么？',
+     '这是管理系统自己的标识，例如 store_02、whop_sandbox_02。它不是 Shopify 的 Product / Variant ID，也不是 Whop 的 biz_ 账户 ID。真实官方编号请在对应平台后台复制。');
+   help($('v27id'),'如何找到需要更新的账户？',
+     '先选账户类型，再从系统已经读取的账户列表选择。修改密钥时不回显旧值；无需将任何密钥发送到聊天或写入公开仓库。');
+   help($('v27confirm'),'为什么需要再次填写账户 ID？',
+     '这里填写当前选中账户的内部编号，防止误更新其他店铺或 Whop 账户的敏感配置。');
+   help($('v27whopCheck'),'在哪里核对 Whop 产品和 Plan？',
+     '在 Whop Sandbox 管理后台打开对应公司 → Products → 选择产品，检查 Product ID（prod_）、Plan/Variant ID（plan_）和所属企业（biz_）。正式账户和 Sandbox 的 Key 不通用。');
+
+   // JSON result viewers across the full page: copy and expand without
+   // exposing values until the user explicitly presses a control.
+   const outputs=root.querySelectorAll('pre');
+   for(const pre of outputs){
+     if(pre.dataset.v130Viewer==='true')continue;
+     pre.dataset.v130Viewer='true';
+     const toolbar=document.createElement('div');
+     toolbar.className='v130-actions';
+     toolbar.style.cssText='margin:8px 0;justify-content:flex-end';
+     const copy=document.createElement('button');
+     copy.type='button';copy.textContent='复制结果';
+     copy.className='v130-copy';
+     const expand=document.createElement('button');
+     expand.type='button';expand.textContent='展开全部';
+     copy.addEventListener('click',async()=>{
+       const data=pre.textContent.trim();
+       if(!data){copy.textContent='暂无结果';return;}
+       try{
+         await navigator.clipboard.writeText(data);
+         copy.textContent='已复制';
+       }catch{copy.textContent='复制失败，请手动选择文本';}
+     });
+     expand.addEventListener('click',()=>{
+       const expanded=pre.dataset.v130Expanded==='true';
+       pre.dataset.v130Expanded=expanded?'false':'true';
+       pre.style.maxHeight=expanded?'360px':'none';
+       expand.textContent=expanded?'展开全部':'收起结果';
+     });
+     toolbar.append(copy,expand);
+     pre.before(toolbar);
+   }
+   // Replace earlier sparse shortcuts with complete full-page navigation.
+   const nav=$('v125quickNav');
+   if(nav){
+     nav.replaceChildren();
+     for(const [label,id] of [
+       ['概览','v130-overview'],['连接检测','v130-connections'],
+       ['综合诊断','cartInput'],['Sandbox 结账','v100sandboxLab'],
+       ['Whop Plan','v130-whop-plan'],['账户密钥','v109credentialWorkspace'],
+       ['模板与指引','v130-aux-tools']
+     ]){
+       const b=document.createElement('button');
+       b.type='button';b.textContent=label;
+       b.addEventListener('click',()=>{
+         const target=$(id);
+         if(!target)return;
+         const parent=target.closest('details');
+         if(parent)parent.open=true;
+         target.scrollIntoView({behavior:'smooth',block:'start'});
+       });
+       nav.append(b);
+     }
+   }
+ }
  // Open the field editor directly when clicking a note-update button.
  accountsPanel.addEventListener('click',event=>{
    if(event.target?.textContent==='修改备注')openCredentialTab('keys');
