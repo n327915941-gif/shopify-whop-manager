@@ -1,0 +1,22 @@
+name: V57 Admin Read-only Shopify Order Outcome
+on:
+  pull_request:
+    paths:
+      - 'worker.js'
+      - 'v57-admin-order-outcome.js'
+      - 'tests/v57-admin-order-outcome.test.js'
+      - '.github/workflows/v57-admin-outcome.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.js
+      - run: node --check v57-admin-order-outcome.js
+      - run: node --test tests/v39-payment-audit.test.js tests/v43-payment-snapshot-audit.test.js tests/v55-order-reconciliation.test.js tests/v56-finalization.test.js tests/v57-admin-order-outcome.test.js
