@@ -1,3 +1,4 @@
+import {recordVerifiedEvent} from './v29-event-inbox.js';
 import {reconciliationPreflight} from './v28-reconciliation.js';
 import {enhanceAdminHtml} from './admin-v27.js';
 import {credentialWriteReady,updateCredential} from './v27-secrets.js';
@@ -1777,11 +1778,27 @@ async function webhookDiagnostic(req,env,id) {
         error: 'Invalid event'
       },400);
     }
+    // Optional durable receipt. Without the D1 binding, retain legacy diagnostic.
+    // Never acknowledge a DB failure as persisted or processed.
+    let inbox = null;
+    if (env.EVENT_INBOX) {
+      try {
+        inbox = await recordVerifiedEvent(env.EVENT_INBOX, {
+          profile:id, eventId:wid, eventType:event.type, rawBytes:raw
+        });
+      } catch {
+        return reply({
+          error:'Verified webhook could not be durably recorded',
+          retryable:true, order_sync:false
+        },503);
+      }
+    }
     console.log(
       '[' + VERSION + '] Webhook verified',
       {
         profile: id,
-        event: event.type
+        event: event.type,
+        persisted: inbox?.persisted === true
       }
     );
     return reply({
@@ -1791,8 +1808,10 @@ async function webhookDiagnostic(req,env,id) {
       profile: id,
       event: event.type,
       order_sync: false,
-      persisted: false,
-      deduplication: false
+      persisted: inbox?.persisted === true,
+      deduplication: inbox?.persisted === true,
+      duplicate: inbox?.duplicate ?? null,
+      receipt_status: inbox?.status ?? 'diagnostic_only'
     });
   } catch {
     return reply({
