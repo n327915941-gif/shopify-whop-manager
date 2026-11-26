@@ -36,9 +36,15 @@ export async function v39PaymentAudit({
     quote.account_id!==profile.account_id||
     quote.product_id!==profile.product_id)
    return fail(['shopify_whop_binding_mismatch']);
+ // Provider environment comes ONLY from server-side Whop credentials and the
+ // authenticated API host actually queried; never infer it from buyer inputs.
+ const environment=profile.api_environment??'live';
+ if(environment!=='live'&&environment!=='sandbox')
+   return fail(['whop_api_environment_invalid']);
  let payment;
  try {
-  const url='https://api.whop.com/api/v1/payments/'+encodeURIComponent(paymentId);
+  const host=environment==='sandbox'?'sandbox-api.whop.com':'api.whop.com';
+  const url='https://'+host+'/api/v1/payments/'+encodeURIComponent(paymentId);
   const response=await requestFetch(url,{method:'GET',redirect:'manual',
     signal:AbortSignal.timeout(15000),
     headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
@@ -119,6 +125,8 @@ export async function v39PaymentAudit({
   quoted_cents:quote.total_cents,payment_cents:cents,
   quote_signature_verified:true,
   payment_identity_verified:paymentIdentityVerified,
+  provider_environment:environment,
+  provider_environment_verified:true,
   payment_time_window_verified:historicalAudit?historicalTime.verified:null,
   historical_audit_only:historicalAudit,
   metadata_reference_matched:metadataMatch,
