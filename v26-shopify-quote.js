@@ -1,4 +1,5 @@
 import {v59VerifyShopifyCartLineCosts} from './v59-shopify-line-cost.js';
+import {v60CartTotalResidual} from './v60-cart-total-residual.js';
 // Shopify Storefront Cart quotes for V26 (no Whop charge, no Shopify order).
 // Uses each store's own Storefront token. Never trust browser-supplied totals.
 const CART_FIELDS = `fragment V26CartQuote on Cart {
@@ -167,7 +168,7 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
   const subtotal_cents=moneyUSD(cartResult.cost?.subtotalAmount);
   const total_cents=moneyUSD(cartResult.cost?.totalAmount);
   const estimate=cartResult.cost?.totalAmountEstimated!==false;
-  return {
+  const quote = {
     ready:shipping_complete && !estimate && discount.status!=='invalid_or_inapplicable',
     currency:'USD',subtotal_cents,total_cents,shipping_cents,
     total_estimated:estimate,shipping_complete,
@@ -177,4 +178,5 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
     tax_amount_verified:false,discount_amount_verified:false,
     payment_enabled:false
   };
+  return {...quote,cart_total_residual:v60CartTotalResidual(quote)};
 }
