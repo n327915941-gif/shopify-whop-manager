@@ -84,7 +84,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    '<p><small>付款自动同步属于高级开关：必须先完成 Whop Webhook、Cloudflare Queue、Shopify 建单测试。开启字段并不代表已验证真实付款。</small></p>'+
    '<div id="v27writeReady">检测写入权限中…</div>'+
    '<div class="v27row"><label>账户类型<select id="v27kind"><option value="shopify">Shopify 店铺</option><option value="whop">Whop 收款账户</option></select></label>'+
-   '<label>账户 ID<input id="v27id" placeholder="store_01 / whop_01" autocomplete="off" spellcheck="false"></label></div>'+
+   '<label>已存在账户<select id="v27id" aria-label="选择已保存账户"><option value="">登录后读取账户</option></select></label></div>'+
    '<div class="v27row"><label>修改字段<select id="v27field"></select></label>'+
    '<label>新值（旧值不会显示）<input id="v27keyvalue" type="password" autocomplete="off" spellcheck="false"></label></div>'+
    '<div class="v27row"><label>确认账户 ID<input id="v27confirm" placeholder="再次输入账户 ID" autocomplete="off" spellcheck="false"></label>'+
@@ -204,6 +204,20 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      accountSelect.append(option);
    }
    if((entries||[]).some(x=>x.id===preferred))accountSelect.value=preferred;
+   const accountIdSelect=$('v27id');
+   const savedId=accountIdSelect.value;
+   accountIdSelect.replaceChildren();
+   const placeholder=document.createElement('option');
+   placeholder.value='';placeholder.textContent='选择现有账户';
+   accountIdSelect.append(placeholder);
+   for(const entry of entries||[]){
+     const option=document.createElement('option');
+     option.value=entry.id;
+     option.textContent=(entry.name||entry.id)+' · '+entry.id;
+     accountIdSelect.append(option);
+   }
+   if((entries||[]).some(x=>x.id===savedId)) accountIdSelect.value=savedId;
+   else if((entries||[]).length===1) accountIdSelect.value=entries[0].id;
    displayInventory();
  }
  async function refreshCredentialInventory(){
@@ -220,6 +234,11 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      registryStatus.textContent='无法读取密钥状态，请确认管理员已登录';
    }
  }
+ $('v27id').addEventListener('change',()=>{
+   accountSelect.value=$('v27id').value;
+   $('v27confirm').value='';
+   displayInventory();
+ });
  accountSelect.addEventListener('change',displayInventory);
  $('v27kind').addEventListener('change',updateAccountOptions);
  $('v101reload').addEventListener('click',refreshCredentialInventory);
@@ -372,7 +391,31 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            $('v27keyvalue').focus();
            $('v27message').textContent='请确认内部编号 '+entry.id+' 后安全保存备注。';
          });
-         card.append(title,subtitle,button);output.append(card);
+         const remove=document.createElement('button');
+         remove.type='button';remove.textContent='删除账户';
+         remove.style.cssText='margin:8px 0 0 8px;background:#fff;color:#a11f26;border:1px solid #d7a0a5';
+         const usedByStore=kind==='whop'&&(data.stores||[]).some(x=>x.fields?.whop_profile?.value===entry.id);
+         remove.disabled=!v108Writable || val('enabled')!==false || usedByStore;
+         remove.title=usedByStore?'已绑定 Shopify 店铺，请先解除关联':val('enabled')!==false?'请先停用账户':'';
+         remove.addEventListener('click',async()=>{
+           const exact='DELETE '+entry.id;
+           const typed=prompt('危险操作：此操作会从加密配置删除 '+entry.id+
+             '。请输入 '+exact+' 确认：');
+           if(typed!==exact){$('v108Feedback').textContent='未确认删除';return;}
+           if(!confirm('再次确认永久删除 '+entry.id+'？'))return;
+           remove.disabled=true;$('v108Feedback').textContent='提交安全删除中…';
+           try{
+             const res=await fetch('/admin/credentials/delete',{method:'POST',cache:'no-store',
+               headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
+               body:JSON.stringify({kind,id:entry.id,confirm:entry.id,acknowledge:exact})});
+             const result=await res.json();
+             $('v108Feedback').textContent=res.ok?'删除已提交到 Cloudflare。请刷新账户清单确认。':
+               result.error||'删除失败';
+             if(res.ok){await v108Load();await refreshCredentialInventory();}
+           }catch{$('v108Feedback').textContent='删除结果不确定，请先刷新账户清单，勿重复操作。';}
+           finally{remove.disabled=!v108Writable || val('enabled')!==false || usedByStore;}
+         });
+         card.append(title,subtitle,button,remove);output.append(card);
        }
      }
      if(!output.children.length)output.textContent='没有已配置账户';
@@ -638,6 +681,48 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    else {revoke();storePick.replaceChildren();resultBox.textContent='';}
  }).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
  if(!$('accounts').hidden)loadSandboxStores();
+ // Three task-specific tabs reuse the existing authorized API and saved records.
+ const credentialWorkspace=document.createElement('div');
+ credentialWorkspace.id='v109credentialWorkspace';
+ credentialWorkspace.style.cssText='padding:12px;margin:12px 0;border:1px solid #dce3ed;background:#fff;border-radius:12px';
+ const credentialNav=document.createElement('div');
+ credentialNav.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px';
+ const tabViews={
+   accounts:accountsPanel,
+   keys:container,
+   binding:associations
+ };
+ const tabTitles={
+   accounts:'账户管理 · 创建/删除',
+   keys:'密钥与备注 · 更新',
+   binding:'店铺与 Whop · 关联'
+ };
+ const tabButtons={};
+ function openCredentialTab(name) {
+   for(const [key,panel] of Object.entries(tabViews)){
+     panel.style.display=key===name?'block':'none';
+     tabButtons[key].setAttribute('aria-selected',key===name?'true':'false');
+     tabButtons[key].style.background=key===name?'#174b78':'#fff';
+     tabButtons[key].style.color=key===name?'#fff':'#26364a';
+   }
+   credentialWorkspace.dataset.activeTab=name;
+ }
+ for(const [key,title] of Object.entries(tabTitles)){
+   const button=document.createElement('button');
+   button.type='button';button.textContent=title;
+   button.setAttribute('role','tab');
+   button.style.cssText='padding:10px 12px;border:1px solid #ced9e6;border-radius:8px';
+   button.addEventListener('click',()=>openCredentialTab(key));
+   credentialNav.append(button);tabButtons[key]=button;
+ }
+ credentialNav.setAttribute('role','tablist');
+ $('accounts').insertBefore(credentialWorkspace,associations);
+ credentialWorkspace.append(credentialNav,accountsPanel,container,associations);
+ openCredentialTab('accounts');
+ // Open the field editor directly when clicking a note-update button.
+ accountsPanel.addEventListener('click',event=>{
+   if(event.target?.textContent==='修改备注')openCredentialTab('keys');
+ });
 })();
 </script>`;
 export function enhanceAdminHtml(html) {

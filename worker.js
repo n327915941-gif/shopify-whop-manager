@@ -1,6 +1,6 @@
 import {enhanceAdminHtml} from './admin-v27.js';
 import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
-import {credentialWriteReady,updateCredential} from './v27-secrets.js';
+import {credentialWriteReady,updateCredential,deleteCredentialProfile} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
@@ -2047,6 +2047,20 @@ export default {
       } catch(err) {
         return reply({error:'Shipping/discount quote unavailable',reason:err.message},422);
       }
+    }
+    if (u.pathname === '/admin/credentials/delete' && req.method==='POST') {
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!credentialWriteReady(env))return reply({error:'Secure credential editing not configured'},503);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+        return reply({error:'JSON required'},415);
+      let payload;
+      try{
+        const raw=await req.text();
+        if(raw.length>1500)return reply({error:'Payload too large'},413);
+        payload=JSON.parse(raw);
+      }catch{return reply({error:'Invalid JSON'},400);}
+      const result=await deleteCredentialProfile(env,payload);
+      return reply(result.result,result.status);
     }
     if (u.pathname === '/admin/credentials/upsert' && req.method==='POST') {
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);

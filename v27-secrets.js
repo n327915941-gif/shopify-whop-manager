@@ -11,6 +11,44 @@ export function credentialWriteReady(env) {
   return typeof env.CLOUDFLARE_MANAGEMENT_TOKEN==='string' && env.CLOUDFLARE_MANAGEMENT_TOKEN.length>30 &&
     /^[0-9a-f]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID||'');
 }
+// Single-environment account deletion. Never cascade into a Shopify binding.
+export async function deleteCredentialProfile(env,body,requestFetch=fetch) {
+  if(!credentialWriteReady(env))return {status:503,result:{error:'Secure credential editing not configured'}};
+  const kind=String(body?.kind||''),id=String(body?.id||'');
+  if(!Object.hasOwn(SAFE_KIND,kind)||!/^[A-Za-z0-9_-]{1,64}$/.test(id)||
+     body?.confirm!==id||body?.acknowledge!=='DELETE '+id)
+    return {status:400,result:{error:'Explicit deletion confirmation required'}};
+  let profiles,stores;
+  try {
+    profiles=JSON.parse(env[SAFE_KIND[kind]]);
+    stores=JSON.parse(env.SHOPIFY_STORES);
+  }catch{return {status:503,result:{error:'Stored configuration unavailable'}};}
+  if(!objectValue(profiles)||!Object.hasOwn(profiles,id))
+    return {status:404,result:{error:'Account not found'}};
+  if(profiles[id]?.enabled!==false)
+    return {status:409,result:{error:'Disable this profile before deleting it'}};
+  if(kind==='whop' && Object.values(stores).some(s=>s?.whop_profile===id))
+    return {status:409,result:{error:'A Shopify store still references this Whop account; rebind it first'}};
+  const next={...profiles};
+  delete next[id];
+  const secret=SAFE_KIND[kind];
+  let response;
+  try{
+    response=await requestFetch('https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+
+      '/workers/scripts/whop-to-shopify/secrets',{
+      method:'PUT',signal:AbortSignal.timeout(15000),
+      headers:{Authorization:'Bearer '+env.CLOUDFLARE_MANAGEMENT_TOKEN,'Content-Type':'application/json'},
+      body:JSON.stringify({name:secret,text:JSON.stringify(next),type:'secret_text'})
+    });
+  }catch{return {status:502,result:{error:'Cloudflare deletion request failed'}};}
+  let data;
+  try{data=await response.json();}catch{data=null;}
+  if(!response.ok||data?.success!==true)
+    return {status:502,result:{error:'Cloudflare rejected the update'}};
+  return {status:200,result:{success:true,deleted:true,id,kind,secret,
+    note:'Refresh inventory after the Cloudflare secret update'}};
+}
+
 export async function updateCredential(env,body,requestFetch=fetch) {
   if(!credentialWriteReady(env)) return {ok:false,status:503,result:{error:'Secure credential editing not configured; use Cloudflare Secrets'}};
   const kind=String(body?.kind||'');

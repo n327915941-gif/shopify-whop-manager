@@ -38,7 +38,10 @@ try{
  assert.equal(await page.locator('#v27-auth-section').isVisible(),false,'hide login when authorized');
  assert.equal(await page.locator('#v27logout').isVisible(),true);
  assert.equal(await page.locator('#accounts').isVisible(),true);
+ assert.equal(await page.locator('#v108AccountRegistry').isVisible(),true);
+ await page.getByRole('tab',{name:/密钥与备注/}).click();
  assert.equal(await page.locator('#v27secrets').isVisible(),true);
+ assert.equal(await page.locator('#v27id').evaluate(el=>el.tagName),'SELECT');
  assert.equal(await page.locator('#v27save').isDisabled(),true);
  assert.equal(await page.locator('body').getAttribute('data-v27-mode'),'simple');
  await page.goto(base+'/manager',{waitUntil:'networkidle'});
