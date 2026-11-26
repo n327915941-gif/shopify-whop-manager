@@ -83,3 +83,20 @@ test('V95 outgoing query cannot be upgraded to mutation even with valid Shopify 
   body:JSON.stringify({query:'query($id:ID!){node(id:$id){id}}'})}));
  assert.equal(called,false);
 });
+
+test('V95 rejects a mixed GraphQL introspection plus real order lookup',async()=>{
+ let called=false;
+ const f=v95GuardedFetch(env,async()=>{called=true;});
+ const url='https://jxm0cd-e8.myshopify.com/admin/api/2026-10/graphql.json';
+ const malicious='query($order:String!){t:__type(name:$order){fields{name}} currentAppInstallation{accessScopes{handle}} orders(first:1){nodes{id}}}';
+ await assert.rejects(f(url,{method:'POST',body:JSON.stringify({
+  query:malicious,variables:{order:'Order'}
+ })}),/graphql_query_denied/);
+ assert.equal(called,false);
+});
+test('V95 rejects unknown extra GraphQL fields even when appended to approved query',async()=>{
+ const f=v95GuardedFetch(env,async()=>{throw Error('unexpected upstream');});
+ const q='query($order:String!,$transaction:String!){order:__type(name:$order){fields{name args{name}}} transaction:__type(name:$transaction){fields{name}} currentAppInstallation{accessScopes{handle}} node(id:"gid://shopify/Order/1"){id}}';
+ await assert.rejects(f('https://jxm0cd-e8.myshopify.com/admin/api/2026-10/graphql.json',
+  {method:'POST',body:JSON.stringify({query:q})}),/graphql_query_denied/);
+});
