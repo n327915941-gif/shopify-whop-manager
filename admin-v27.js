@@ -150,6 +150,12 @@ body[data-v27-mode="professional"] #v100sandboxLab select{box-sizing:border-box;
 body[data-v27-mode="professional"] .v130-section pre,
 body[data-v27-mode="professional"] #accounts pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:360px;min-width:0;padding:12px;background:#f3f6fa;border:1px solid #dce5ee;border-radius:9px;font-size:12px;line-height:1.55}
 body[data-v27-mode="professional"] #accounts pre[hidden]{display:none!important}
+body[data-v27-mode="professional"] #accounts .v130-actions:has(+ pre[hidden]){display:none}
+body[data-v27-mode="professional"] #accounts .v130-actions button{white-space:normal}
+body[data-v27-mode="professional"] #accounts details:focus-within{outline-color:#8abde8;outline-offset:2px}
+body[data-v27-mode="professional"] #v125quickNav button{border-radius:999px;padding:8px 13px;border:1px solid #cfddec;background:white;color:#174b78;font-weight:600;cursor:pointer}
+body[data-v27-mode="professional"] #v125quickNav button:hover{background:#e9f2fc}
+
 body[data-v27-mode="professional"] #v109credentialWorkspace{background:#fff}
 body[data-v27-mode="professional"] #v109credentialWorkspace [role="tablist"]{display:flex!important;flex-wrap:wrap;gap:8px;border-bottom:1px solid #e3eaf2;padding:0 0 12px;margin-bottom:16px}
 body[data-v27-mode="professional"] #v109credentialWorkspace [role="tab"]{border-radius:9px!important;font-weight:600}
