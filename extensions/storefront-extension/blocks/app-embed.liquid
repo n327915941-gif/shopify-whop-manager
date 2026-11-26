@@ -4,7 +4,7 @@
     {% comment %}
       V26 testing: keep Shopify's cart drawer and primary checkout button,
       but hide accelerated checkout buttons within the cart UI only.
-      Product-page Shop Pay / Buy Now buttons remain unchanged.
+      Also hide product-page express wallet shortcuts, preserving Add to cart.
     {% endcomment %}
     <style>
       {% if request.page_type == 'cart' %}
@@ -25,6 +25,31 @@
         .shop-pay-installments,
         .shop-pay-installments-message
       ) { display:none!important; }
+      {% endif %}
+      /* Theme product page: keep Add to cart, remove shortcut wallet/Shop
+         buttons. Applies only when merchant enabled this app embed. */
+      {% if request.page_type == 'product' %}
+      :is(
+        product-form,
+        .product-form,
+        [data-product-form],
+        .product__info-container
+      ) :is(
+        shopify-accelerated-checkout,
+        .shopify-payment-button,
+        .shopify-payment-button__button,
+        .dynamic-checkout,
+        [data-testid="accelerated-checkout"]
+      ) { display: none !important; }
+      :is(
+        .product__info-container,
+        product-form,
+        .product-form
+      ) :is(
+        shopify-payment-terms,
+        .shop-pay-installments,
+        .shop-pay-installments-message
+      ) { display: none !important; }
       {% endif %}
       :is(
         cart-drawer,

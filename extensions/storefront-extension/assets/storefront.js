@@ -1,7 +1,7 @@
 
 (function () {
   'use strict';
-  const VERSION = '26.1.0';
+  const VERSION = '26.2.0';
 
   let previewInstalled = false;
   let redirecting = false;
@@ -68,6 +68,24 @@
         if (term.closest('product-form, .product-form, [data-product-form]')) continue;
         term.style.setProperty('display','none','important');
         term.setAttribute('data-v26-hidden-installments','true');
+      }
+    }
+    // Product-page accelerated wallet shortcut: "Buy with Shop".
+    // Never hide the normal Add to cart or product variant selector.
+    if (/^\/products(?:\/|$)/.test(location.pathname)) {
+      const prod = [
+        '.product__info-container .shopify-payment-button',
+        'product-form .shopify-payment-button',
+        '.product-form .shopify-payment-button',
+        '[data-product-form] .shopify-payment-button',
+        '.product__info-container shopify-accelerated-checkout',
+        '.product__info-container shopify-payment-terms',
+        '.product__info-container .shop-pay-installments',
+        '.product__info-container .shop-pay-installments-message'
+      ].join(',');
+      for (const element of document.querySelectorAll(prod)) {
+        element.style.setProperty('display','none','important');
+        element.setAttribute('data-v26-hidden-product-wallet','true');
       }
     }
   }
