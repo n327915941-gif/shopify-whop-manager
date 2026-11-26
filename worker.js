@@ -2633,6 +2633,21 @@ function v26RenderCartPreview(cart, whop = null) {
   let rendered=html
     .replace('<div class="brand">Your store</div>',
       '<div class="brand">Secure checkout <small style="font-size:12px;font-weight:400;color:#607080">· Shopify × Whop</small></div>')
+    .replace('</style>',() => `
+.v27-steps{display:flex;justify-content:center;gap:28px;padding:12px 16px;border-bottom:1px solid #e5ebf2;background:#fff;color:#536579;font-size:12px;font-weight:600}
+.v27-steps span:first-child{color:#1476b8}
+.shell .payment-choice,.shell .secondary-choice,.shell button.pay{display:none!important}
+.shell .embed{border-radius:8px;min-height:180px;height:auto;padding:26px 20px;background:#f6f9fc}
+.shell .payment-slot{border-color:#dce4ed}
+.shell .field input:focus,.shell .field select:focus{box-shadow:0 0 0 3px #8ac6ec55;border-color:#1875b4}
+.shell .left{padding-top:30px}
+.shell .right{background:#f7f9fc}
+.shell .discount input{border-radius:7px}
+.shell #v27-calculate-shipping{width:100%}
+.shell .cartlink{font-weight:600}
+@media(max-width:640px){.v27-steps{gap:12px;font-size:11px;justify-content:space-around}}
+</style>`)
+    .replace('<div class="preview">','<div class="v27-steps" aria-label="Checkout steps"><span>1 · Contact</span><span>2 · Delivery</span><span>3 · Payment</span></div><div class="preview">')
     .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
     .replaceAll('$59.98',money(cart.total))
     .replace('V26 layout preview only.','V26 verified Shopify cart preview — '+v26Escape(cart.store)+'.')
