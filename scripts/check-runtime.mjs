@@ -11,6 +11,7 @@ const worker=check('worker.js');
 const admin=check('admin-v27.js');
 check('sandbox-checkout-create.js');
 check('sandbox-dynamic-receipt.js');
+check('sandbox-locked-reconcile.js');
 const whop=check('whop-dynamic-checkout.js');
 const client=check('v26-client.js');
 check('checkout-intents.js');
@@ -36,7 +37,8 @@ for(const endpoint of [
  '/admin/sandbox-dynamic-checkout-create',
  '/admin/sandbox-dynamic-receipt-verify',
  '/admin/dynamic-checkout-preflight',
- '/proxy/dynamic-sandbox-receipt'
+ '/proxy/dynamic-sandbox-receipt',
+ '/admin/sandbox-locked-checkout-inspect'
 ]){
  if(!worker.includes(endpoint)||worker.indexOf(endpoint)>worker.indexOf("if (req.method !== 'GET')"))
   throw Error('POST route unreachable: '+endpoint);
@@ -48,6 +50,7 @@ if(!worker.includes('DYNAMIC_SANDBOX_ELEMENTS_CLIENT') ||
    !client.includes('shopify-dynamic-intent-ready') ||
    !dynamic.includes('shopify-dynamic-quote-invalidated'))
  throw Error('Sandbox Elements payment or quote invalidation wiring missing');
+if(!admin.includes('v134inspectLocked'))throw Error('Locked-checkout read-only UI missing');
 if(!whop.includes("billing_type:'one_time'") || !whop.includes("currency:'usd'"))
  throw Error('Sandbox checkout billing contract changed');
 console.log('PASS protected Sandbox checkout structure');
