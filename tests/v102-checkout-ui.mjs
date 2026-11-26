@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
+import {Script} from 'node:vm';
+import worker,{checkoutPreviewHtml} from '../worker.js';
+import {V26_CLIENT_SCRIPT} from '../v26-client.js';
+globalThis.crypto??=webcrypto;
+
+const preview=checkoutPreviewHtml();
+assert.match(preview,/Checkout UI demonstration — no payments/);
+assert.match(preview,/Secure checkout powered by Whop/);
+assert.match(preview,/payment-choice,\.secondary-choice,button\.pay\{display:none!important\}/);
+assert.doesNotMatch(preview,/value="4242 4242"/);
+
+const script=V26_CLIENT_SCRIPT.replace(/^<script>/,'').replace(/<\/script>$/,'');
+new Script(script,{filename:'v26-checkout-client.js'});
+assert.match(script,/v102-checkout-status/);
+assert.match(script,/aria-live/);
+assert.match(script,/v102-payment-hint/);
+assert.match(script,/Recalculate shipping & total/);
+assert.match(script,/incomplete\?\.focus\(\)/);
+assert.match(script,/data\.payment_reconciliation_ready/);
+assert.match(script,/data\.whop_test_environment!=='sandbox'/);
+assert.match(script,/script\.src='https:\/\/js\.whop\.com\/static\/checkout\/loader\.js'/);
+assert.doesNotMatch(script,/createElement\('input'\).*card/i);
+
+const env={ADMIN_TOKEN:'long-admin-token-for-test-123456789123456789',
+ SHOPIFY_STORES:JSON.stringify({store_01:{domain:'shop-test.myshopify.com',
+ client_id:'test',client_secret:'secret',enabled:true,whop_profile:'whop_01'}}),
+ WHOP_ACCOUNTS:JSON.stringify({whop_01:{account_id:'biz_Test123',
+ product_id:'prod_Test123',api_key:'whop-test',webhook_secret:'hook-test',
+ enabled:true}})};
+const r=await worker.fetch(new Request('https://worker.test/checkout-preview'),env);
+assert.equal(r.status,200);
+const demo=await r.text();
+assert.match(demo,/V26 layout preview only/);
+assert.doesNotMatch(demo,/whop-checkout-embed/);
+console.log('PASS: responsive UI source, accessibility, safe Whop sandbox gates, static no-payment preview');
