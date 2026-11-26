@@ -180,10 +180,7 @@ button.addEventListener('click',async()=>{
    log.textContent='签名交易标识格式异常，拒绝启动付款。';
    button.disabled=false;return;
   }
-  if(false){
-   log.textContent='验证未通过：'+(r.reason||'unknown')+' / HTTP '+response.status;
-   button.disabled=false;return;
-  }
+
   document.getElementById('token').value='';
   log.textContent='价格及商户验证通过。正在载入官方 Whop Elements…';
   const script=document.createElement('script');
