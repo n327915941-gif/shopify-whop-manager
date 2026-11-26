@@ -154,6 +154,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
         ' · 一次性收款 '+(x.one_time?'是':'否')+
         ' · '+String(x.base_price??'?')+' '+String(x.currency||'')+
         ' · 测试开关 '+(x.test_enabled?'开启':'关闭')+
+        ' · Whop 状态 '+(x.provider_variant_status||'未返回')+
+        ' · 可用标志 '+(x.provider_variant_available===null?'未返回':String(x.provider_variant_available))+
+        ' · 启用标志 '+(x.provider_variant_active===null?'未返回':String(x.provider_variant_active))+
         (professional?'\\n'+JSON.stringify(x,null,2):''));
    }catch{$('v27whopOut').textContent='请求失败，请查看专业调试模式';}
  });
