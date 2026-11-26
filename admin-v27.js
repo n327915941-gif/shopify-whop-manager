@@ -745,10 +745,11 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  lab.style.cssText='border:1px solid #dce3ed;padding:16px;border-radius:12px;background:#fff;margin:12px 0';
  lab.innerHTML='<h2>Whop Sandbox → Shopify 测试订单</h2>'+
    '<p>先通过 Shopify 购物车完成 Whop Sandbox 测试付款，再粘贴 Whop 的 pay_ 支付 ID。'+
-   '创建前会重新验证 Whop 支付、Shopify 金额和重复订单。真实 Whop 账户不可在此测试。</p>'+
+   '可以先单独验证 Whop Sandbox 付款是否成功，再检查 Shopify 建单资格。独立的 $1 Sandbox 测试不代表已支付 Shopify 购物车。正式账户不可在此测试。</p>'+
    '<label>测试店铺 <select id="v100store"></select></label> '+
    '<label>Sandbox 支付 ID <input id="v100payment" placeholder="pay_..." autocomplete="off"></label> '+
-   '<button type="button" id="v100preview">检查测试支付</button> '+
+   '<button type="button" id="v100confirm">验证 Whop 付款</button> '+
+   '<button type="button" id="v100preview">检查 Shopify 建单资格</button> '+
    '<button type="button" id="v100create" disabled>创建 Shopify 测试订单</button>'+
    '<div id="v100result" role="status" style="white-space:pre-wrap;margin:12px 0"></div>';
  $('accounts').insertBefore(lab,associations);
@@ -791,6 +792,34 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    });
    return {http_status:resp.status,...await resp.json()};
  }
+ $('v100confirm').addEventListener('click',async()=>{
+   revoke();resultBox.textContent='正在向 Whop Sandbox 独立核验付款…';
+   const btn=$('v100confirm');btn.disabled=true;
+   try {
+     const payment=paymentInput.value.trim();
+     if(!storePick.value||!/^pay_[A-Za-z0-9]{1,100}$/.test(payment))
+       throw Error('请选择 Sandbox 店铺并填写有效的 pay_ 支付 ID');
+     const resp=await fetch('/admin/sandbox-payment-check',{
+       method:'POST',cache:'no-store',
+       headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
+       body:JSON.stringify({id:storePick.value,payment_id:payment})
+     });
+     const data=await resp.json();
+     if(resp.ok&&data.verified===true){
+       resultBox.textContent='Whop Sandbox 付款已独立验证成功：'+payment+
+         '\\n支付金额：'+(data.charged_amount||'未返回')+' '+(data.currency||'')+
+         '\\n此付款未支付 Shopify 购物车，也没有创建 Shopify 订单。'+
+         '\\n要继续测试自动建单，需使用最终金额匹配且具备商品、地址、运费及税费信息的结账付款。';
+       v114Toast('Whop Sandbox 付款验证成功；Shopify 订单尚未创建','success');
+     } else {
+       resultBox.textContent='付款无法独立验证：'+(data.reason||data.error||resp.status);
+       v114Toast('Whop 付款验证未通过：'+(data.reason||data.error||resp.status),'error');
+     }
+   }catch(e){
+     resultBox.textContent='验证未完成：'+(e.message||'网络错误');
+     v114Toast(resultBox.textContent,'warning');
+   }finally{btn.disabled=false;}
+ });
  $('v100preview').addEventListener('click',async()=>{
    revoke();resultBox.textContent='正在核实 Sandbox 付款与 Shopify 建单条件…';
    try{
