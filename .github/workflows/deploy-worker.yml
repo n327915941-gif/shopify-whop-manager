@@ -11,6 +11,8 @@ on:
       - 'tests/whop-queue-ingress.mjs'
       - 'checkout-v26.js'
       - 'v26-client.js'
+      - 'sandbox-payment-status.js'
+      - 'tests/sandbox-payment-status.mjs'
       - 'card-network-art.js'
       - 'tests/card-network-art.mjs'
       - 'v26-shopify-quote.js'
