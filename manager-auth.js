@@ -41,16 +41,17 @@ async function session(env){
  return 'mgr1.'+exp+'.'+nonce+'.'+await mac(env,'manager-session:'+saved+':'+exp+':'+nonce);
 }
 async function limited(req,env){
- // Fail closed if the existing Worker rate limiter is not configured.
- if(typeof env.ADDRESS_LOOKUP_LIMITER?.limit!=='function')return true;
+ // Never allow short password attempts without a working rate limiter.
+ if(typeof env.ADDRESS_LOOKUP_LIMITER?.limit!=='function')return 'AUTH_RATE_LIMIT_BINDING_MISSING';
  try{
    const ip=req.headers.get('CF-Connecting-IP')||'unknown';
    const [perIp,global]=await Promise.all([
     env.ADDRESS_LOOKUP_LIMITER.limit({key:'manager-auth-ip:'+ip}),
     env.ADDRESS_LOOKUP_LIMITER.limit({key:'manager-auth-global'})
    ]);
-   return !perIp.success||!global.success;
- }catch{return true;}
+   if(typeof perIp?.success!=='boolean'||typeof global?.success!=='boolean')return 'AUTH_RATE_LIMIT_UNAVAILABLE';
+   return perIp.success&&global.success?null:'AUTH_RATE_LIMIT_EXCEEDED';
+ }catch{return 'AUTH_RATE_LIMIT_UNAVAILABLE';}
 }
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 export async function managerAuth(req,env,operation,requestFetch=fetch){
@@ -58,7 +59,8 @@ export async function managerAuth(req,env,operation,requestFetch=fetch){
  if(req.method!=='POST')return response({error:'Method not allowed'},405);
  if(req.headers.get('Origin')&&req.headers.get('Origin')!==new URL(req.url).origin)return response({error:'Origin denied'},403);
  if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return response({error:'JSON required'},415);
- if(await limited(req,env))return response({error:'Too many attempts or rate limiter unavailable'},429);
+ const limitError=await limited(req,env);
+ if(limitError)return response({error:limitError==='AUTH_RATE_LIMIT_EXCEEDED'?'操作次数过多，请稍后重试':'登录限流服务暂不可用，请检查 Cloudflare 部署',reason:limitError},limitError==='AUTH_RATE_LIMIT_EXCEEDED'?429:503);
  let b;
  try{const raw=await req.text();if(raw.length>4096)throw Error('large');b=JSON.parse(raw);}catch{return response({error:'Invalid request'},400);}
  if(!b||typeof b!=='object'||Array.isArray(b))return response({error:'Invalid request'},400);
