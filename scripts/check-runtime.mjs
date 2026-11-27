@@ -17,6 +17,7 @@ check('sandbox-variant-create.js');
 check('sandbox-variant-payment-readonly.js');
 check('sandbox-variant-receipt-ledger.js');
 check('sandbox-shopify-order-readiness.js');
+check('sandbox-paid-order-evidence.js');
 check('shopify-line-price-snapshot.js');
 check('sandbox-variant-buyer-ready.js');
 check('sandbox-variant-buyer-create.js');
@@ -148,3 +149,5 @@ if(!worker.includes("u.pathname==='/proxy/sandbox-variant-ensure'")||
  throw Error('Buyer quoted-intent automatic Whop Plan ensure is not wired safely');
 console.log('PASS signed buyer quoted Plan ensure and independent readiness are wired');
 await import('../tests/sandbox-variant-buyer-create.mjs');
+
+await import('../tests/sandbox-paid-order-evidence.mjs');
