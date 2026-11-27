@@ -89,6 +89,23 @@ async function signedUrl(path,valid=true){
   params.set('signature',valid?signature:'0'.repeat(64));
   return 'https://worker.test'+path+'?'+params.toString();
 }
+// Token-payment route is staged but must be inert until both explicit opt-ins
+// are enabled. A valid signed Shopify URL alone cannot authorize a charge.
+const tokenUrl=await signedUrl('/proxy/sandbox-payment-token');
+const disabledToken=await worker.fetch(new Request(tokenUrl,{
+  method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({intent_id:intentId,quote_proof:quoteProof,
+    confirmation_token:'ctok_TestValid'})
+}),env);
+assert.equal(disabledToken.status,409);
+assert.equal((await disabledToken.json()).reason,'SANDBOX_TOKEN_PAYMENT_NOT_ENABLED');
+const rejectedToken=await worker.fetch(new Request(
+  await signedUrl('/proxy/sandbox-payment-token',false),{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({intent_id:intentId,quote_proof:quoteProof,
+      confirmation_token:'ctok_TestValid'})
+  }),env);
+assert.equal(rejectedToken.status,401);
 const readyUrl=await signedUrl('/proxy/sandbox-variant-ready');
 const ready=await worker.fetch(new Request(readyUrl,{
   method:'POST',headers:{'Content-Type':'application/json'},
