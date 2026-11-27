@@ -1,0 +1,60 @@
+name: Verify existing sandbox order 1001
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-sandbox-order-1001.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read existing Shopify test order and compare immutable financial ledger
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.error,decimal
+          def call(url,headers,body=None):
+              req=urllib.request.Request(url,headers={**headers,'User-Agent':'undici'},data=json.dumps(body).encode() if body is not None else None)
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as res:return json.load(res)
+              except urllib.error.HTTPError as exc:raise SystemExit('HTTP '+str(exc.code))
+          cf=call('https://api.cloudflare.com/client/v4/accounts/'+os.environ['CF_ACCOUNT']+'/workers/scripts/whop-to-shopify/settings',{'Authorization':'Bearer '+os.environ['CF_API_TOKEN']})
+          b={x['name']:x for x in cf['result']['bindings']}
+          stores=json.loads(b['SHOPIFY_STORES']['text'])
+          candidates=[(k,v) for k,v in stores.items() if v.get('domain')=='jxm0cd-e8.myshopify.com' and v.get('whop_embed_test_enabled') is True and v.get('enabled') is True]
+          if len(candidates)!=1:raise SystemExit('Test store binding unavailable')
+          sid,s=candidates[0]
+          host='https://'+s['domain']
+          token=call(host+'/admin/oauth/access_token',{'Content-Type':'application/json'},{'grant_type':'client_credentials','client_id':s['client_id'],'client_secret':s['client_secret']})['access_token']
+          def gql(query,variables):
+              data=call(host+'/admin/api/2026-10/graphql.json',{'Content-Type':'application/json','X-Shopify-Access-Token':token},{'query':query,'variables':variables})
+              if data.get('errors') or not data.get('data'):raise SystemExit('GraphQL read rejected')
+              return data['data']
+          iid='ci_9d8ae6dfa1b58b17063dc42006adcec695d84a90bee93b834c3640b7'
+          oid='gid://shopify/Order/7140437721159'
+          p='pay_sGTNwtrGgh7ZtJ'
+          ledger=json.loads(gql('query($key:String!){shop{metafield(namespace:"whop_checkout",key:$key){value}}}',{'key':iid})['shop']['metafield']['value'])
+          order=gql('query($id:ID!){order(id:$id){id name test displayFinancialStatus displayFulfillmentStatus totalPriceSet{shopMoney{amount currencyCode}} totalShippingPriceSet{shopMoney{amount currencyCode}} totalTaxSet{shopMoney{amount currencyCode}} totalDiscountsSet{shopMoney{amount currencyCode}} subtotalPriceSet{shopMoney{amount currencyCode}} lineItems(first:25){nodes{variant{id} quantity originalUnitPriceSet{shopMoney{amount currencyCode}}}} metafield(namespace:"whop_sync",key:"payment_id"){value} transactions{kind status gateway test amountSet{shopMoney{amount currencyCode}}}}}',{'id':oid})['order']
+          def cents(m):
+              if m['shopMoney']['currencyCode']!='USD':raise ValueError('currency')
+              amount=decimal.Decimal(m['shopMoney']['amount'])*100
+              if amount!=amount.to_integral_value():raise ValueError('precision')
+              return int(amount)
+          checks={
+          'ledger_binding':ledger['store']==sid and ledger['state']=='order_created' and ledger['shopify_order_id']==oid and ledger['payment_id']==p,
+          'paid_test_order':order['id']==oid and order['name']=='#1001' and order['test'] is True and order['displayFinancialStatus']=='PAID',
+          'not_fulfilled':order['displayFulfillmentStatus']=='UNFULFILLED',
+          'payment_reference':order['metafield']['value']==p,
+          'amounts':all(cents(order[field])==ledger[key] for field,key in [('totalPriceSet','total_cents'),('totalShippingPriceSet','shipping_cents'),('totalTaxSet','tax_cents'),('totalDiscountsSet','discount_cents'),('subtotalPriceSet','subtotal_cents')]),
+          'items':sorted((x['variant']['id'].split('/')[-1],x['quantity'],cents(x['originalUnitPriceSet'])) for x in order['lineItems']['nodes'])==sorted((x['variantId'],x['quantity'],x['unit_price_cents']) for x in ledger['line_price_snapshot']['items']),
+          'single_successful_whop_sale':len([t for t in order['transactions'] if t['kind']=='SALE' and t['status']=='SUCCESS' and t['gateway'].lower()=='whop' and t['test'] is True and cents(t['amountSet'])==ledger['total_cents']])==1
+          }
+          print('actual_order_acceptance:',json.dumps(checks))
+          print('actual_order_total_cents:',ledger['total_cents'])
+          print('read_only: True')
+          if not all(checks.values()):raise SystemExit('Order verification mismatch')
+          PY
