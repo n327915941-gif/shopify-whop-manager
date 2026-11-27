@@ -27,7 +27,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.1.0';
+const VERSION = 'V26.1.1';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -1083,31 +1083,48 @@ $('healthCheck').onclick = async () => {
   $('healthOut').hidden = true;
   $('healthStatus').textContent = '检测中…';
   try {
-    const r = await api('/admin/health?id='+encodeURIComponent(id),token);
-    if (g !== generation) return;
-    $('healthStatus').replaceChildren();
-    for (const [label,value] of [
-      ['Worker',r.version],
-      ['Shopify API',r.shopify.connected?'正常':'失败'],
-      ['Whop API',r.whop.connected?'正常':'失败或停用'],
-      ['应用安装',r.installation.installation_verified?'已验证':'未验证'],
-      ['账户绑定',r.binding.enabled?'已启用':'未启用'],
-      ['Whop 商户归属',r.whop.ownership_status==='matched'?'已匹配':r.whop.ownership_status==='mismatch'?'不匹配':'待核验'],
-      ['App Proxy','需独立检测'],
-      ['Storefront','预期 '+r.storefront.expected_version+'，运行状态未验证'],
-      ['正式支付与订单同步','未启用']
-    ]) {
-      const p = document.createElement('p');
-      p.textContent = label+'：'+value;
-      $('healthStatus').append(p);
+    const t=token;
+    const suffix='?id='+encodeURIComponent(id);
+    const routes=['/admin/health','/admin/theme-compatibility','/admin/whop-plan-check','/admin/simulation','/admin/payment-sync/status'];
+    const results=await Promise.allSettled(routes.map(path=>api(path+(path==='/admin/payment-sync/status'?'':suffix),t)));
+    if(g!==generation)return;
+    const data=results.map(x=>x.status==='fulfilled'?x.value:{unavailable:true,error:String(x.reason?.message||'检测失败').slice(0,160)});
+    const [r,theme,plan,simulation,sync]=data;
+    const syncStore=sync.stores?.find(x=>x.id===id)||null;
+    const root=$('healthStatus');root.replaceChildren();
+    const line=(label,value)=>{
+      const p=document.createElement('p');p.textContent=label+'：'+value;root.append(p);
+    };
+    const state=(v)=>v===true?'通过':v===false?'未通过 / 未开启':'未验证';
+    line('综合检测','已完成 '+results.filter(x=>x.status==='fulfilled').length+'/'+routes.length+' 组只读请求');
+    if(r.unavailable)line('基础检测',r.error);
+    else {
+      line('Worker',r.version+' · '+r.duration_ms+' ms');
+      line('Shopify API',state(r.shopify.connected)+' · HTTP '+(r.shopify.http_status??'未知'));
+      line('Whop API',state(r.whop.connected)+' · HTTP '+(r.whop.http_status??'未知'));
+      line('Whop 商户归属',state(r.whop.account_ownership_verified));
+      line('应用安装',state(r.installation.installation_verified));
+      line('店铺绑定',state(r.binding.enabled));
+      line('Shopify 权限',r.shopify_permissions.missing_scopes===null?'未验证':r.shopify_permissions.missing_scopes.length?'缺少 '+r.shopify_permissions.missing_scopes.join(', '):'所检查权限均存在');
+      line('App Proxy',r.app_proxy.status==='verified'?'已自动验证':r.app_proxy.status+' · HTTP '+(r.app_proxy.http_status??'未知'));
+      line('Sandbox 结账配置',state(r.sandbox.configuration_ready)+' · '+r.sandbox.checks.filter(x=>x.passed).length+'/'+r.sandbox.checks.length+' 项');
+      for(const check of r.sandbox.checks)line((check.passed?'✓ ':'✗ ')+check.field,state(check.passed)+' · '+check.location);
+      if(r.sandbox.blockers.length)line('具体阻塞项',r.sandbox.blockers.join('；'));
+      line('Webhook Secret 已配置',state(r.webhook.secret_configured));
+      line('Webhook 实际送达 / Queue 消费','未验证（需真实 Sandbox 测试事件）');
+      line('正式付款 / 自动建单','未开启，本检测不会启用');
+      const a=document.createElement('a');a.href=r.app_proxy.test_url;a.target='_blank';a.rel='noopener noreferrer';
+      a.textContent='手动打开 App Proxy 诊断';root.append(a);
     }
-    const a = document.createElement('a');
-    a.href = r.app_proxy.test_url;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.textContent = '打开 App Proxy 独立检测';
-    $('healthStatus').append(a);
-    $('healthOut').textContent = JSON.stringify(r,null,2);
+    line('Whop Plan 查询',plan.unavailable?plan.error:state(plan.connected));
+    line('Plan 商户 / 商品 / 单次付款',plan.unavailable?'未验证':state(plan.account_match)+' / '+state(plan.product_match)+' / '+state(plan.one_time));
+    line('店铺前台 HTML',theme.unavailable?theme.error:theme.pages?.map(p=>p.path+' '+(p.available?'可访问':'未验证')+' · Embed 标记 '+state(p.available?p.app_embed_present:null)).join('；')||'未验证');
+    line('已发布主题',theme.admin_theme_check?.status||'未验证');
+    line('前台 JS 实际运行','仍需浏览器验证；HTML 标记不代表 JS 已运行');
+    line('沙盒付款 / 建单配置',syncStore?state(syncStore.sandbox_payment_configured)+' / '+state(syncStore.sandbox_order_configured):'未验证');
+    line('模拟支付与订单预演',simulation.unavailable?simulation.error:'已返回模拟报告（非实际付款）');
+    line('实际支付 / 订单写入','未执行：本次仅只读检测与内存模拟');
+    $('healthOut').textContent=JSON.stringify({...r,theme_diagnostic:theme,whop_plan:plan,simulation,payment_sync:syncStore||sync},null,2);
     $('healthOut').hidden = false;
   } catch(e) {
     if (g === generation) $('healthStatus').textContent = e.message;
@@ -3569,18 +3586,66 @@ export default {
       if (!own(c.stores,id) || !c.stores[id].enabled) {
         return reply({error:'Unknown or disabled store'},404);
       }
-      const s = c.stores[id];
-      const w = c.whops[s.whop_profile];
-      const [shopify, whop, installation] = await Promise.all([
+      const s = c.stores[id], w = c.whops[s.whop_profile];
+      const started = Date.now();
+      const proxyUrl = 'https://'+s.domain+'/a/checkouts/proxy/diagnostic';
+      const proxyRead = async () => {
+        try {
+          const res = await fetch(proxyUrl,{method:'GET',redirect:'manual',
+            signal:AbortSignal.timeout(10000),headers:{Accept:'application/json'}});
+          if(!res.ok)return {status:'manual_verification_required',http_status:res.status,test_url:proxyUrl};
+          if(!res.headers.get('content-type')?.includes('application/json'))
+            return {status:'manual_verification_required',http_status:res.status,reason:'NOT_JSON',test_url:proxyUrl};
+          const d=await res.json();
+          const verified=d.proxy_verified===true&&d.store===id&&d.shop===s.domain&&d.version===VERSION;
+          return {status:verified?'verified':'response_mismatch',http_status:res.status,
+            proxy_verified:verified,reported_version:typeof d.version==='string'?d.version.slice(0,40):null,
+            sandbox_checkout_ready:verified&&typeof d.sandbox_checkout_ready==='boolean'?d.sandbox_checkout_ready:null,
+            test_url:proxyUrl};
+        }catch{return {status:'manual_verification_required',reason:'PROXY_REQUEST_UNAVAILABLE',test_url:proxyUrl};}
+      };
+      const [shopify, whop, installation, app_proxy] = await Promise.all([
         test('shopify',s),
         w.enabled ? test('whop',w) : {connected:false,diagnostic:'PROFILE_DISABLED'},
-        installationTest(s)
+        installationTest(s),proxyRead()
       ]);
-      return reply({version:VERSION,checked_at:new Date().toISOString(),
+      const gate = (field,actual,location) => ({field,actual,expected:true,passed:actual===true,location});
+      const checks = [
+        gate('whop_embed_test_enabled',s.whop_embed_test_enabled===true,'SHOPIFY_STORES'),
+        gate('whop_token_payment_enabled',s.whop_token_payment_enabled===true,'SHOPIFY_STORES'),
+        gate('whop_sandbox_order_write_enabled',s.whop_sandbox_order_write_enabled===true,'SHOPIFY_STORES'),
+        gate('enabled',w.enabled===true,'WHOP_ACCOUNTS'),
+        gate('sandbox',w.sandbox===true,'WHOP_ACCOUNTS'),
+        gate('WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED',env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true','Cloudflare Worker'),
+        gate('WHOP_SANDBOX_ORDER_WRITE_ENABLED',env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true','Cloudflare Worker'),
+        gate('WHOP_ORDER_QUEUE',typeof env.WHOP_ORDER_QUEUE?.send==='function','Cloudflare Queue')
+      ];
+      const missing=checks.filter(x=>!x.passed).map(x=>x.location+': '+x.field);
+      const scopes=Array.isArray(installation.scopes)?installation.scopes:[];
+      const required=['read_products','write_orders','write_app_proxy'];
+      const missingScopes=required.filter(x=>!scopes.includes(x));
+      const plan=String(s.whop_embed_test_plan_id||w.embed_test_plan_id||'');
+      const credentialPresence={shopify_client_id:valid(s.client_id),shopify_client_secret:valid(s.client_secret),
+        whop_api_key:valid(w.api_key),whop_webhook_secret:valid(w.webhook_secret)};
+      const peers=Object.values(c.stores).filter(x=>x.enabled===true&&x.whop_profile===s.whop_profile).length;
+      return reply({version:VERSION,checked_at:new Date().toISOString(),duration_ms:Date.now()-started,
+        read_only:true,credentials_exposed:false,payment_attempted:false,order_created:false,
         store:{id,domain:s.domain,whop_profile:s.whop_profile},
         shopify,whop,installation,
-        binding:{configured:true,enabled:w.enabled},
-        app_proxy:{status:'manual_verification_required',test_url:'https://'+s.domain+'/a/checkouts/proxy/diagnostic'},
+        binding:{configured:true,enabled:w.enabled,store_enabled:s.enabled,unique_enabled_mapping:peers===1},
+        credentials_configured:credentialPresence,
+        shopify_permissions:{evidence_available:installation.installation_verified===true,
+          checked_scopes:required,missing_scopes:installation.installation_verified===true?missingScopes:null,
+          installed_scopes:scopes},
+        sandbox:{configuration_ready:missing.length===0,sandbox_checkout_ready:missing.length===0,
+          checks,blockers:missing,plan_id_configured:/^plan_[A-Za-z0-9]+$/.test(plan),
+          actual_payment_verified:false,actual_order_verified:false,
+          proxy_configuration_consistent:app_proxy.proxy_verified===true&&typeof app_proxy.sandbox_checkout_ready==='boolean'?
+            app_proxy.sandbox_checkout_ready===(missing.length===0):null},
+        webhook:{secret_configured:credentialPresence.whop_webhook_secret,
+          queue_binding_configured:typeof env.WHOP_ORDER_QUEUE?.send==='function',
+          signature_delivery_status:'not_verified',queue_delivery_status:'not_verified'},
+        app_proxy,
         storefront:{expected_version:'12.1.0',runtime_status:'not_verified'},
         production:{database_required:false,payment_enabled:false,automatic_order_sync:false,payment_authorization_verified:false,deduplication:false}
       });
