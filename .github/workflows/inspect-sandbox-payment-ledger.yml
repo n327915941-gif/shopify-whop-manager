@@ -48,7 +48,7 @@ jobs:
                   try: r=json.loads(node['value'])
                   except Exception: continue
                   if r.get('store')!=sid or r.get('total_cents')!=6499: continue
-                  rows.append({'intent_id':node['key'],'updated_at':node['updatedAt'],'state':r.get('state'),'payment_id':r.get('payment_id'),'plan_id':r.get('variant_id'),'payment_attempt_started_at':r.get('payment_attempt_started_at'),'order_id':r.get('shopify_order_id')})
+                  rows.append({'intent_id':node['key'],'updated_at':node['updatedAt'],'state':r.get('state'),'payment_id':r.get('payment_id'),'plan_id':r.get('variant_id'),'payment_attempt_started_at':r.get('payment_attempt_started_at'),'order_id':r.get('shopify_order_id'),'provider_http_status':r.get('payment_provider_http_status'),'provider_error_code':r.get('payment_provider_error_code'),'failure_reason':r.get('payment_failure_reason')})
               if not p['pageInfo']['hasNextPage']: break
               cursor=p['pageInfo']['endCursor']
           print('matching_recent_ledger_rows:',json.dumps(sorted(rows,key=lambda x:x['updated_at'],reverse=True)[:8]))
