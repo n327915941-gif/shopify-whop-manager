@@ -27,7 +27,7 @@ export function inspectCheckoutVariantPayment({
   // Legacy Sandbox records predate explicit environment metadata. Production
   // evidence must always carry a separately bound environment and merchant.
   if(environment==='production'){
-    if(checkoutEnvironment(profile)!=='production'||record?.environment!=='production'||
+    if(checkoutEnvironment(profile)!=='production'||profile?.enabled!==true||record?.environment!=='production'||
        record?.account_id!==profile.account_id||record?.product_id!==profile.product_id)
       add('PRODUCTION_LEDGER_ENVIRONMENT_OR_MERCHANT_MISMATCH');
     expectedMeta.shopify_checkout_environment='production';
