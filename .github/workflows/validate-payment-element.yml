@@ -27,6 +27,10 @@ jobs:
       - name: Install isolated PaymentElement dependencies
         working-directory: payment-element-ui
         run: npm install --no-audit --no-fund
+      - name: Inspect installed Whop PaymentElement tokenization types
+        working-directory: payment-element-ui
+        run: |
+          grep -R -n -E 'createConfirmationToken|usePayments|PaymentsHandle|PaymentElementHandle' node_modules/@whop/elements-react --include='*.d.ts' | head -35 || true
       - name: Bundle official Whop-hosted payment fields
         working-directory: payment-element-ui
         run: npm run build
