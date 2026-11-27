@@ -116,6 +116,44 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   function complete(f) {
     return f.email.includes('@') && f.lastName && f.address1 && f.city && f.provinceCode && f.zip.length >= 3;
   }
+  // Synchronize the existing Shopify checkout contact/address fields with
+  // the Whop hosted-card iframe. No PII in iframe URLs, storage or logs.
+  const whopFrame=q('#shopify-early-provider-card iframe');
+  const whopFrameOrigin='https://whop-payment-element-preview.n327915941.workers.dev';
+  const billingFromShipping=()=>{
+    const f=fieldData();
+    const clean=k=>String(f[k]||'').trim().slice(0,250);
+    return {email:clean('email').toLowerCase(),
+      name:[clean('firstName'),clean('lastName')].filter(Boolean).join(' '),
+      billingAddress:{line1:clean('address1'),line2:clean('address2'),
+        city:clean('city'),state:clean('provinceCode'),
+        postalCode:clean('zip'),country:'US'},
+      phone:clean('phone')};
+  };
+  const sendWhopBilling=()=>{
+    if(!whopFrame?.contentWindow)return;
+    whopFrame.contentWindow.postMessage({
+      kind:'shopify-whop-buyer-details-v1',
+      buyer:billingFromShipping(),
+      billingSameAsShipping:true
+    },whopFrameOrigin);
+  };
+  if(whopFrame){
+    whopFrame.addEventListener('load',sendWhopBilling);
+    document.addEventListener('input',event=>{
+      if(event.target?.matches('input,select'))sendWhopBilling();
+    },true);
+    document.addEventListener('change',event=>{
+      if(event.target?.matches('input,select'))sendWhopBilling();
+    },true);
+    window.addEventListener('message',event=>{
+      if(event.origin!==whopFrameOrigin||
+         event.source!==whopFrame.contentWindow||
+         event.data?.kind!=='whop-card-details-ready-v1')return;
+      sendWhopBilling();
+    });
+  }
+
   function showShipping(groups) {
     shipping.replaceChildren();
     if (!groups.length) {
