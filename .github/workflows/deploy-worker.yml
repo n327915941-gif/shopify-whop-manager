@@ -15,7 +15,6 @@ on:
       - 'wrangler.toml'
       - 'tests/checkout-financial-reconciliation.mjs'
       - 'tests/whop-queue-ingress.mjs'
-      - 'checkout-v26.js'
       - 'v26-client.js'
       - 'sandbox-payment-status.js'
       - 'tests/sandbox-payment-status.mjs'

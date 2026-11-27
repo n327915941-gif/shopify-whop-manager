@@ -1,0 +1,73 @@
+name: Package current source
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'README.md'
+      - '.github/workflows/package-current-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate current source
+        run: npm run check
+      - name: Build ZIP from tracked source only
+        run: |
+          mkdir -p "$RUNNER_TEMP/package"
+          git archive --format=zip --prefix=shopify-whop-manager/ --output="$RUNNER_TEMP/package/shopify-whop-manager-current.zip" HEAD
+          unzip -t "$RUNNER_TEMP/package/shopify-whop-manager-current.zip"
+          sha256sum "$RUNNER_TEMP/package/shopify-whop-manager-current.zip" > "$RUNNER_TEMP/package/SHA256SUMS.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shopify-whop-manager-current-source
+          path: |
+            ${{ runner.temp }}/package/shopify-whop-manager-current.zip
+            ${{ runner.temp }}/package/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+  prune-merged-branches:
+    # One-time cleanup only; never delete unmerged, protected or open-PR branches.
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[cleanup-merged-branches-20261128]')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Delete only verified redundant merged branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          git fetch --prune origin
+          python3 - <<'PY'
+          import json, os, subprocess
+          def pages(path):
+              return [v for line in subprocess.check_output(['gh','api','--paginate',path,'--jq','.[] | @json'], text=True).splitlines() for v in [json.loads(line)]]
+          repo=os.environ['REPO']
+          branches=pages('repos/'+repo+'/branches?per_page=100')
+          prs=pages('repos/'+repo+'/pulls?state=open&per_page=100')
+          used={p['head']['ref'] for p in prs}|{p['base']['ref'] for p in prs}
+          merged=0; retained=0; failed=0
+          for b in branches:
+              name=b['name']; sha=b['commit']['sha']
+              if name=='main' or b.get('protected') or name in used or not name.startswith(('feat/','feature/','fix/')):
+                  retained+=1; continue
+              if subprocess.run(['git','merge-base','--is-ancestor',sha,'origin/main']).returncode!=0:
+                  retained+=1; continue
+              result=subprocess.run(['git','push','--force-with-lease=refs/heads/'+name+':'+sha,'origin',':refs/heads/'+name])
+              if result.returncode: failed+=1
+              else: merged+=1
+          print('Merged branches deleted:',merged,'Retained:',retained,'Failed:',failed)
+          if failed: raise SystemExit(1)
+          PY

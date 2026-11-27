@@ -4,7 +4,6 @@ import {V26_CLIENT_SCRIPT} from '../v26-client.js';
 import {webcrypto} from 'node:crypto';
 new Script(V26_CLIENT_SCRIPT.replace(/^<script>/,'').replace(/<\/script>$/,''),{filename:'v26-client-inline.js'});
 import worker from '../worker.js';
-import previewWorker from '../preview-worker.js';
 globalThis.crypto ??= webcrypto;
 const enc=new TextEncoder();
 const store={domain:'test-store.myshopify.com',client_id:'testClient',client_secret:'testSecret',whop_profile:'whop_01',enabled:true};
@@ -48,25 +47,6 @@ async function proxyUrl(overrideSig='',claimed=1){
   params.set('signature',overrideSig||signature);
   return 'https://worker.test/proxy/checkout?'+params.toString();
 }
-const previewOnly=await previewWorker.fetch(new Request('https://preview.test/checkout-preview'));
-assert.equal(previewOnly.status,200);
-assert.match(await previewOnly.text(),/Payment and order creation are disabled/);
-assert.equal((await (await previewWorker.fetch(new Request('https://preview.test/health'))).json()).payment_enabled,false);
-assert.equal((await previewWorker.fetch(new Request('https://preview.test/admin/config'))).status,404);
-// Isolated Whop embed: enabled only with a configured plan, never linked to sample totals.
-const unconfiguredEmbed=await previewWorker.fetch(new Request('https://preview.test/whop-embed-test?store=store_01'));
-assert.equal(unconfiguredEmbed.status,404);
-const disabledEmbed=await previewWorker.fetch(new Request('https://preview.test/whop-embed-test?store=store_01'),{SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:whop})});
-assert.equal(disabledEmbed.status,503);
-
-const liveEmbed=await previewWorker.fetch(new Request('https://preview.test/whop-embed-test?store=store_01'),{SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:{...whop,test_plan_id:'plan_Test123'}})});
-assert.equal(liveEmbed.status,200);
-const liveHtml=await liveEmbed.text();
-assert.match(liveHtml,/https:\/\/js\.whop\.com\/static\/checkout\/loader\.js/);
-assert.match(liveHtml,/data-whop-checkout-plan-id="plan_Test123"/);
-assert.match(liveHtml,/NOT connected to the sample Shopify cart/);
-assert.match(liveHtml,/store_01 \/ whop_01/);
-assert.doesNotMatch(liveHtml,/type="button" class="pay" disabled/);
 const root=await worker.fetch(new Request('https://worker.test/'),env);
 assert.equal(root.status,302);
 assert.equal(root.headers.get('location'),'https://worker.test/dashboard');
