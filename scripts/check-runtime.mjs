@@ -321,3 +321,6 @@ await import('../tests/card-network-art.mjs');
 
 check('production-whop-payment-readback.js');
 await import('../tests/production-whop-payment-readback.mjs');
+
+check('checkout-environment.js');
+await import('../tests/checkout-environment.mjs');
