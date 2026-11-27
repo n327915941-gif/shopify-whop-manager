@@ -1504,6 +1504,81 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                  }
                }catch{}
              }else line('Production Checkout 隔离测试','无法生成正式组件链接：'+(componentResult.status==='rejected'?String(componentResult.reason?.message||'读取失败'):String(component?.reason||'返回值未通过验证')));
+             // Actual cart/quote acceptance, separate from synthetic amount tests.
+             const acceptance=document.createElement('section');
+             acceptance.style.cssText='margin:12px 0;padding:12px;border:1px solid #cbd5e1;border-radius:8px';
+             const acceptanceTitle=document.createElement('h3');acceptanceTitle.textContent='正式结账验收 · 实际 Shopify 购物车';
+             const instructions=document.createElement('p');instructions.textContent='在已添加商品的店铺浏览器中打开购物车 JSON，复制到下方；仅提取商品 ID、数量和币种。填写测试地址，使用真实 Shopify API 计算运费与税费。不提交付款或创建订单。';
+             const cartLink=document.createElement('a');cartLink.href='https://'+store.shop+'/cart.js';cartLink.target='_blank';cartLink.rel='noopener noreferrer';cartLink.textContent='打开当前 Shopify 购物车 JSON';
+             const cartInput=document.createElement('textarea');cartInput.rows=3;cartInput.placeholder='粘贴购物车 JSON';cartInput.setAttribute('aria-label','实际 Shopify 购物车 JSON');cartInput.style.cssText='width:100%;box-sizing:border-box;margin:8px 0';
+             const buyerFields=[['email','测试邮箱'],['firstName','名'],['lastName','姓'],['address1','街道地址'],['address2','公寓（可选）'],['city','城市'],['provinceCode','州缩写（例如 CA）'],['zip','邮编'],['phone','电话（可选）']];
+             const billingFields=[['billingName','账单姓名'],['billingAddress1','账单地址'],['billingAddress2','账单公寓（可选）'],['billingCity','账单城市'],['billingProvinceCode','账单州缩写'],['billingZip','账单邮编']];
+             const formFields={};
+             const makeGrid=fields=>{
+               const grid=document.createElement('div');grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px;margin:8px 0';
+               for(const [key,title] of fields){
+                 const label=document.createElement('label');label.textContent=title;
+                 const field=document.createElement('input');field.type=key==='email'?'email':'text';field.setAttribute('aria-label',title);field.autocomplete='off';field.style.cssText='width:100%;box-sizing:border-box';
+                 formFields[key]=field;label.append(field);grid.append(label);
+               }return grid;
+             };
+             const delivery=makeGrid(buyerFields);
+             const sameLabel=document.createElement('label');
+             const same=document.createElement('input');same.type='checkbox';same.checked=true;
+             sameLabel.append(same,document.createTextNode(' 账单地址与收货地址相同'));
+             const billing=makeGrid(billingFields);billing.hidden=true;billing.style.display='none';
+             same.addEventListener('change',()=>{billing.hidden=same.checked;billing.style.display=same.checked?'none':'grid';});
+             const options=document.createElement('div');
+             const outcome=document.createElement('pre');outcome.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';
+             const fullPreview=document.createElement('iframe');fullPreview.title='真实 Shopify 商品结账布局（不付款）';fullPreview.hidden=true;fullPreview.setAttribute('sandbox','');fullPreview.referrerPolicy='no-referrer';fullPreview.style.cssText='width:100%;height:850px;border:1px solid #dce3ed;border-radius:8px';
+             const renderButton=document.createElement('button');renderButton.type='button';renderButton.textContent='验证实际商品并渲染页面';
+             const quoteButton=document.createElement('button');quoteButton.type='button';quoteButton.textContent='计算实际运费与税费';
+             let acceptanceGeneration=0;
+             async function acceptCart(withQuote,handles=[]){
+               const generation=++acceptanceGeneration;
+               renderButton.disabled=true;quoteButton.disabled=true;
+               outcome.textContent='正在调用 Shopify API…';
+               try{
+                 const raw=JSON.parse(cartInput.value);
+                 if(!Array.isArray(raw.items))throw Error('无有效购物车商品');
+                 const cart={currency:raw.currency,total_price:raw.total_price,items:raw.items.map(x=>({variant_id:x.variant_id,quantity:x.quantity}))};
+                 const form=withQuote?{...Object.fromEntries(Object.entries(formFields).map(([key,field])=>[key,field.value.trim()])),billingSameAsShipping:same.checked,shippingHandles:handles}:null;
+                 const response=await fetch('/admin/production-cart-acceptance',{method:'POST',cache:'no-store',redirect:'error',
+                   headers:{Authorization:'Bearer '+adminToken,'Content-Type':'application/json'},
+                   body:JSON.stringify({store_id:store.id,cart,form})});
+                 const result=await response.json();
+                 if(generation!==acceptanceGeneration||getToken()!==adminToken||$('accounts').hidden)return;
+                 if(!response.ok||result.ok!==true||result.payment_attempted!==false||result.order_created!==false)throw Error(result.error||'验收请求失败');
+                 // Sandboxed HTML is render-only, with all scripts and forms disabled.
+                 fullPreview.srcdoc=result.checkout_html;fullPreview.hidden=false;
+                 const q=result.quote;
+                 const money=n=>Number.isSafeInteger(n)?'USD '+(n/100).toFixed(2):'未核实';
+                 outcome.textContent='实际商品读取：通过 · 小计 '+money(result.subtotal_cents);
+                 if(q){
+                   outcome.textContent+=['','运费：'+money(q.shipping_cents),'税费：'+money(q.tax_cents),'总额：'+money(q.total_cents),
+                     '报价核验：'+(q.payment_reconciliation_ready?'通过':'未通过，'+(q.quote_blockers||[]).join('、')),
+                     '地址及账单字段映射（内存验证）：'+(result.address_mapping_verified?'通过':'未通过'),
+                     '未向 Whop 发送地址，未扣款，未建单。'].join(String.fromCharCode(10));
+                   const groups=q.shipping_groups||[];
+                   options.replaceChildren();
+                   const picks=[];
+                   for(const group of groups){
+                     const select=document.createElement('select');select.setAttribute('aria-label','运输方式');
+                     for(const opt of group.options||[]){
+                       const option=document.createElement('option');option.value=opt.handle;option.textContent=opt.title+' · '+money(opt.price_cents);select.append(option);
+                     }
+                     if(group.selected_handle)select.value=group.selected_handle;
+                     picks.push(select);options.append(select);
+                     select.addEventListener('change',()=>{if(picks.every(p=>p.value))void acceptCart(true,picks.map(p=>p.value));});
+                   }
+                 }
+               }catch(e){if(generation===acceptanceGeneration)outcome.textContent='验收未完成：'+String(e.message||'请求失败');}
+               finally{if(generation===acceptanceGeneration){renderButton.disabled=false;quoteButton.disabled=false;}}
+             }
+             renderButton.addEventListener('click',()=>void acceptCart(false));
+             quoteButton.addEventListener('click',()=>void acceptCart(true));
+             acceptance.append(acceptanceTitle,instructions,cartLink,cartInput,delivery,sameLabel,billing,renderButton,quoteButton,options,outcome,fullPreview);
+             panel.append(acceptance);
              const demo=document.createElement('a');demo.href='https://whop.com/network/components/checkout/';demo.target='_blank';demo.rel='noopener noreferrer';demo.textContent='打开 Whop 官方无扣款组件预览';
              const guide=document.createElement('a');guide.href='https://docs.whop.com/third-party-integrations/lasso';guide.target='_blank';guide.rel='noopener noreferrer';guide.textContent='查看 Whop 官方 Shopify 接入指引';
              const links=document.createElement('p');links.append(demo,document.createTextNode(' · '),guide);panel.append(links);
