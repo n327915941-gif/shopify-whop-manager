@@ -18,6 +18,7 @@ check('sandbox-variant-payment-readonly.js');
 check('sandbox-variant-receipt-ledger.js');
 check('sandbox-shopify-order-readiness.js');
 check('sandbox-paid-order-evidence.js');
+check('sandbox-shopify-order-claim-plan.js');
 check('shopify-line-price-snapshot.js');
 check('sandbox-variant-buyer-ready.js');
 check('sandbox-variant-buyer-create.js');
@@ -151,3 +152,5 @@ console.log('PASS signed buyer quoted Plan ensure and independent readiness are 
 await import('../tests/sandbox-variant-buyer-create.mjs');
 
 await import('../tests/sandbox-paid-order-evidence.mjs');
+
+await import('../tests/sandbox-shopify-order-claim-plan.mjs');
