@@ -1,0 +1,55 @@
+// Sandbox payment webhook queue processor. Resolves Shopify store and ci_
+// from provider-owned Whop Variant metadata (NOT webhook body) and delegates
+// to the independent CAS receipt ledger. Never creates a Shopify order.
+export async function processSandboxVariantWebhookReceipt(
+  {config,profileId,paymentId,accountId},fetcher=fetch,admitter
+){
+  const fail=reason=>({ok:false,reason,
+    order_created:false,automatic_retry_allowed:false});
+  const profile=config?.whops?.[profileId];
+  if(!profile?.enabled||profile?.sandbox!==true||
+     accountId!==profile.account_id||
+     !/^pay_[A-Za-z0-9]{1,100}$/.test(String(paymentId||'')))
+    return fail('SANDBOX_WEBHOOK_IDENTITY_INVALID');
+  if(typeof admitter!=='function')return fail('RECEIPT_ADMITTER_UNAVAILABLE');
+  const headers={Authorization:'Bearer '+profile.api_key,
+    Accept:'application/json','Api-Version-Date':'2026-11-25'};
+  try{
+    const paymentResponse=await fetcher(
+      'https://sandbox-api.whop.com/api/v1/payments/'+encodeURIComponent(paymentId),{
+        method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers
+      });
+    if(!paymentResponse.ok)return fail('SANDBOX_WEBHOOK_PAYMENT_READ_FAILED');
+    const payment=await paymentResponse.json();
+    if(payment.id!==paymentId||payment.account_id!==profile.account_id||
+       payment.status!=='paid'||payment.substatus!=='succeeded'||
+       !/^plan_[A-Za-z0-9]+$/.test(String(payment.variant_id||'')))
+      return fail('SANDBOX_WEBHOOK_PAYMENT_NOT_VERIFIED');
+    const variantResponse=await fetcher(
+      'https://sandbox-api.whop.com/api/v1/variants/'+encodeURIComponent(payment.variant_id),{
+        method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers
+      });
+    if(!variantResponse.ok)return fail('SANDBOX_WEBHOOK_VARIANT_READ_FAILED');
+    const variant=await variantResponse.json();
+    const meta=variant?.metadata;
+    const storeId=String(meta?.shopify_store_id||'');
+    const intentId=String(meta?.shopify_intent_id||'');
+    const store=config?.stores?.[storeId];
+    if(variant?.id!==payment.variant_id||
+       variant?.account?.id!==profile.account_id||
+       variant?.product?.id!==profile.product_id||
+       !/^[A-Za-z0-9_-]{1,64}$/.test(storeId)||
+       !/^ci_[a-f0-9]{56}$/.test(intentId)||
+       !store?.enabled||store.whop_embed_test_enabled!==true||
+       store.whop_profile!==profileId)
+      return fail('SANDBOX_WEBHOOK_STORE_OR_PLAN_MISMATCH');
+    const admitted=await admitter({
+      storeId,store,profile,intentId,paymentId
+    });
+    if(!admitted?.ok)return fail('SANDBOX_WEBHOOK_RECEIPT_RECONCILIATION_REQUIRED');
+    return {ok:true,reason:'SANDBOX_RECEIPT_RECORDED',
+      store_id:storeId,intent_id:intentId,
+      receipt_recorded:true,order_created:false,
+      automatic_retry_allowed:false};
+  }catch{return fail('SANDBOX_WEBHOOK_PROVIDER_OR_LEDGER_UNAVAILABLE');}
+}
