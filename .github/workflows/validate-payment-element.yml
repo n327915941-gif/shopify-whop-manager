@@ -30,10 +30,35 @@ jobs:
       - name: Bundle official Whop-hosted payment fields
         working-directory: payment-element-ui
         run: npm run build
-      - name: Verify bundle was produced
+      - name: Verify real browser PaymentElement bundle was produced
         run: |
-          test -s payment-element-ui/dist/PaymentElementPilot.js
-          test -f payment-element-ui/PaymentElementPilot.jsx
-          echo "PaymentElement pilot compiled; no live checkout deployment performed."
+          test -s payment-element-ui/dist/main.js
+          test -s payment-element-ui/dist/index.html
+          grep -q "id=\"root\"" payment-element-ui/dist/index.html
+          grep -q "main.js" payment-element-ui/dist/index.html
+          echo "Real Whop React PaymentElement Sandbox preview bundled successfully."
       - name: Test confirmation token safety
         run: node tests/payment-element-confirmation-gate.mjs
+
+  preview:
+    needs: payment-element
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build isolated provider-hosted PaymentElement
+        working-directory: payment-element-ui
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      - name: Deploy separate Sandbox card-field preview
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: payment-element-ui
+          command: deploy --config wrangler.toml
