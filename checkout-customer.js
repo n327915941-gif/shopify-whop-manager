@@ -18,8 +18,9 @@ async function aesKey(env){
 export async function sealCheckoutCustomer(env,quoteHash,form){
   if(!/^[a-f0-9]{64}$/.test(quoteHash))throw Error('INVALID_QUOTE_DIGEST');
   const keys=['email','firstName','lastName','address1','address2',
-    'city','provinceCode','zip','phone'];
-  const customer={};
+    'city','provinceCode','zip','phone','billingName','billingAddress1',
+    'billingAddress2','billingCity','billingProvinceCode','billingZip'];
+  const customer={billingSameAsShipping:form.billingSameAsShipping!==false};
   for(const key of keys){
     const value=String(form[key]||'').trim();
     if(value.length>250)throw Error('SHIPPING_FIELD_TOO_LONG');
@@ -28,6 +29,11 @@ export async function sealCheckoutCustomer(env,quoteHash,form){
   if(!customer.email||!customer.lastName||!customer.address1||
      !customer.city||!customer.provinceCode||!customer.zip)
     throw Error('SHIPPING_DETAILS_INCOMPLETE');
+  if(!customer.billingSameAsShipping &&
+     (!customer.billingName||!customer.billingAddress1||!customer.billingCity||
+      !/^[A-Z]{2}$/.test(customer.billingProvinceCode)||
+      !/^\\d{5}(?:-\\d{4})?$/.test(customer.billingZip)))
+    throw Error('BILLING_DETAILS_INCOMPLETE');
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const cipher=await crypto.subtle.encrypt({
     name:'AES-GCM',iv,additionalData:new TextEncoder().encode(quoteHash)
