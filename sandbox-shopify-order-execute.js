@@ -50,11 +50,19 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
     };
     const [variant,payment]=await Promise.all([get('variants',r.variant_id),get('payments',paymentId)]);
     const evidence=inspectSandboxVariantPayment({variant,payment,record:r,profile,intentId,storeId,paymentId});
+    const tax=r.tax_line_snapshot;
+    const verifiedTax=r.tax_cents===0?[]:
+      tax?.source==='shopify_admin_draft_calculate'&&Array.isArray(tax.lines)&&
+      tax.lines.length>0&&tax.lines.length<=20&&tax.lines.every(x=>
+        typeof x.title==='string'&&x.title.trim()&&x.title.length<=200&&
+        /^(0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/.test(String(x.rate))&&
+        Number.isSafeInteger(x.amount_cents)&&x.amount_cents>=0)&&
+      tax.lines.reduce((n,x)=>n+x.amount_cents,0)===r.tax_cents?tax.lines:null;
     stage='financial_preflight';
     const p=await prepareSandboxPaidOrderEvidence(env,{record:r,receiptEvidence:evidence,storeId,profile:store.whop_profile});
     if(!evidence.ok||!p.payment_receipt_verified||!p.customer_decrypted_and_validated||
       !p.billing_address_decrypted_and_validated||!p.item_price_evidence_verified||
-      !p.shipping_breakdown_verified||!p.total_equation_verified||!p.zero_tax_verified||!p.zero_discount_verified)
+      !p.shipping_breakdown_verified||!p.total_equation_verified||verifiedTax===null||!p.zero_discount_verified)
       return fail('ORDER_FINANCIAL_EVIDENCE_INCOMPLETE',stage);
     const c=await openCheckoutCustomer(env,r.quote_hash,r.sealed_customer);
     const address={firstName:c.firstName,lastName:c.lastName,address1:c.address1,address2:c.address2,
@@ -69,6 +77,7 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
       shippingAddress:address,billingAddress:billing,
       lineItems:r.line_price_snapshot.items.map(x=>({variantId:'gid://shopify/ProductVariant/'+x.variantId,
         quantity:x.quantity,priceSet:money(x.unit_price_cents),requiresShipping:true})),
+      taxLines:verifiedTax.map(x=>({title:x.title,rate:Number(x.rate),priceSet:money(x.amount_cents)})),
       shippingLines:r.selected_shipping.map(x=>({title:x.title,priceSet:money(x.price_cents)})),
       metafields:[{namespace:'whop_sync',key:'payment_id',type:'single_line_text_field',value:paymentId}],
       transactions:[{kind:'SALE',status:'SUCCESS',gateway:'Whop',test:true,amountSet:money(r.total_cents)}]};
