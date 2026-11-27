@@ -1298,6 +1298,39 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        '必要权限均已获批'):
      '检查失败 HTTP '+r.response.status+'：'+String(r.data.reason||r.data.error||'未知错误');
  });
+ const whopCardPreviewButton=document.createElement('button');
+ whopCardPreviewButton.type='button';
+ whopCardPreviewButton.id='v141paymentElementPreview';
+ whopCardPreviewButton.textContent='打开真实 Whop Sandbox 信用卡输入框（不扣款）';
+ const whopCardPreviewStatus=document.createElement('div');
+ whopCardPreviewStatus.style.cssText='margin:8px 0;font-size:12px;overflow-wrap:anywhere';
+ checkPanel.append(whopCardPreviewButton,whopCardPreviewStatus);
+ whopCardPreviewButton.addEventListener('click',async()=>{
+   const storeId=$('v100store')?.value;
+   if(!storeId){whopCardPreviewStatus.textContent='请先选择一个绑定 Sandbox Whop 的店铺。';return;}
+   const tab=window.open('about:blank','_blank');
+   whopCardPreviewButton.disabled=true;
+   whopCardPreviewStatus.textContent='正在取得当前店铺的 Whop Sandbox 账户…';
+   try{
+     const response=await fetch('/admin/payment-element-preview-link?store_id='+
+       encodeURIComponent(storeId),{cache:'no-store',credentials:'same-origin',
+       headers:{Authorization:'Bearer '+getToken()}});
+     const data=await response.json();
+     if(!response.ok||data.ok!==true||
+        !/^https:\/\/whop-payment-element-preview\.n327915941\.workers\.dev\//.test(data.preview_url||'')){
+       if(tab)tab.close();
+       whopCardPreviewStatus.textContent='暂不能打开官方 Sandbox 卡片表单：'+
+         String(data.reason||data.error||response.status);
+       return;
+     }
+     if(tab)tab.location.href=data.preview_url;
+     else window.open(data.preview_url,'_blank','noopener,noreferrer');
+     whopCardPreviewStatus.textContent='已打开独立 Whop 官方安全字段测试页；该页面不扣款也不建 Shopify 订单。';
+   }catch(e){
+     if(tab)tab.close();
+     whopCardPreviewStatus.textContent='打开失败：'+String(e?.message||'网络错误');
+   }finally{whopCardPreviewButton.disabled=false;}
+ });
  const variantPaymentButton=document.createElement('button');
  variantPaymentButton.id='v140variantPayment';
  variantPaymentButton.type='button';
