@@ -3362,6 +3362,22 @@ export default {
       if(!store?.enabled||!profile?.enabled)return reply({error:'Store or account unavailable'},404);
       const environment=checkoutEnvironment(profile);
       const [shopify,whop]=await Promise.all([test('shopify',store),test('whop',profile)]);
+      // Independently verify Payment API read permission using the current
+      // server-side key. Discard payment contents and never attempt a charge.
+      let paymentRead={status:'not_checked',http_status:null,verified:false};
+      if(environment==='production'&&whop.connected&&whop.account_ownership_verified){
+        try{
+          const url=whopApiBase(profile,'production')+'/payments?'+new URLSearchParams({account_id:profile.account_id,first:'1'});
+          const r=await fetch(url,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{
+            Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
+          paymentRead.http_status=r.status;
+          if(r.ok){
+            const data=await r.json();
+            paymentRead.verified=Array.isArray(data?.data);
+            paymentRead.status=paymentRead.verified?'verified':'unexpected_response';
+          }else paymentRead.status=r.status===401?'unauthorized':r.status===403?'permission_denied':'http_'+r.status;
+        }catch{paymentRead.status='unavailable';}
+      }
       const required=['read_products','read_orders','write_orders','write_draft_orders'];
       const scopes=typeof shopify.scope==='string'?shopify.scope.split(',').map(x=>x.trim()):null;
       // Shopify write scopes include the corresponding read scope.
@@ -3378,6 +3394,8 @@ export default {
         required_shopify_scopes:required,missing_shopify_scopes:missing,
         whop_product_access:whop.connected,whop_http_status:whop.http_status??null,
         whop_ownership_status:whop.ownership_status??'unknown',technical_preflight_passed:blockers.length===0,
+        whop_payment_read_verified:paymentRead.verified,whop_payment_read_http_status:paymentRead.http_status,
+        whop_payment_read_status:paymentRead.status,whop_payment_charge_verified:false,
         technical_blockers:blockers,formal_payment_authorization:'not_verified',
         production_checkout_enabled:false,payment_attempted:false,order_created:false});
     }
