@@ -20,7 +20,7 @@ const variant={id:'plan_Test',account:{id:'biz_Test'},product:{id:'prod_Test'},
   currency:'usd',initial_price:71.99,metadata};
 const payment={id:'pay_Test',status:'paid',account_id:'biz_Test',
   variant_id:'plan_Test',presentment_total:{currency:'usd',amount:'71.99'}};
-async function simulate(buyer){
+async function simulate(buyer,{paymentHttpStatus=200}={}){
   const sealed_customer=await sealCheckoutCustomer(env,hash,buyer);
   let ledger={v:2,store:storeId,profile:'sandbox',state:'variant_created',
     quote_hash:hash,currency:'USD',total_cents:7199,
@@ -47,7 +47,7 @@ async function simulate(buyer){
     if(target.endsWith('/api/v1/payments')&&opts.method==='POST'){
       paymentPosts++;preClaimState=ledger.state;
       postSnapshot=JSON.parse(opts.body);
-      return Response.json(payment);
+      return Response.json(payment,{status:paymentHttpStatus});
     }
     throw Error('Unexpected external request '+target);
   };
@@ -91,4 +91,20 @@ const bad=await createSandboxPaymentFromToken({...a.request,
   quoteProof:'invalid'},a.fetcher,now);
 assert.equal(bad.ok,false);
 assert.equal(a.paymentPosts,1);
+// A non-success Whop response has an uncertain settlement outcome.
+// Shopify CAS must remain locked, and a repeated browser attempt must not
+// send a second payment POST even when the provider reports HTTP 500.
+const unknown=await simulate({...shipping,billingSameAsShipping:true},
+  {paymentHttpStatus:500});
+assert.equal(unknown.result.ok,false);
+assert.equal(unknown.result.locked_for_review,true);
+assert.equal(unknown.result.reason,'WHOP_PAYMENT_OUTCOME_REQUIRES_RECONCILIATION');
+assert.equal(unknown.ledger.state,'payment_confirmation_preparing');
+assert.equal(unknown.writes,1);
+assert.equal(unknown.paymentPosts,1);
+const unknownRetry=await createSandboxPaymentFromToken(
+  unknown.request,unknown.fetcher,now);
+assert.equal(unknownRetry.ok,false);
+assert.equal(unknownRetry.reason,'PAYMENT_INTENT_NOT_READY_OR_LOCKED');
+assert.equal(unknown.paymentPosts,1,'ambiguous settlement must NEVER trigger a retry');
 console.log('PASS simulated Whop payment: decimal total, billing separation, CAS-before-charge, no replay and no secret leakage');
