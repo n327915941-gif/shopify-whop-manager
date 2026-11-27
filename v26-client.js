@@ -380,6 +380,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     const refreshCartBadge=count=>{
       if(!Number.isSafeInteger(count)||count<0)return;
       document.documentElement.dataset.checkoutCartCount=String(count);
+      // Notify the native Shopify layout only after the real cart mutation succeeds.
+      if(window.parent!==window&&new URLSearchParams(location.search).get('checkout_frame')==='1')
+        window.parent.postMessage({kind:'native-checkout-cart-updated-v1'},location.origin);
       const cart=q('.checkout-theme-cart');
       if(!cart)return;
       cart.querySelector('.checkout-theme-cart-count')?.remove();
@@ -425,7 +428,21 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     const style=document.createElement('style');
     style.textContent='.whop-progress-spinner{width:42px;height:42px;border:4px solid #e4ebf3;border-top-color:#155a91;border-radius:50%;margin:auto;animation:whop-progress-spin .9s linear infinite}@keyframes whop-progress-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.whop-progress-spinner{animation:none}}';
     document.head.append(style);document.body.append(progress);
-    const showProgress=stage=>{progress.querySelector('[data-stage]').textContent=stage;progress.style.display='grid';};
+    // Center within the visible portion of a full-height native-theme frame.
+    const positionProgress=()=>{
+      if(window.parent===window||new URLSearchParams(location.search).get('checkout_frame')!=='1')return;
+      try{
+        const r=window.frameElement.getBoundingClientRect();
+        const top=Math.max(0,-r.top),bottom=Math.min(window.innerHeight,window.parent.innerHeight-r.top);
+        if(bottom<=top)return;
+        progress.style.paddingTop=Math.max(20,top)+'px';
+        progress.style.paddingBottom=Math.max(20,window.innerHeight-bottom)+'px';
+      }catch{}
+    };
+    if(window.parent!==window&&new URLSearchParams(location.search).get('checkout_frame')==='1'){
+      try{window.parent.addEventListener('scroll',positionProgress,{passive:true});window.parent.addEventListener('resize',positionProgress);}catch{}
+    }
+    const showProgress=stage=>{progress.querySelector('[data-stage]').textContent=stage;positionProgress();progress.style.display='grid';};
     let preparationTimer=null;
     const hideProgress=()=>{clearTimeout(preparationTimer);progress.style.display='none';};
     window.addEventListener('message',event=>{
@@ -486,6 +503,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       line('Total paid',result.amount_cents,true);
       const back=make('a','Continue shopping',root);back.href='/';back.style.cssText='display:inline-block;background:#155a91;color:white;padding:13px 22px;border-radius:7px;text-decoration:none';
       make('p','Payment securely processed by Whop.',root);
+      if(window.parent!==window&&new URLSearchParams(location.search).get('checkout_frame')==='1')back.target='_top';
       shell.replaceWith(root);root.focus();
     };
     // Status polling is read-only and never retries a payment POST.
