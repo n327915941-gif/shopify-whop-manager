@@ -27,7 +27,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.1.4';
+const VERSION = 'V26.1.5';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -71,6 +71,15 @@ function checkoutRouteReadiness(store,profile,env){
     entry:sandboxReady?'whop_sandbox':release.environment==='production'?'shopify_native_production':'shopify_native',
     productionCheckoutEnabled:release.production_checkout_enabled,
     productionReason:release.environment==='production'?release.reason:null};
+}
+// Isolated, synthetic QA only. No provider charge, token, or order APIs.
+function productionQaQuote(input){
+  const keys=['subtotal_cents','shipping_cents','tax_cents','discount_cents','expected_total_cents'];
+  if(!input||typeof input!=='object'||Array.isArray(input)||
+     Object.keys(input).length!==keys.length||keys.some(k=>!own(input,k)||!Number.isSafeInteger(input[k])||input[k]<0||input[k]>10000000))return null;
+  const total=input.subtotal_cents+input.shipping_cents+input.tax_cents-input.discount_cents;
+  if(input.discount_cents>input.subtotal_cents||total<100||total>10000000||total!==input.expected_total_cents)return null;
+  return {currency:'USD',total_cents:total,synthetic:true};
 }
 // 账户配置
 function config(env) {
@@ -2883,6 +2892,30 @@ export default {
         error: 'Method not allowed'
       },405);
     }
+    // Synthetic checkout submission accepts no buyer data or payment token.
+    if(u.pathname==='/admin/production-qa-simulate'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      const storeId=u.searchParams.get('store_id')||'';
+      const cfg=config(env),store=own(cfg.stores,storeId)?cfg.stores[storeId]:null;
+      const profile=store&&cfg.whops[store.whop_profile];
+      if(!store?.enabled||!profile?.enabled||checkoutEnvironment(profile)!=='production')
+        return reply({ok:false,reason:'PRODUCTION_STORE_BINDING_REQUIRED'},409);
+      const input={};
+      const keys=['subtotal_cents','shipping_cents','tax_cents','discount_cents','expected_total_cents'];
+      if([...u.searchParams.keys()].some(k=>k!=='store_id'&&!keys.includes(k))||
+         u.searchParams.getAll('store_id').length!==1)
+        return reply({ok:false,reason:'INVALID_SYNTHETIC_INPUT'},400);
+      for(const k of keys){
+        const values=u.searchParams.getAll(k);
+        if(values.length!==1||!/^\d{1,8}$/.test(values[0]))return reply({ok:false,reason:'INVALID_SYNTHETIC_INPUT'},400);
+        input[k]=Number(values[0]);
+      }
+      const quote=productionQaQuote(input);
+      if(!quote)return reply({ok:false,reason:'SYNTHETIC_AMOUNT_MISMATCH'},409);
+      return reply({ok:true,simulation_only:true,environment:'production',store_id:storeId,...quote,
+        simulated_outcome:'accepted',provider_payment_verified:false,payment_attempted:false,
+        order_created:false,production_checkout_enabled:false});
+    }
     // Authenticated launch link for the separate, zero-charge Whop Sandbox
     // PaymentElement preview. Uses the store's bound Whop account ID only;
     // never exposes API keys, webhook secrets or customer details.
@@ -2902,8 +2935,11 @@ export default {
         const preview=new URL('https://whop-payment-element-preview.n327915941.workers.dev/');
         preview.searchParams.set('account',profile.account_id);
         preview.searchParams.set('production_preview','1');
-        preview.searchParams.set('amount','5699');
-        return reply({ok:true,preview_url:preview.toString(),environment:'production',
+        const rawAmount=u.searchParams.get('amount_cents')||'5699';
+        if(!/^\d{1,8}$/.test(rawAmount)||Number(rawAmount)<100||Number(rawAmount)>10000000)
+          return reply({ok:false,reason:'INVALID_PREVIEW_AMOUNT'},400);
+        preview.searchParams.set('amount',String(Number(rawAmount)));
+        return reply({ok:true,preview_url:preview.toString(),environment:'production',preview_amount_cents:Number(rawAmount),
           read_only:true,payment_attempted:false,shopify_order_created:false,
           shopify_cart_bound:false,payment_submission_enabled:false});
       }
