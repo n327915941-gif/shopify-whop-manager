@@ -54,10 +54,14 @@ export async function createSandboxCartVariant({storeId,store,profile,intentId},
        !/^([a-f0-9]{64})$/.test(String(record.quote_hash||''))||
        intentId!=='ci_'+record.quote_hash.slice(0,56))
       return result(409,'SHOPIFY_INTENT_STORE_OR_QUOTE_MISMATCH');
-    if(record.state==='variant_created')
+    if(record.state==='variant_created'){
+      if(!/^plan_[A-Za-z0-9]+$/.test(String(record.variant_id||''))||
+         record.variant_amount_cents!==record.total_cents)
+        return result(409,'STORED_VARIANT_ID_OR_AMOUNT_UNVERIFIED');
       return {ok:true,status:200,reused:true,variant_id:record.variant_id,
         amount_cents:record.total_cents,state:'variant_created',
         safe_to_charge:false,payment_attempted:false,shopify_order_created:false};
+    }
     if(record.state!=='quoted')
       return result(409,'CHECKOUT_INTENT_LOCKED_OR_ALREADY_USED',{state:record.state});
     const preview=previewSandboxVariant({storeId,store,profile,intentId,record});
