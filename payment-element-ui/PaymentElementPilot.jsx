@@ -16,7 +16,7 @@ const referenceAppearance={
     'whop-CardField':{fontSize:'14px'}
   }
 };
-function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checkoutBuyer,disabledByParent=false,separateFields=false}){
+function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checkoutBuyer,disabledByParent=false,separateFields=false,onPaymentPreparation=()=>{}}){
   const payments=usePayments();
   const [complete,setComplete]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -35,6 +35,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
   async function submit(){
     if(!payEnabled)return;
     setBusy(true);setError('');
+    onPaymentPreparation('preparing');
     try{
       const address=checkoutBuyer.billingAddress;
       // SDK 1.9.0 expects billingDetails and snake_case postal_code.
@@ -56,7 +57,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
       // Only safe machine-readable error codes; never print payment token or card data.
       const suffix=/^[a-z_]{3,70}$/i.test(code)?' ('+code+')':'';
       setError('Unable to confirm this Sandbox payment method'+suffix+'. No automatic retry.');
-    }finally{setBusy(false);}
+    }finally{setBusy(false);onPaymentPreparation('preparation_finished');}
   }
   return <>
     <div className="card-panel" data-card-layout={separateFields?'separate':'combined'} data-card-complete={complete?'true':'false'}>
@@ -86,7 +87,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
 export function PaymentElementPilot({
   accountId,estimatedAmountCents,verifiedAmountCents=null,
   checkoutBuyer=null,disabledByParent=false,
-  onProviderState=()=>{},onConfirmationToken=null,separateFields=false
+  onProviderState=()=>{},onConfirmationToken=null,separateFields=false,onPaymentPreparation=()=>{}
 }){
   const amount=Number.isSafeInteger(verifiedAmountCents)&&
     verifiedAmountCents>0?verifiedAmountCents:estimatedAmountCents;
@@ -99,7 +100,7 @@ export function PaymentElementPilot({
       currency="usd" amount={amount} appearance={referenceAppearance}>
       <Fields finalVerified={finalVerified} amount={amount} separateFields={separateFields}
         checkoutBuyer={checkoutBuyer} disabledByParent={disabledByParent}
-        onProviderState={onProviderState}
+        onProviderState={onProviderState} onPaymentPreparation={onPaymentPreparation}
         onConfirmationToken={onConfirmationToken}/>
     </Payments>
 
