@@ -1684,6 +1684,14 @@ async function proxyCheck(u,env) {
     shop: s.domain,
     whop_binding_enabled:
       c.whops[s.whop_profile].enabled,
+    // Public, signed read-only readiness for the merchant's opt-in Sandbox
+    // storefront entry point; never advertise production checkout eligibility.
+    sandbox_checkout_ready:s.whop_embed_test_enabled===true&&
+      s.whop_token_payment_enabled===true&&s.whop_sandbox_order_write_enabled===true&&
+      c.whops[s.whop_profile].enabled===true&&c.whops[s.whop_profile].sandbox===true&&
+      env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&
+      env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&
+      typeof env.WHOP_ORDER_QUEUE?.send==='function',
     database_required: false,
     payment_enabled: false,
     automatic_order_sync: false
