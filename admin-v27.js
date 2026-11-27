@@ -1577,7 +1577,53 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
              }
              renderButton.addEventListener('click',()=>void acceptCart(false));
              quoteButton.addEventListener('click',()=>void acceptCart(true));
-             acceptance.append(acceptanceTitle,instructions,cartLink,cartInput,delivery,sameLabel,billing,renderButton,quoteButton,options,outcome,fullPreview);
+             // Test transport using synthetic QA addresses, never buyer PII.
+             // The Production component is still a display-only SDK instance.
+             const receiveButton=document.createElement('button');receiveButton.type='button';receiveButton.textContent='自动验证组件地址接收（测试数据，不扣款）';
+             const receiveStatus=document.createElement('pre');receiveStatus.setAttribute('role','status');receiveStatus.style.cssText='white-space:pre-wrap';
+             const receiveFrame=document.createElement('iframe');receiveFrame.title='正式 Whop 组件只读接收验证';receiveFrame.hidden=true;
+             receiveFrame.style.cssText='width:100%;height:560px;border:0';receiveFrame.referrerPolicy='no-referrer';
+             receiveButton.addEventListener('click',()=>{
+               if(component?.ok!==true||component.environment!=='production'||component.payment_submission_enabled!==false||getToken()!==adminToken||$('accounts').hidden)return;
+               let dest;
+               try{dest=new URL(component.preview_url);
+                 if(dest.origin!=='https://whop-payment-element-preview.n327915941.workers.dev'||dest.pathname!=='/'||
+                   dest.searchParams.get('production_preview')!=='1'||dest.searchParams.has('embed')||dest.searchParams.has('parent_origin'))return;
+               }catch{return;}
+               const origin=dest.origin;
+               dest.searchParams.set('billing_acceptance','1');
+               const shipping={name:'QA Recipient',line1:'100 Test Avenue',line2:'',city:'Test City',state:'CA',postal_code:'90001',country:'US'};
+               const distinct={...shipping,name:'QA Billing',line1:'200 Test Avenue',state:'NY',postal_code:'10001'};
+               const cases=[
+                 {label:'相同账单地址',billingSameAsShipping:true,billing_address:shipping,expected:true},
+                 {label:'独立账单地址',billingSameAsShipping:false,billing_address:distinct,expected:true},
+                 {label:'修改账单地址',billingSameAsShipping:false,billing_address:{...distinct,postal_code:'10002'},expected:true},
+                 {label:'缺少邮编',billingSameAsShipping:false,billing_address:{...distinct,postal_code:''},expected:false},
+                 {label:'相同地址声明不符',billingSameAsShipping:true,billing_address:distinct,expected:false}
+               ];
+               let i=0,requestId='',started=false,timer;
+               const results=[];
+               receiveButton.disabled=true;receiveStatus.textContent='正在加载只读正式组件并验证地址消息…';
+               function finish(message){clearTimeout(timer);window.removeEventListener('message',receive);receiveButton.disabled=false;receiveStatus.textContent=[...results,message].join(String.fromCharCode(10));}
+               function send(){
+                 if(i===cases.length){finish('地址接收通道测试通过；仅本地字段校验，未向 Whop SDK 提交地址、未生成 Token、未付款。');return;}
+                 requestId=crypto.randomUUID();
+                 const {label,expected,...sample}=cases[i];
+                 receiveFrame.contentWindow.postMessage({kind:'production-billing-acceptance-v1',request_id:requestId,email:'qa@example.com',shipping_address:shipping,...sample},origin);
+               }
+               function receive(event){
+                 if(event.origin!==origin||event.source!==receiveFrame.contentWindow||getToken()!==adminToken||$('accounts').hidden)return;
+                 if(!started&&event.data?.kind==='production-billing-acceptance-ready-v1'){started=true;send();return;}
+                 const d=event.data;
+                 if(!started||d?.kind!=='production-billing-acceptance-result-v1'||d.request_id!==requestId)return;
+                 if(d.local_validation_passed!==cases[i].expected||d.payment_attempted!==false||d.token_created!==false||d.provider_submission_attempted!==false){finish('地址接收测试未通过：'+cases[i].label);return;}
+                 results.push(cases[i].label+'：通过');i++;send();
+               }
+               window.addEventListener('message',receive);
+               timer=setTimeout(()=>finish('组件接收超时，未确认通过。'),25000);
+               receiveFrame.hidden=false;receiveFrame.src=dest.href;
+             });
+             acceptance.append(acceptanceTitle,instructions,cartLink,cartInput,delivery,sameLabel,billing,renderButton,quoteButton,options,outcome,fullPreview,receiveButton,receiveStatus,receiveFrame);
              panel.append(acceptance);
              const demo=document.createElement('a');demo.href='https://whop.com/network/components/checkout/';demo.target='_blank';demo.rel='noopener noreferrer';demo.textContent='打开 Whop 官方无扣款组件预览';
              const guide=document.createElement('a');guide.href='https://docs.whop.com/third-party-integrations/lasso';guide.target='_blank';guide.rel='noopener noreferrer';guide.textContent='查看 Whop 官方 Shopify 接入指引';
