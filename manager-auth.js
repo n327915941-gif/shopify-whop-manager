@@ -8,7 +8,7 @@ const now=()=>Math.floor(Date.now()/1000);
 const random=n=>hex(crypto.getRandomValues(new Uint8Array(n)));
 const same=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let v=0;for(let i=0;i<a.length;i++)v|=a.charCodeAt(i)^b.charCodeAt(i);return v===0;};
 const rootReady=env=>typeof env.ADMIN_TOKEN==='string'&&env.ADMIN_TOKEN.length>=32;
-const verifier=env=>typeof env.ADMIN_PASSWORD_VERIFIER==='string'&&/^v1:[0-9a-f]{32}:[0-9a-f]{64}$/.test(env.ADMIN_PASSWORD_VERIFIER)?env.ADMIN_PASSWORD_VERIFIER:null;
+const verifier=env=>typeof env.ADMIN_PASSWORD_VERIFIER==='string'&&/^v[12]:[0-9a-f]{32}:[0-9a-f]{64}$/.test(env.ADMIN_PASSWORD_VERIFIER)?env.ADMIN_PASSWORD_VERIFIER:null;
 async function mac(env,message){
  const key=await crypto.subtle.importKey('raw',enc.encode(env.ADMIN_TOKEN),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  return hex(await crypto.subtle.sign('HMAC',key,enc.encode(message)));
@@ -17,15 +17,19 @@ export async function isRecoveryToken(env,value){
  if(!rootReady(env)||typeof value!=='string'||value.length>512)return false;
  return same(await mac(env,'root:'+value),await mac(env,'root:'+env.ADMIN_TOKEN));
 }
-async function derive(password,salt){
- const key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);
- return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:unhex(salt),iterations:600000},key,256));
+async function derive(env,password,salt,version='v2'){
+ // Hosted Workers limit native PBKDF2 to 100k iterations. V2 also requires
+ // the independent high-entropy recovery secret to verify a guessed password.
+ // Retain V1 verification where supported; never silently reinterpret a hash.
+ const input=version==='v2'?unhex(await mac(env,'manager-password-v2:'+password)):enc.encode(password);
+ const key=await crypto.subtle.importKey('raw',input,'PBKDF2',false,['deriveBits']);
+ return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:unhex(salt),iterations:version==='v2'?100000:600000},key,256));
 }
 async function passwordMatches(env,password){
  const saved=verifier(env);
  if(!saved||typeof password!=='string'||Array.from(password).length<6||password.length>128)return false;
- const [,salt,hash]=saved.split(':');
- return same(await derive(password,salt),hash);
+ const [version,salt,hash]=saved.split(':');
+ return same(await derive(env,password,salt,version),hash);
 }
 export async function verifyManagerSession(env,value){
  const saved=verifier(env);
@@ -65,17 +69,24 @@ export async function managerAuth(req,env,operation,requestFetch=fetch){
  try{const raw=await req.text();if(raw.length>4096)throw Error('large');b=JSON.parse(raw);}catch{return response({error:'Invalid request'},400);}
  if(!b||typeof b!=='object'||Array.isArray(b))return response({error:'Invalid request'},400);
  if(operation==='login'){
-   if(!await passwordMatches(env,b.password))return response({error:'密码错误或尚未设置日常密码'},401);
+   let matches;
+   try{matches=await passwordMatches(env,b.password);}catch{return response({error:'密码校验暂不可用，请使用原恢复令牌重置日常密码',reason:'PASSWORD_KDF_UNAVAILABLE'},503);}
+   if(!matches)return response({error:'密码错误或尚未设置日常密码'},401);
    return response({session_token:await session(env),expires_in:43200});
  }
  if(operation!=='change'&&operation!=='recover')return response({error:'Unknown operation'},404);
  if(!credentialWriteReady(env))return response({error:'Cloudflare 安全保存权限未配置'},503);
- const recovery=await isRecoveryToken(env,b.proof);
- if(!recovery&&(operation==='recover'||!await verifyManagerSession(env,(req.headers.get('Authorization')||'').replace(/^Bearer /,''))||!await passwordMatches(env,b.proof)))
-   return response({error:'当前密码或恢复凭据错误'},401);
+ let recovery=false,permitted=false;
+ try{
+   recovery=await isRecoveryToken(env,b.proof);
+   permitted=recovery||(operation==='change'&&await verifyManagerSession(env,(req.headers.get('Authorization')||'').replace(/^Bearer /,''))&&await passwordMatches(env,b.proof));
+ }catch{return response({error:'当前密码校验暂不可用，请使用原恢复令牌',reason:'PASSWORD_KDF_UNAVAILABLE'},503);}
+ if(!permitted)return response({error:'当前密码或恢复凭据错误'},401);
  if(typeof b.new_password!=='string'||Array.from(b.new_password).length<6||b.new_password.length>128||!b.new_password.trim()||await isRecoveryToken(env,b.new_password))
    return response({error:'新密码至少 6 个字符，最多 128 个 UTF-16 代码单元，不可全为空白或使用恢复令牌'},400);
- const salt=random(16),saved='v1:'+salt+':'+await derive(b.new_password,salt);
+ let saved;
+ try{const salt=random(16);saved='v2:'+salt+':'+await derive(env,b.new_password,salt);}
+ catch{return response({error:'密码哈希生成失败，尚未提交 Cloudflare 保存',reason:'PASSWORD_KDF_UNAVAILABLE'},503);}
  try{
    const r=await requestFetch('https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/whop-to-shopify/secrets',{
      method:'PUT',redirect:'error',signal:AbortSignal.timeout(15000),
