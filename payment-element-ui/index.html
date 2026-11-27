@@ -11,14 +11,15 @@ header{height:68px;background:white;border-bottom:1px solid #e3e8ee;display:flex
 h1{font-size:26px;margin:0 0 10px}h2{font-size:17px;margin:0 0 17px}
 p{line-height:1.5}.sub,.foot{font-size:12px;color:#64758b}
 .provider{margin:23px 0;border:1px solid #ccd9e7;padding:18px;border-radius:11px;min-height:160px}
-.status{font-size:12px;color:#3b5674;min-height:24px}.pay{width:100%;background:#b4c7de;color:#fff;cursor:not-allowed;border:0;padding:15px 10px;border-radius:8px;font-weight:600}
+.status{font-size:12px;color:#3b5674;min-height:24px}.pay{width:100%;background:#1769aa;color:#fff;cursor:pointer;border:0;padding:15px 10px;border-radius:8px;font-weight:600}
+.pay:disabled{background:#b4c7de;cursor:not-allowed}.pay:not(:disabled):hover{background:#12578f}
 .account{padding:16px;background:#f1f5fb;border-radius:10px}label{font-size:12px;font-weight:600;display:block;margin-bottom:9px}.row{display:flex;gap:8px}
 input{border:1px solid #aebdcc;border-radius:7px;padding:12px;width:100%;min-width:0}
 .account button{border:0;border-radius:7px;padding:9px 14px;background:#145ba0;color:white;white-space:nowrap;cursor:pointer}
 .account p{font-size:11px;color:#586a7c}.sum{display:flex;justify-content:space-between;align-items:center;padding:12px 0;gap:12px;border-bottom:1px solid #edf0f3;font-size:13px}.sum.total{font-size:16px}
 body[data-embed="true"]{background:transparent;margin:0}
 body[data-embed="true"] .embedded{padding:0;max-width:100%}
-body[data-embed="true"] .embedded .foot{margin:10px 0 2px}
+body[data-embed="true"] .embedded .foot{display:none}
 body[data-embed="true"] .embedded .status{margin:7px 0}
 @media(max-width:760px){.layout{grid-template-columns:1fr;margin:12px auto}.checkout,aside{padding:20px}}
 </style></head>
