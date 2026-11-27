@@ -93,7 +93,7 @@
     id="storefront-manager-{{ block.id }}"
     data-storefront-manager
     data-shop="{{ shop.permanent_domain | escape }}"
-    data-version="26.1.0"
+    data-version="26.3.0"
     data-debug="{{ block.settings.debug }}"
     data-checkout-preview="{{ block.settings.checkout_preview }}"
     hidden
@@ -115,7 +115,7 @@
     {
       "type": "checkbox",
       "id": "checkout_preview",
-      "label": "Test checkout redirect to V26 preview (payments disabled)",
+      "label": "Enable sandbox checkout testing (no real payments)",
       "default": false
     },
     {
