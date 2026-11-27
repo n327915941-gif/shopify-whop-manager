@@ -1272,6 +1272,12 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const globalHint=document.createElement('p');globalHint.textContent='全局变量：'+(data.global_auto_sync_variable||'WHOP_AUTO_ORDER_SYNC_ENABLED')+'；当前 '+(data.global_auto_sync_enabled?'true':'false')+'。配置状态不等于实际付款或建单验证。';configDetails.append(globalHint);
        const planHint=document.createElement('p');planHint.textContent='已保存 Plan：'+(store.whop_embed_plan_id||'未配置')+'；归属需通过下方 Plan 查询核对。';configDetails.append(planHint);
        row.append(configDetails);
+       if(store.checkout_environment==='production'&&/^[a-z0-9-]+\.myshopify\.com$/.test(store.shop||'')){
+         const qa=document.createElement('p');
+         const link=document.createElement('a');link.href='https://'+store.shop+'/a/checkouts/proxy/checkout?production_qa=1';
+         link.target='_blank';link.rel='noopener noreferrer';link.textContent='打开 Shopify 前台 Checkout 跳转测试（不扣款）';
+         qa.append(link,document.createTextNode(' · 请先在同一浏览器的店铺购物车添加商品。原 Checkout 不受影响。'));row.append(qa);
+       }
        const syncQa=document.createElement('details');syncQa.open=true;
        const qaHeading=document.createElement('summary');qaHeading.textContent='订单同步模拟开关（不修改真实配置）';syncQa.append(qaHeading);
        const qaHelp=document.createElement('p');qaHelp.textContent='仅模拟三个配置开关及就绪条件，不接收真实付款、不发送队列消息、不创建订单。';syncQa.append(qaHelp);
