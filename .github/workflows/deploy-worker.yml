@@ -19,6 +19,7 @@ on:
       - 'sandbox-dynamic-receipt.js'
       - 'sandbox-locked-reconcile.js'
       - 'sandbox-variant-preview.js'
+      - 'sandbox-variant-create.js'
       - 'tests/sandbox-variant-preview.mjs'
       - 'scripts/check-runtime.mjs'
       - 'package.json'
