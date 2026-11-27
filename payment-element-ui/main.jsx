@@ -81,6 +81,8 @@ function App(){
           setStatus('');
         }else if(event.data.state==='payment_verified'){
           setStatus('Payment confirmed. Creating your order…');
+        }else if(event.data.state==='payment_failed'){
+          setStatus('Whop reported that the payment was unsuccessful. No order has been confirmed. Contact the store before another attempt.');
         }else if(event.data.state==='review_required'){
           setStatus('Payment requires review. Do not submit another payment.');
         }else if(event.data.state==='pending_timeout'){

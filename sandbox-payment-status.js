@@ -1,7 +1,7 @@
 // Buyer-scoped, read-only settlement status. The existing checkout proof
 // authenticates the exact immutable quote. Never charge or create an order here.
 import {verifySandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
-import {checkoutEnvironment,whopApiBase} from './checkout-environment.js';
+import {checkoutEnvironment,whopApiBase,usdPresentmentCents} from './checkout-environment.js';
 const fail=(reason,status=409)=>({ok:false,reason,status,read_only:true});
 export async function readSandboxPaymentStatus(args,fetcher=fetch,now=Math.floor(Date.now()/1000)){
   return readCheckoutPaymentStatus(args,fetcher,now,'sandbox');
@@ -40,6 +40,35 @@ async function readCheckoutPaymentStatus({env,storeId,store,profile,intentId,quo
       r.payment_amount_cents===r.total_cents&&r.payment_variant_id===r.variant_id&&
       Number.isSafeInteger(r.total_cents)&&r.total_cents>0&&r.currency==='USD';
     const created=paid&&r.state==='order_created'&&/^gid:\/\/shopify\/Order\/\d+$/.test(r.shopify_order_id||'');
+    // A submitted payment may fail without ever emitting a successful receipt.
+    // Read only the already-bound payment; never retry it or trust browser IDs.
+    let failure=null;
+    if(!paid&&r.state==='payment_confirmation_submitted'&&
+       /^pay_[A-Za-z0-9]{1,100}$/.test(r.payment_id||'')&&
+       /^plan_[A-Za-z0-9]{1,100}$/.test(r.variant_id||'')&&
+       r.payment_variant_id===r.variant_id&&r.payment_amount_cents===r.total_cents&&
+       Number.isSafeInteger(r.total_cents)&&r.total_cents>0&&r.currency==='USD'&&
+       /^biz_[A-Za-z0-9]{1,100}$/.test(profile.account_id||'')&&profile.api_key){
+      try{
+        const res=await fetcher(whopApiBase(profile,environment)+'/payments/'+encodeURIComponent(r.payment_id),{
+          method:'GET',redirect:'manual',signal:AbortSignal.timeout(8000),
+          headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-25'}});
+        if(res.ok){
+          const p=await res.json();
+          const exact=p?.id===r.payment_id&&p.account_id===profile.account_id&&
+            p.product_id===profile.product_id&&p.variant_id===r.variant_id&&
+            usdPresentmentCents(p.presentment_total)===r.total_cents&&
+            (!production||(p.sandbox!==true&&p.test!==true&&p.livemode!==false));
+          // "open / failed" is a failed attempt, not proof of final cancellation.
+          // Keep the existing CAS lock even for reported failures.
+          if(exact&&p.paid_at==null&&['open','void','uncollectible'].includes(p.status)&&
+             ['failed','blocked','canceled','uncollectible','price_too_low'].includes(p.substatus)){
+            failure={provider_status:p.status,provider_substatus:p.substatus,
+              terminal_uncollected:['void','uncollectible'].includes(p.status)};
+          }
+        }
+      }catch{/* No provider evidence: remain pending, never infer failure. */}
+    }
     // Optional buyer receipt: only after the exact ledger payment and Shopify order are verified.
     // Never return raw Shopify or Whop objects, or full payment credentials.
     let receipt=null;
@@ -100,7 +129,8 @@ async function readCheckoutPaymentStatus({env,storeId,store,profile,intentId,quo
       amount_cents:r.total_cents,currency:'USD',payment_verified:paid,
       shopify_order_created:created,
       state:created?'order_created':paid?'payment_verified':
-        r.payment_failure_reason?'review_required':'pending',
+        failure?'payment_failed':r.payment_failure_reason?'review_required':'pending',
+      ...(failure?{failure,automatic_retry_allowed:false}:{}),
       ...(created?{order_reference:r.shopify_order_id.split('/').at(-1),...(receipt?{receipt}:{}),...(purchased?{purchased_items:purchased}:{})}:{})};
   }catch{return fail('STATUS_READ_UNAVAILABLE',503);}
 }

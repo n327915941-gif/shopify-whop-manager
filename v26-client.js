@@ -513,9 +513,21 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if(window.parent!==window&&new URLSearchParams(location.search).get('checkout_frame')==='1')back.target='_top';
       shell.replaceWith(root);root.focus();
     };
+    // Visible parent-page outcome, even if the embedded frame has scrolled away.
+    const showPaymentOutcome=state=>{
+      hideProgress();
+      const messages={
+        payment_failed:'Payment was reported unsuccessful by Whop. No order has been confirmed. Please contact the store before attempting another payment.',
+        review_required:'Payment outcome requires review. Do not submit another payment. Please contact the store.',
+        pending_timeout:'Payment confirmation is taking longer than expected. Your payment may still be processing. Do not pay again; contact the store to check its status.'
+      };
+      setPaymentHint(messages[state]||messages.review_required,'error');
+      setStatus(messages[state]||messages.review_required,'error');
+      q('#v102-payment-hint')?.scrollIntoView({block:'nearest',behavior:'smooth'});
+    };
     // Status polling is read-only and never retries a payment POST.
     const pollSettlement=async plan=>{
-      const deadline=Date.now()+90000;
+      const deadline=Date.now()+45000;
       while(Date.now()<deadline){
         try{
           const url=new URL(location.href);
@@ -531,20 +543,22 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
              result.amount_cents===plan.amount){
             messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,
               state:result.state,amount_cents:result.amount_cents,order_reference:result.order_reference||null});
-            if(result.state==='order_created'||result.state==='review_required'){
+            if(['order_created','review_required','payment_failed'].includes(result.state)){
               if(result.state==='order_created'){
                 showProgress('Order confirmed. Updating your cart…');
                 const cartUpdated=directBuyNow?null:await reconcilePaidCart(result);
                 showReceipt({...result,cart_updated:cartUpdated,direct_buy_now:directBuyNow});
               }
-              hideProgress();return;
+              if(result.state==='order_created')hideProgress();
+              else showPaymentOutcome(result.state);
+              return;
             }
             if(result.state==='payment_verified')showProgress('Payment verified. Confirming your order…');
           }else if(response.status===401)break;
         }catch{}
         await new Promise(resolve=>setTimeout(resolve,3000));
       }
-      hideProgress();
+      showPaymentOutcome('pending_timeout');
       messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'pending_timeout'});
     };
     const messageFrame=data=>whopFrame.contentWindow?.postMessage(data,whopFrameOrigin);
@@ -622,7 +636,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           if(result?.ok===true){showProgress('Verifying your payment…');void pollSettlement(plan);}
           else if(result?.reason==='PAYMENT_OUTCOME_UNKNOWN_DO_NOT_RETRY'){
             showProgress('Checking your payment status…');void pollSettlement(plan);
-          }else hideProgress();
+          }else showPaymentOutcome('review_required');
         }
       })();
     });

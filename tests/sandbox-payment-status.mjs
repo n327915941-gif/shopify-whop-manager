@@ -87,3 +87,37 @@ assert.equal(refundCheck({...payment,presentment_refunded_amount:{amount:'100.00
 assert.equal(refundCheck(payment,{...order,test:false}).verified,false);
 assert.equal(refundCheck().automatic_refund,false);
 console.log('PASS read-only refund reconciliation: matching, partial/full refunds, missing evidence, cancellation, identity mismatch');
+
+
+// Exact provider failure readback: no writes, no automatic retry, and
+// unexpected/mismatched/paid responses must never be classified as failures.
+const failureProfile={...profile,account_id:'biz_Test',product_id:'prod_Test',api_key:'fixture-secret'};
+const submitted={...record,state:'payment_confirmation_submitted',shopify_order_id:undefined};
+const failedPayment={id:'pay_Test',account_id:'biz_Test',product_id:'prod_Test',variant_id:'plan_Test',
+ status:'open',substatus:'failed',paid_at:null,presentment_total:{amount:'64.99',currency:'usd'},error_message:'never-expose-provider-message'};
+for(const environment of ['sandbox','production']){
+ const production=environment==='production';
+ const read=production?(await import('../sandbox-payment-status.js')).readProductionPaymentStatus:readSandboxPaymentStatus;
+ const p={...failureProfile,sandbox:!production};
+ const r={...submitted,...(production?{environment:'production',account_id:p.account_id,product_id:p.product_id}:{})};
+ let providerReads=0;
+ const run=async patch=>read({...args,profile:p},async(url,opts)=>{
+   if(url.includes('whop.com')){
+     assert.equal(opts.method,'GET');assert.ok(url.endsWith('/payments/pay_Test'));providerReads++;
+     return Response.json({...failedPayment,...patch});
+   }
+   return provider(r)(url,opts);
+ },now);
+ const f=await run({});
+ assert.equal(f.state,'payment_failed');assert.equal(f.payment_verified,false);assert.equal(f.shopify_order_created,false);
+ assert.equal(f.automatic_retry_allowed,false);assert.equal(f.failure.terminal_uncollected,false);
+ assert.equal(JSON.stringify(f).includes('never-expose-provider-message'),false);
+ const terminal=await run({status:'void',substatus:'canceled'});
+ assert.equal(terminal.state,'payment_failed');assert.equal(terminal.failure.terminal_uncollected,true);
+ for(const patch of [{account_id:'biz_Other'},{variant_id:'plan_Other'},{product_id:'prod_Other'},{presentment_total:{amount:'1.00',currency:'usd'}},{status:'pending',substatus:'pending'},{status:'paid',substatus:'failed'},{paid_at:'2026-11-28T00:00:00Z'}]){
+   const out=await run(patch);assert.equal(out.state,'pending');assert.equal(out.failure,undefined);
+ }
+ if(production)assert.equal((await run({sandbox:true})).state,'pending');
+ assert.ok(providerReads>=9);
+}
+console.log('PASS both environments: verified failure status, cancellation, identity mismatches, pending and no writes or retry');
