@@ -2321,6 +2321,22 @@ export default {
         if(record.state!=='variant_created')
           return reply({ok:false,reason:'VARIANT_INTENT_NOT_CREATED',
             state:record.state,read_only:true,shopify_order_created:false},409);
+        // Re-read the immutable provider Plan. A payment's metadata may be
+        // empty; trusted Plan metadata plus an exact variant ID is required.
+        if(!/^plan_[A-Za-z0-9]+$/.test(String(record.variant_id||'')))
+          return reply({ok:false,read_only:true,
+            reason:'SHOPIFY_STORED_PLAN_ID_INVALID',
+            shopify_order_created:false},409);
+        const variantRes=await fetch(
+          'https://sandbox-api.whop.com/api/v1/variants/'+encodeURIComponent(record.variant_id),{
+          method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
+          headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
+            'Api-Version-Date':'2026-11-25'}
+        });
+        if(!variantRes.ok)return reply({ok:false,read_only:true,
+          reason:'WHOP_SANDBOX_VARIANT_READ_HTTP_'+variantRes.status,
+          shopify_order_created:false},variantRes.status===403?403:502);
+        const variant=await variantRes.json();
         const paymentRes=await fetch('https://sandbox-api.whop.com/api/v1/payments/'+paymentId,{
           method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
           headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
@@ -2331,7 +2347,7 @@ export default {
           shopify_order_created:false},paymentRes.status===403?403:502);
         const payment=await paymentRes.json();
         const out=inspectSandboxVariantPayment({
-          payment,record,profile,intentId,storeId
+          payment,variant,record,profile,intentId,storeId,paymentId
         });
         return reply(out,200);
       }catch{
