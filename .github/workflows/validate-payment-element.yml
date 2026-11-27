@@ -30,7 +30,8 @@ jobs:
       - name: Inspect installed Whop PaymentElement tokenization types
         working-directory: payment-element-ui
         run: |
-          grep -R -n -A 18 -B 4 -E 'createConfirmationToken|CreateConfirmationTokenOptions|ConfirmationTokenResult|BillingDetails|PaymentsHandle' node_modules/@whop/elements*/ --include='*.d.ts' --include='*.d.mts' | head -220 || true
+          grep -n -A 20 -B 6 -E 'createConfirmationToken\(|type (CreateConfirmationToken|BillingDetails|ConfirmationToken)|interface (CreateConfirmationToken|BillingDetails|ConfirmationToken)' node_modules/@whop/elements/payments.d.ts || true
+          grep -R -n -A 15 -B 3 -E '^(export )?(type|interface) (CreateConfirmationToken|BillingDetails|ConfirmationToken)' node_modules/@whop/elements/ --include='*.d.ts' | head -180 || true
           npm view @whop/elements version
           npm view @whop/elements-react version
       - name: Bundle official Whop-hosted payment fields
