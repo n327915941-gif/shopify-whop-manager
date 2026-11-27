@@ -9,10 +9,6 @@ const CART_FIELDS = `fragment V26CartQuote on Cart {
     subtotalAmount { amount currencyCode }
     totalAmount { amount currencyCode }
     totalAmountEstimated
-    totalTaxAmount { amount currencyCode }
-    totalTaxAmountEstimated
-    totalDutyAmount { amount currencyCode }
-    totalDutyAmountEstimated
   }
   lines(first: 25) {
     edges { node { quantity merchandise { ... on ProductVariant { id } }
@@ -218,6 +214,7 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
     ready:shipping_complete && !estimate && discount.status!=='invalid_or_inapplicable',
     currency:'USD',subtotal_cents,total_cents,shipping_cents,
     line_price_snapshot,discount_snapshot,
+    requires_admin_tax_calculation:!tax_known||!duties_known,
     total_estimated:estimate,shipping_complete,
     quote_blockers,quote_diagnostics:{
       shipping_selected:shipping_complete,
