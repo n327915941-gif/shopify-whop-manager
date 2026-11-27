@@ -1195,6 +1195,15 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          const li=document.createElement('li');li.textContent=labels[code]||code;list.append(li);
        }
        row.append(title,desc,envLine,gate,list);
+       const configDetails=document.createElement('details');configDetails.open=true;
+       const configTitle=document.createElement('summary');configTitle.textContent='付款与订单同步配置明细';configDetails.append(configTitle);
+       const configLabels={store_and_account_enabled:'店铺与账户启用',explicit_production_environment:'明确的正式账户',global_auto_sync_enabled:'Cloudflare 全局同步开关',queue_configured:'Cloudflare Queue',unique_whop_mapping:'唯一店铺关联',enable_order_import:'店铺订单导入开关',enable_webhook_order_sync:'店铺 Webhook 同步开关',whop_embed_plan_bound:'Plan ID 配置'};
+       for(const [key,value] of Object.entries(store.webhook_order_sync_checks||{})){
+         const p=document.createElement('p');p.textContent=(value===true?'✓ 已配置':'✗ 未配置')+' · '+(configLabels[key]||key);configDetails.append(p);
+       }
+       const globalHint=document.createElement('p');globalHint.textContent='全局变量：'+(data.global_auto_sync_variable||'WHOP_AUTO_ORDER_SYNC_ENABLED')+'；当前 '+(data.global_auto_sync_enabled?'true':'false')+'。配置状态不等于实际付款或建单验证。';configDetails.append(globalHint);
+       const planHint=document.createElement('p');planHint.textContent='已保存 Plan：'+(store.whop_embed_plan_id||'未配置')+'；归属需通过下方 Plan 查询核对。';configDetails.append(planHint);
+       row.append(configDetails);
        const preflight=document.createElement('button');preflight.type='button';preflight.textContent='正式账户技术预检（只读）';
        const result=document.createElement('pre');result.hidden=true;
        const hint=document.createElement('p');hint.setAttribute('role','status');
@@ -1253,7 +1262,14 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
              if(accountResult.status==='rejected')line('账户接口',String(accountResult.reason?.message||'读取失败'));
              line('已配置 Plan 查询',plan?.configured===false?'未配置':state(plan?.connected));
              if(plan?.plan_id)line('Plan ID',plan.plan_id);
-             if(plan?.reason)line('Plan 检测说明',String(plan.reason));
+             if(plan?.reason)line('Plan 检测说明',plan.reason==='NO_WHOP_PLAN_CONFIGURED'?'尚未配置 Plan ID':String(plan.reason));
+             if(plan?.configured===false){
+               line('关联商品 Plan 查询',String(plan.candidates_check||'未检查'));
+               for(const candidate of plan.candidate_plans||[]){
+                 line('可选 Plan',candidate.id+' · '+String(candidate.billing_type||'未知')+' · '+String(candidate.initial_price??'未知')+' '+String(candidate.currency||''));
+               }
+               if(plan.candidate_plans?.length)line('保存方式','账户密钥 → Shopify 店铺 → 对应店铺 → whop_embed_test_plan_id。选择与实际商品匹配的 Plan，再重新检测。');
+             }
              if(plan?.configured===true&&plan?.connected===true){
                line('Plan 商户 / 商品归属',state(plan.account_match)+' / '+state(plan.product_match));
                line('Plan 单次付款',state(plan.one_time));
