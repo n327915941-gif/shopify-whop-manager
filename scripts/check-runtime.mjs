@@ -22,6 +22,7 @@ check('sandbox-shopify-order-claim-plan.js');
 check('shopify-line-price-snapshot.js');
 check('sandbox-variant-buyer-ready.js');
 check('sandbox-variant-buyer-create.js');
+check('payment-element-confirmation-gate.js');
 check('sandbox-buyer-quote-proof.js');
 check('sandbox-variant-webhook-receipt.js');
 check('whop-webhook-signature.js');
@@ -206,3 +207,14 @@ await import('../tests/sandbox-variant-buyer-create.mjs');
 await import('../tests/sandbox-paid-order-evidence.mjs');
 
 await import('../tests/sandbox-shopify-order-claim-plan.mjs');
+
+const paymentElementPilot=readFileSync('payment-element-ui/PaymentElementPilot.jsx','utf8');
+if(!paymentElementPilot.includes("from '@whop/elements-react'")||
+   !paymentElementPilot.includes('<PaymentElement onChange=')||
+   !paymentElementPilot.includes('<BrandingElement/>')||
+   paymentElementPilot.includes('input type="text"')||
+   paymentElementPilot.includes('name="card_number"')||
+   paymentElementPilot.includes('createConfirmationToken('))
+ throw Error('Experimental PaymentElement must use only official hosted fields with no charge path');
+console.log('PASS isolated genuine Whop PaymentElement pilot cannot charge or capture raw card data');
+await import('../tests/payment-element-confirmation-gate.mjs');
