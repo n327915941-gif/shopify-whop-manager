@@ -68,6 +68,17 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
       /^(0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/.test(String(x.rate))&&safe(x.amount_cents))&&
     ts.lines.reduce((n,x)=>n+x.amount_cents,0)===tax?
       {source:ts.source,lines:ts.lines.map(x=>({title:x.title,rate:String(x.rate),amount_cents:x.amount_cents}))}:null;
+  const ds=quote.discount_snapshot;
+  const discountEvidence=ds?.source==='shopify_storefront_cart_code_allocation'&&
+    ds.type==='one_fixed_item_discount'&&/^[A-Za-z0-9_-]{1,100}$/.test(ds.code||'')&&
+    ds.code.toLowerCase()===String(form.discountCode||'').toLowerCase()&&
+    safe(ds.amount_cents)&&ds.amount_cents===discount&&discount<=subtotal&&
+    items.length===1&&items[0].variantId===ds.variant_id?
+      {source:ds.source,type:ds.type,code:ds.code,amount_cents:discount,variant_id:ds.variant_id}:null;
+  const orderWrite=env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&
+    store.whop_sandbox_order_write_enabled===true;
+  if(orderWrite&&(!priceEvidence||(tax>0&&!taxEvidence)||(discount>0&&!discountEvidence)))
+    return respond(409,'SHOPIFY_ORDER_FINANCIAL_DETAILS_NOT_VERIFIED');
   const cartHash=await sha({storeId,items});
   const selectedShipping=(quote.shipping_groups||[]).map(group=>{
     const choice=(group.options||[]).find(x=>x.handle===group.selected_handle);
@@ -116,6 +127,7 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
     quote_hash:quoteHash,items,selected_shipping:selectedShipping,
     ...(priceEvidence?{line_price_snapshot:priceEvidence}:{}),
     ...(taxEvidence?{tax_line_snapshot:taxEvidence}:{}),
+    ...(discountEvidence?{discount_snapshot:discountEvidence}:{}),
     sealed_customer:sealedCustomer,
     quote_hash_algorithm:'sha256',currency:'USD',subtotal_cents:subtotal,
     shipping_cents:shipping,tax_cents:tax,discount_cents:discount,
@@ -149,6 +161,10 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
             payment_attempted:false,shopify_order_created:false,
             next_requirement:'SANDBOX_DYNAMIC_CONFIGURATION_CAN_BE_CREATED_IN_PRO_MODE'};
         }
+        if(orderWrite&&(!existing.line_price_snapshot||
+          (tax>0&&JSON.stringify(existing.tax_line_snapshot)!==JSON.stringify(taxEvidence))||
+          (discount>0&&JSON.stringify(existing.discount_snapshot)!==JSON.stringify(discountEvidence))))
+          return respond(409,'EXISTING_INTENT_FINANCIAL_EVIDENCE_MISSING_OR_CHANGED');
         const freshQuoteProof=['quoted','variant_created'].includes(existing.state)?
           await issueSandboxBuyerQuoteProof(env,storeId,quoteHash,now):null;
         return {ok:true,status:200,intent_id:key,reused:true,
