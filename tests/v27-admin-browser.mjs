@@ -44,6 +44,23 @@ try{
  await page.locator('body[data-v27-logged-in="true"]').waitFor({timeout:10000});
  assert.equal(await page.locator('#v27-auth-section').isVisible(),false,'hide login when authorized');
  assert.equal(await page.locator('#v27logout').isVisible(),true);
+ const guideButton=page.locator('#managerSetupGuideButton'),guide=page.locator('#managerSetupGuide');
+ assert.equal(await guideButton.isVisible(),true);
+ await guideButton.click();
+ assert.equal(await guide.isVisible(),true);
+ assert.equal(await guide.locator('.setup-guide-step').count(),5);
+ assert.match(await guide.textContent(),/Client Secret/);
+ assert.match(await guide.textContent(),/Storefront Manager/);
+ assert.match(await guide.textContent(),/Sandbox/);
+ await guide.getByRole('button',{name:'我知道了',exact:true}).click();
+ assert.equal(await guide.isVisible(),false);
+ assert.equal(await guideButton.evaluate(el=>el===document.activeElement),true);
+ assert.equal(releaseWrites,0);
+ // Other read-only requests may still finish during login; no guide write.
+ await guideButton.click();
+ await page.keyboard.press('Escape');
+ assert.equal(await guide.isVisible(),false);
+ console.log('PASS configuration guide: five steps, close, Escape, focus restoration and no release write');
  assert.equal(await page.locator('#accounts').isVisible(),true);
  const releasePanel=page.locator('#productionReleasePanel');
  await releasePanel.waitFor({state:'visible'});
@@ -87,6 +104,10 @@ try{
  await page.goto(base+'/manager',{waitUntil:'networkidle'});
  await page.locator('body[data-v27-logged-in="true"]').waitFor({timeout:10000});
  assert.equal(await page.locator('body').getAttribute('data-v27-mode'),'professional');
+ await guideButton.click();
+ assert.equal(await guide.isVisible(),true);
+ await guide.getByRole('button',{name:'关闭配置引导'}).click();
+ assert.equal(await guide.isVisible(),false);
  assert.equal(await page.locator('#v27-auth-section').isVisible(),false);
  assert.equal(await sidebar.isVisible(),true);
  assert.equal(await page.locator('#managerUiPageTitle').getAttribute('data-manager-view'),'v130-overview');

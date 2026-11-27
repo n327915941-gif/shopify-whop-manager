@@ -458,6 +458,29 @@ body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="shopify"
 body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="whop"] #v110Whop:has(>article:only-child){grid-template-columns:minmax(0,1fr)}
 @media(max-width:650px){body[data-v27-mode="professional"] #v110columns[data-manager-ui-column] .v110stack{grid-template-columns:minmax(0,1fr)!important}}
 
+
+/* Configuration walkthrough: standalone, read-only help in the existing header. */
+#managerSetupGuideButton{display:inline-flex;align-items:center;gap:7px;border:1px solid #a8c8ef;background:#eaf3ff;color:#075bbd;padding:9px 12px;white-space:nowrap;font-weight:650}
+#managerSetupGuideButton svg{width:17px;height:17px;flex:none}
+#managerSetupGuide{width:min(760px,calc(100vw - 28px));max-height:min(86vh,900px);margin:auto;padding:0;border:1px solid #c8daef;border-radius:15px;box-shadow:0 22px 75px #16385d40;background:#fff;color:#19324e;overflow:auto}
+#managerSetupGuide::backdrop{background:#172c4966}
+#managerSetupGuide .setup-guide-head{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:19px 23px;background:linear-gradient(110deg,#e8f2ff,#fff);border-bottom:1px solid #d9e6f5}
+#managerSetupGuide h2{margin:0;font-size:21px;font-weight:730}
+#managerSetupGuide .setup-guide-head p{margin:4px 0 0;color:#536d8b;font-size:12px}
+#managerSetupGuide .setup-guide-close{border:1px solid #d0dfef;background:white;color:#315677;flex:none;padding:8px 12px}
+#managerSetupGuide .setup-guide-body{padding:18px 23px}
+#managerSetupGuide .setup-guide-flow{background:#f1f7ff;border:1px solid #dceafb;border-radius:9px;padding:11px 13px;color:#175ba7;font-weight:650;font-size:13px;margin-bottom:16px;line-height:1.7}
+#managerSetupGuide .setup-guide-step{margin:0 0 12px;padding:13px 15px;background:#fff;border:1px solid #dce7f4;border-radius:10px}
+#managerSetupGuide .setup-guide-step h3{display:flex;align-items:center;gap:9px;margin:0 0 7px;color:#183c65;font-size:15px}
+#managerSetupGuide .setup-guide-number{display:grid;place-items:center;width:27px;height:27px;border-radius:8px;background:#0865d9;color:#fff;flex:none;font-size:13px}
+#managerSetupGuide ol{padding-left:22px;margin:0;color:#354e6b;line-height:1.75;font-size:13px}
+#managerSetupGuide li{padding:2px 0;overflow-wrap:anywhere}
+#managerSetupGuide code{background:#edf3fb;border-radius:4px;padding:2px 4px;overflow-wrap:anywhere}
+#managerSetupGuide .setup-guide-note{font-size:12px;background:#fff8e8;border:1px solid #f0dfb7;color:#73521b;border-radius:9px;padding:11px 13px;margin:0}
+#managerSetupGuide .setup-guide-footer{display:flex;justify-content:flex-end;padding:12px 23px;border-top:1px solid #dce7f4;background:#fff}
+#managerSetupGuide .setup-guide-done{background:#0865d9;border-color:#0865d9;color:white}
+@media(max-width:580px){#managerSetupGuide .setup-guide-head,#managerSetupGuide .setup-guide-body,#managerSetupGuide .setup-guide-footer{padding:12px 14px}#managerSetupGuide h2{font-size:18px}#managerSetupGuideButton{font-size:12px}}
+
 </style>`;
 const EXTRA_JS=String.raw`<script id="v27-admin">
 (() => {
@@ -479,6 +502,52 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    (professional?' aria-current="page"':'')+'>专业调试</a><span id="v27pill">尚未登录</span>'+
    '<button id="v27logout" type="button">退出登录</button></div>';
  main.prepend(head);
+
+ // Read-only onboarding guide, using the actual current field names and
+ // deployed extension / proxy. Never change any saved configuration.
+ const setupGuideButton=document.createElement('button');
+ setupGuideButton.type='button';setupGuideButton.id='managerSetupGuideButton';
+ setupGuideButton.setAttribute('aria-haspopup','dialog');
+ setupGuideButton.setAttribute('aria-controls','managerSetupGuide');
+ setupGuideButton.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h13a3 3 0 0 1 3 3v15H6a2 2 0 0 1-2-2zM4 17h16M8 7h8M8 11h6"/></svg>配置引导';
+ $('v27links').prepend(setupGuideButton);
+ const setupGuide=document.createElement('dialog');setupGuide.id='managerSetupGuide';
+ setupGuide.setAttribute('aria-labelledby','managerSetupGuideTitle');
+ setupGuide.innerHTML='<div class="setup-guide-head"><div><h2 id="managerSetupGuideTitle">Shopify × Whop 配置引导</h2><p>新店铺从零接入 · 按顺序完成即可</p></div><button type="button" class="setup-guide-close" aria-label="关闭配置引导">关闭 ×</button></div>'+
+ '<div class="setup-guide-body">'+
+ '<div class="setup-guide-flow">准备 Shopify 应用 → 添加 Whop → 添加店铺 → 绑定与检测 → 前台测试</div>'+
+ '<section class="setup-guide-step"><h3><span class="setup-guide-number">一</span>准备 Shopify 应用</h3><ol>'+
+ '<li>进入 Shopify Dev Dashboard → Apps，创建或选择与目标店铺匹配的应用。</li>'+
+ '<li>在 Settings / Credentials 复制 Client ID 与 Client Secret，安装应用并批准所需权限。</li>'+
+ '<li>核对当前应用版本权限：<code>read_products</code>、<code>read_orders</code>、<code>write_orders</code>、<code>write_draft_orders</code>、<code>write_app_proxy</code>；按现有项目需要批准客户相关权限。</li>'+
+ '<li>新安装时按当前项目配置 App Proxy：前缀 <code>a</code>，子路径 <code>checkouts</code>，目标为本管理中心的 Worker 根地址（不含 /dashboard 或 /manager）。已有正常代理不要重复修改。</li></ol></section>'+
+ '<section class="setup-guide-step"><h3><span class="setup-guide-number">二</span>添加 Whop 账户</h3><ol>'+
+ '<li>进入 Whop 对应环境，先选择 Sandbox 测试公司；正式账户与测试账户分开配置。</li>'+
+ '<li>获取公司 Account ID（<code>biz_</code>）、产品 Product ID（<code>prod_</code>），在 Developer → API Keys 创建对应权限的 API Key。</li>'+
+ '<li>在 Webhooks 配置对应账户的接收端点，取得 Signing Secret；端点、事件和签名要求以项目的实际部署配置为准。固定测试 Plan（<code>plan_</code>）可选，不作为动态购物车报价。</li>'+
+ '<li>管理中心 → Whop 配置 → 添加 Whop；填写自定义内部编号（如 <code>whop_sandbox_02</code>）、名称、凭证和环境，保存。新增账户默认停用。</li></ol></section>'+
+ '<section class="setup-guide-step"><h3><span class="setup-guide-number">三</span>添加 Shopify 店铺</h3><ol>'+
+ '<li>Shopify 后台 → Settings → Domains，复制永久 <code>xxx.myshopify.com</code> 域名。</li>'+
+ '<li>管理中心 → 店铺管理 → 添加店铺，填写内部编号（如 <code>store_02</code>）、名称、域名、Client ID、Client Secret。</li>'+
+ '<li>填写对应 Whop 的内部编号，保存；新增店铺默认停用。</li>'+
+ '<li>在店铺关联与密钥管理中核对目标账户，完成检查后按实际需要启用。</li></ol></section>'+
+ '<section class="setup-guide-step"><h3><span class="setup-guide-number">四</span>Shopify 主题接入与连接检测</h3><ol>'+
+ '<li>确认本项目的 Shopify 应用和主题扩展已发布并安装到目标店铺。</li>'+
+ '<li>Shopify 后台 → Online Store → Themes → Customize → App embeds，启用 Storefront Manager 并保存。</li>'+
+ '<li>进入专业调试，运行连接检测、主题兼容检测及 Shopify 权限预检，确认 App Proxy 与账户关联正确。</li>'+
+ '<li>从店铺前台购物车 Checkout、商品页 Buy it now 分别验证跳转，保留已正常工作的配置。</li></ol></section>'+
+ '<section class="setup-guide-step"><h3><span class="setup-guide-number">五</span>测试与正式使用</h3><ol>'+
+ '<li>先使用 Sandbox 测试地址、配送方式、商品价格、税费及成功/失败付款反馈。</li>'+
+ '<li>核对 Whop 付款结果和 Shopify 测试订单的金额、规格、数量、地址及重复建单保护。</li>'+
+ '<li>取得必要的正式收款及替代结账授权后，绑定正确的正式 Whop 账户，再通过正式付款开关确认发布配置。</li>'+
+ '<li>正式验收时核对 Whop 实际付款与 Shopify 订单；付款结果未知时不要重复提交。</li></ol></section>'+
+ '<p class="setup-guide-note">注意：API Key、Client Secret、Webhook Secret 只填写在管理中心安全表单中。此引导仅提供说明，不会自动修改店铺、账户、付款开关或结账跳转。</p></div>'+
+ '<div class="setup-guide-footer"><button type="button" class="setup-guide-done">我知道了</button></div>';
+ document.body.append(setupGuide);
+ setupGuideButton.addEventListener('click',()=>{if(!setupGuide.open){setupGuide.showModal();setupGuide.scrollTop=0;}});
+ for(const close of setupGuide.querySelectorAll('.setup-guide-close,.setup-guide-done'))close.addEventListener('click',()=>setupGuide.close());
+ setupGuide.addEventListener('close',()=>setupGuideButton.focus());
+
 
  // Original page has a second title and a static preview warning. Both are
  // redundant after the persistent manager header; keep the preview URL unchanged.
