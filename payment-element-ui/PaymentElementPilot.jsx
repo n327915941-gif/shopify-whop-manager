@@ -16,6 +16,14 @@ const referenceAppearance={
     'whop-CardField':{fontSize:'14px'}
   }
 };
+class CardRenderBoundary extends React.Component{
+  state={failed:false};
+  static getDerivedStateFromError(){return {failed:true};}
+  render(){
+    if(this.state.failed)return <p role="alert">Whop secure card fields could not be loaded. Reload the page or check the merchant payment configuration.</p>;
+    return this.props.children;
+  }
+}
 function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checkoutBuyer,disabledByParent=false,separateFields=false,onPaymentPreparation=()=>{}}){
   const payments=usePayments();
   const [complete,setComplete]=useState(false);
@@ -79,7 +87,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
     </div>
     <button className="pay" type="button" disabled={!payEnabled}
       onClick={()=>void submit()}>
-      {busy||disabledByParent?'Processing payment…':'Pay now'}
+      {busy?'Processing payment…':disabledByParent?'Payment unavailable':'Pay now'}
     </button>
     {error&&<p role="alert">{error}</p>}
   </>;
@@ -96,7 +104,7 @@ export function PaymentElementPilot({
     return <p role="status">Payment methods are unavailable.</p>;
   // Production token submission is deliberately not connected to any public route.
   const finalVerified=environment==='sandbox'&&verifiedAmountCents===amount;
-  return <WhopElements elements={elements} environment={environment}>
+  return <CardRenderBoundary key={environment+':'+accountId+':'+amount}><WhopElements elements={elements} environment={environment}>
     <Payments key={environment+':'+accountId+':'+amount} accountId={accountId}
       currency="usd" amount={amount} appearance={referenceAppearance}>
       <Fields finalVerified={finalVerified} amount={amount} separateFields={separateFields}
@@ -105,5 +113,5 @@ export function PaymentElementPilot({
         onConfirmationToken={environment==='sandbox'?onConfirmationToken:null}/>
     </Payments>
 
-  </WhopElements>;
+  </WhopElements></CardRenderBoundary>
 }
