@@ -65,6 +65,17 @@ const another=await admitSandboxVariantReceipt({...input,paymentId:'pay_Other'},
 assert.equal(another.ok,false);
 assert.equal(another.status,409);
 assert.equal(mock.get().writes,1);
+// A later signed webhook can resume order creation after browser admission,
+ // and a completed order must be reused without another write.
+const finalized=makeFetcher();
+finalized.setLedger({...mock.get().ledger,state:'order_created',
+  shopify_order_id:'gid://shopify/Order/123'});
+const finished=await admitSandboxVariantReceipt(input,finalized.fetcher);
+assert.equal(finished.ok,true);
+assert.equal(finished.receipt_recorded,true);
+assert.equal(finished.shopify_order_created,true);
+assert.equal(finalized.get().writes,0);
+assert.equal((await admitSandboxVariantReceipt({...input,paymentId:'pay_Other'},finalized.fetcher)).ok,false);
 // Confirmation-token payments reach this intermediate state before
 // provider settlement is independently verified by the receipt collector.
 const submitted=makeFetcher();
