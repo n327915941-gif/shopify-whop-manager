@@ -2981,6 +2981,19 @@ export default {
           s.enable_webhook_order_sync===true;
         return {id,shop:s.domain,whop_profile:s.whop_profile,
           account_connected_configured:storeEnabled,
+          checkout_environment:account?.sandbox===true?'sandbox':account?.sandbox===false?'production':'unclassified',
+          sandbox_payment_configured:storeEnabled&&account?.sandbox===true&&s.whop_embed_test_enabled===true&&
+            env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&s.whop_token_payment_enabled===true,
+          sandbox_order_configured:storeEnabled&&account?.sandbox===true&&s.whop_embed_test_enabled===true&&queue&&
+            env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&s.whop_sandbox_order_write_enabled===true,
+          production_checkout_enabled:false,
+          production_checkout_blockers:[
+            ...(account?.sandbox!==false?['PRODUCTION_PROFILE_REQUIRED']:[]),
+            'PRODUCTION_PAYMENT_PATH_NOT_RELEASED',
+            'PRODUCTION_PAYMENT_PERMISSION_NOT_VERIFIED',
+            'PRODUCTION_ORDER_READBACK_NOT_VERIFIED',
+            'MERCHANT_LIVE_ACCEPTANCE_REQUIRED'
+          ],
           whop_embed_plan_bound:/^plan_[A-Za-z0-9]+$/.test(
            String(s.whop_embed_test_plan_id||account?.embed_test_plan_id||'')),
           whop_embed_test_enabled:s.whop_embed_test_enabled===true,
