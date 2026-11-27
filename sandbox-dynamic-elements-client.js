@@ -5,6 +5,7 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
   'use strict';
   const payment=document.querySelector('.payment-slot');
   const embed=document.querySelector('.embed');
+  const earlyProviderCard=document.querySelector('#shopify-early-provider-card');
   if(!payment||!embed)return;
   // Start provider SDK download at page initialization. Creating a payable
   // Whop Elements instance still requires an exact verified plan_.
@@ -193,6 +194,9 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
       mount.id='shopify-cart-dynamic-whop-elements';
       mount.style.cssText='width:100%;min-height:360px';
       embed.append(mount);
+      // Remove the input-only first-paint surface only when the exact cart
+      // has a verified payable Whop Plan. Never show two payment methods.
+      if(earlyProviderCard)earlyProviderCard.style.display='none';
       let verifying=false;
       const onComplete=async result=>{
         if(result?.result!=='payment'||verifying)return;
@@ -245,6 +249,7 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
     }catch(e){
       if(mountGeneration!==readinessGeneration)return;
       notice.textContent='Unable to load dynamic Sandbox checkout: '+String(e?.message||'unknown');
+      if(earlyProviderCard)earlyProviderCard.style.display='';
         mounted=false;btn.disabled=false;
     }
   }
