@@ -111,7 +111,28 @@ export async function auditSandboxPayment({storeId,store,profile,intentId},fetch
         }
       }catch{}
     }
-    return {ok:true,...base,charge_permission:chargePermission,log_audit:logAudit,matched_count:rows.length,has_more:data.page_info?.has_next_page===true,
+    // For an already-created Sandbox order only, read the exact payment and
+    // report the masked receipt data through this existing authenticated audit.
+    let card_receipt=null;
+    if(r.state==='order_created'&&/^gid:\/\/shopify\/Order\/\d+$/.test(r.shopify_order_id||'')&&
+       /^pay_[A-Za-z0-9]{1,100}$/.test(r.payment_id||'')&&
+       r.payment_amount_cents===r.total_cents&&r.payment_variant_id===r.variant_id&&r.currency==='USD'){
+      try{
+        const res=await fetcher('https://sandbox-api.whop.com/api/v1/payments/'+encodeURIComponent(r.payment_id),{
+          method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
+          headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-25'}});
+        if(res.ok){
+          const p=await res.json();
+          const card=p.payment_instrument?.card;
+          if(p.id===r.payment_id&&(p.account_id??p.company?.id??p.company_id)===profile.account_id&&
+             p.variant_id===r.variant_id&&p.status==='paid'&&p.substatus==='succeeded'&&
+             /^[a-z0-9_ -]{2,25}$/.test(String(card?.brand||''))&&/^\d{4}$/.test(String(card?.last4||''))){
+            card_receipt={brand:String(card.brand).toLowerCase(),last4:String(card.last4)};
+          }
+        }
+      }catch{}
+    }
+    return {ok:true,...base,card_receipt,charge_permission:chargePermission,log_audit:logAudit,matched_count:rows.length,has_more:data.page_info?.has_next_page===true,
       payments:rows.slice(0,10).map(p=>({id:p.id,status:code(p.status),substatus:code(p.substatus),
         amount:money(p.presentment_total),charged:money(p.amount_charged),
         intent_metadata_matches:p.metadata?.shopify_intent_id===intentId,
