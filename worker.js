@@ -2192,7 +2192,7 @@ export default {
       const proof=String(body?.quote_proof||'');
       const token=String(body?.confirmation_token||'');
       if(!/^ci_[a-f0-9]{56}$/.test(intentId)||
-         !/^\\d{10,12}\\.[a-f0-9]{64}$/.test(proof)||
+         !/^\d{10,12}\.[a-f0-9]{64}$/.test(proof)||
          !/^ctok_[A-Za-z0-9]{1,160}$/.test(token))
         return reply({ok:false,reason:'PAYMENT_TOKEN_PROOF_OR_ID_INVALID',
           payment_attempted:false},400);
