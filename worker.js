@@ -1,4 +1,5 @@
 import {enhanceAdminHtml} from './admin-v27.js';
+import {managerAuth,verifyManagerSession} from './manager-auth.js';
 import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {verifyWhopWebhookSignature} from './whop-webhook-signature.js';
 import {checkoutEnvironment,checkoutReleaseState,whopApiBase} from './checkout-environment.js';
@@ -27,7 +28,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.1.9';
+const VERSION = 'V26.2.0';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -151,6 +152,8 @@ async function authorized(req, env) {
   ) {
     return false;
   }
+  const supplied=req.headers.get('Authorization')||'';
+  if(supplied.startsWith('Bearer mgr1.'))return verifyManagerSession(env,supplied.slice(7));
   const e = new TextEncoder();
   const k = await crypto.subtle.importKey(
     'raw',
@@ -612,8 +615,8 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
   <input
     id="token"
     type="password"
-    placeholder="ADMIN_TOKEN"
-    autocomplete="off"
+    placeholder="日常密码 / 原 ADMIN_TOKEN"
+    autocomplete="current-password"
   >
   <button id="login">登录 / 刷新</button>
   <button id="logout">退出</button>
@@ -1282,10 +1285,23 @@ $('login').onclick = async () => {
   const g = generation;
   $('status').textContent = '验证中…';
   try {
-    const d = await api('/admin/config',t);
+    let session=t,d;
+    if(t.startsWith('mgr1.')||t.length>=32){
+      const response=await fetch('/admin/config',{headers:{Authorization:'Bearer '+t},cache:'no-store',redirect:'error'});
+      if(response.ok)d=await response.json();
+      else if(response.status!==401||t.startsWith('mgr1.'))throw Error('授权已失效，请重新登录');
+    }
+    if(!d){
+      const response=await fetch('/admin/auth/login',{method:'POST',cache:'no-store',redirect:'error',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({password:t})});
+      const auth=await response.json();
+      if(!response.ok||!auth.session_token)throw Error(auth.error||'登录失败');
+      session=auth.session_token;
+      d=await api('/admin/config',session);
+    }
     if (g !== generation) return;
-    token = t;
-    saveToken(t);
+    token = session;
+    saveToken(session);
     $('healthStore').replaceChildren();
     for (const s of d.stores.filter(x=>x.enabled)) {
       const option = document.createElement('option');
@@ -1301,6 +1317,7 @@ $('login').onclick = async () => {
     $('wc').textContent = d.whops.length;
     $('accounts').hidden = false;
     $('status').textContent = '授权成功';
+    $('token').value='';
   } catch (e) {
     if (g === generation) {
       $('status').textContent = e.message;
@@ -2099,6 +2116,11 @@ export default {
   },
   async fetch(req,env) {
     const u = new URL(req.url);
+    if(u.pathname.startsWith('/admin/auth/')){
+      const op=u.pathname.slice('/admin/auth/'.length);
+      if(!['login','change','recover'].includes(op))return reply({error:'Unknown operation'},404);
+      return managerAuth(req,env,op);
+    }
     // Purpose-bound merchant server signature; not a Shopify proxy signature.
     if(u.pathname==='/internal/sandbox-payment-audit'&&req.method==='POST'){
       try{
@@ -2946,6 +2968,24 @@ export default {
       return reply({
         error: 'Method not allowed'
       },405);
+    }
+    // Isolated configuration switches exercise readiness only, not actual events or writes.
+    if(u.pathname==='/admin/order-sync-qa'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      const keys=['store_id','global','import','webhook'];
+      if([...u.searchParams.keys()].some(k=>!keys.includes(k))||keys.some(k=>u.searchParams.getAll(k).length!==1))
+        return reply({error:'Invalid synthetic input'},400);
+      const cfg=config(env),id=u.searchParams.get('store_id'),store=own(cfg.stores,id)?cfg.stores[id]:null;
+      const profile=store&&cfg.whops[store.whop_profile];
+      if(!store?.enabled||!profile?.enabled||checkoutEnvironment(profile)!=='production')return reply({error:'Production binding required'},409);
+      const values=Object.fromEntries(keys.slice(1).map(k=>[k,u.searchParams.get(k)]));
+      if(Object.values(values).some(v=>v!=='true'&&v!=='false'))return reply({error:'Invalid synthetic switch'},400);
+      const checks={global:values.global==='true',import:values.import==='true',webhook:values.webhook==='true',
+        plan:/^plan_[A-Za-z0-9]+$/.test(String(store.whop_embed_test_plan_id||profile.embed_test_plan_id||'')),
+        queue:typeof env.WHOP_ORDER_QUEUE?.send==='function',
+        unique_mapping:Object.values(cfg.stores).filter(s=>s.enabled===true&&s.whop_profile===store.whop_profile).length===1};
+      return reply({simulation_only:true,store_id:id,checks,simulated_ready:Object.values(checks).every(Boolean),
+        actual_configuration_changed:false,queue_message_sent:false,payment_attempted:false,order_created:false});
     }
     // Synthetic checkout submission accepts no buyer data or payment token.
     if(u.pathname==='/admin/production-qa-simulate'){
