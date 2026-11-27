@@ -63,7 +63,7 @@ async function simulate(buyer,{paymentHttpStatus=200}={}){
     confirmationToken:'ctok_ValidTest123'};
   const result=await createSandboxPaymentFromToken(request,fetcher,now);
   return {result,ledger,writes,paymentPosts,postSnapshot,preClaimState,
-    fetcher,request};
+    fetcher,request,getLedger:()=>ledger,getWrites:()=>writes};
 }
 const a=await simulate({...shipping,billingSameAsShipping:true});
 assert.equal(a.result.ok,true);
@@ -89,19 +89,19 @@ const admitted=await admitSandboxVariantReceipt({
 assert.equal(admitted.ok,true);
 assert.equal(admitted.state,'variant_payment_verified');
 assert.equal(admitted.amount_cents,7199);
-assert.equal(a.ledger.state,'variant_payment_verified');
-assert.equal(a.writes,3);
+assert.equal(a.getLedger().state,'variant_payment_verified');
+assert.equal(a.getWrites(),3);
 const admittedAgain=await admitSandboxVariantReceipt({
   storeId,store,profile,intentId,paymentId:'pay_Test'
 },a.fetcher);
 assert.equal(admittedAgain.ok,true);
 assert.equal(admittedAgain.reused,true);
-assert.equal(a.writes,3,'repeated paid callback must not rewrite Shopify ledger');
+assert.equal(a.getWrites(),3,'repeated paid callback must not rewrite Shopify ledger');
 const differentReceipt=await admitSandboxVariantReceipt({
   storeId,store,profile,intentId,paymentId:'pay_Other'
 },a.fetcher);
 assert.equal(differentReceipt.ok,false);
-assert.equal(a.writes,3);
+assert.equal(a.getWrites(),3);
 const b=await simulate({...shipping,billingSameAsShipping:false,
   billingName:'Different Payer',billingAddress1:'55 Billing Street',
   billingAddress2:'Floor 3',billingCity:'Cleveland',
