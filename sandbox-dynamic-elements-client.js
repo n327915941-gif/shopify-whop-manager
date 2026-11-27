@@ -157,13 +157,17 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
   async function mountCheckout(automatic=false){
     if(!current||mounted)return;
     const d={...current};
+    const mountGeneration=readinessGeneration;
     if(!automatic && !confirm('Load a $'+(d.amount/100).toFixed(2)+
       ' USD Whop Sandbox checkout? Use Sandbox test methods ONLY. Successful payment will NOT create a Shopify order.'))return;
     mounted=true;btn.disabled=true;
     notice.textContent='Loading official Whop Sandbox Elements for this cart…';
     try{
       await library();
-      if(current?.intent!==d.intent)throw Error('Checkout intent changed');
+      if(mountGeneration!==readinessGeneration||
+         current?.intent!==d.intent||current?.plan!==d.plan||
+         current?.amount!==d.amount)
+        return; // Quote changed while SDK was loading: never mount stale payment.
       // The initial fixed $1 Sandbox plan is removed from the view; never
       // leave two different payable checkouts visible at the same time.
       embed.removeAttribute('data-initial-sandbox-preview');
@@ -176,6 +180,10 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
       let verifying=false;
       const onComplete=async result=>{
         if(result?.result!=='payment'||verifying)return;
+        if(mountGeneration!==readinessGeneration){
+          notice.textContent='Payment event belongs to an earlier checkout. Reconcile its receipt in /manager; do not submit another payment.';
+          return;
+        }
         if(current?.intent!==d.intent){
           notice.textContent='Checkout changed after payment. Save the receipt and reconcile in /manager.';return;
         }
@@ -219,6 +227,7 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
       notice.textContent='Whop Sandbox Elements loaded for $'+(d.amount/100).toFixed(2)+
         ' USD; TEST payment only. Shopify order sync is disabled.';
     }catch(e){
+      if(mountGeneration!==readinessGeneration)return;
       notice.textContent='Unable to load dynamic Sandbox checkout: '+String(e?.message||'unknown');
       mounted=false;btn.disabled=false;
     }
