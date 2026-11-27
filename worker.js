@@ -1,6 +1,7 @@
 import {enhanceAdminHtml} from './admin-v27.js';
 import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {verifyWhopWebhookSignature} from './whop-webhook-signature.js';
+import {checkoutEnvironment,checkoutReleaseState} from './checkout-environment.js';
 import {credentialWriteReady,updateCredential,deleteCredentialProfile,credentialRecordRevision} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
@@ -2901,7 +2902,7 @@ export default {
         const cart = v26ParseCart(u.searchParams.get('data'));
         const nativeBody=u.searchParams.get('checkout_frame')==='1';
         const nativeTheme=u.searchParams.get('native_theme')==='1';
-        const sandboxThemeAllowed=s.whop_embed_test_enabled===true&&c.whops[s.whop_profile]?.sandbox===true;
+        const sandboxThemeAllowed=checkoutReleaseState(c.whops[s.whop_profile],s).sandbox_ready;
         if((nativeBody||nativeTheme)&&!sandboxThemeAllowed)return reply({error:'Theme checkout preview is sandbox-only'},409);
         if(nativeTheme&&!nativeBody){
           // Shopify renders this fragment using the published theme, including native header/footer.
@@ -2918,12 +2919,11 @@ export default {
         // Sandbox test Plan. Only a Shopify-verified ci_ may identify its
         // own saved per-cart plan; that flow stays non-payable for now.
         const sandboxProfile=c.whops[s.whop_profile];
-        const firstPaintAccount=s.whop_embed_test_enabled===true &&
-          sandboxProfile?.enabled===true && sandboxProfile.sandbox===true?
-          sandboxProfile.account_id:null;
+        const release=checkoutReleaseState(sandboxProfile,s);
+        const firstPaintAccount=release.sandbox_ready?sandboxProfile.account_id:null;
         return new Response(v26RenderCartPreview(verified,null,null,{
           name:s.name,domain:s.domain,paymentPreviewAccount:firstPaintAccount,nativeBody,
-          liveCheckoutUnavailable:sandboxProfile?.sandbox!==true,
+          liveCheckoutUnavailable:release.environment!=='sandbox',
           tokenPayEnabled:env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&
             s.whop_token_payment_enabled===true
         }),{
@@ -3165,7 +3165,7 @@ export default {
       const store=own(c.stores,storeId)?c.stores[storeId]:null;
       const profile=store&&c.whops[store.whop_profile];
       if(!store?.enabled||!profile?.enabled)return reply({error:'Store or account unavailable'},404);
-      const environment=profile.sandbox===true?'sandbox':profile.sandbox===false?'production':'unclassified';
+      const environment=checkoutEnvironment(profile);
       const [shopify,whop]=await Promise.all([test('shopify',store),test('whop',profile)]);
       const required=['read_products','read_orders','write_orders','write_draft_orders'];
       const scopes=typeof shopify.scope==='string'?shopify.scope.split(',').map(x=>x.trim()):null;
@@ -3200,7 +3200,7 @@ export default {
           s.enable_webhook_order_sync===true;
         return {id,shop:s.domain,whop_profile:s.whop_profile,
           account_connected_configured:storeEnabled,
-          checkout_environment:account?.sandbox===true?'sandbox':account?.sandbox===false?'production':'unclassified',
+          checkout_environment:checkoutEnvironment(account),
           sandbox_payment_configured:storeEnabled&&account?.sandbox===true&&s.whop_embed_test_enabled===true&&
             env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&s.whop_token_payment_enabled===true,
           sandbox_order_configured:storeEnabled&&account?.sandbox===true&&s.whop_embed_test_enabled===true&&queue&&
