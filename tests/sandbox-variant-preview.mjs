@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {previewSandboxVariant} from '../sandbox-variant-preview.js';
+import {previewSandboxVariant,verifySandboxVariantResponse} from '../sandbox-variant-preview.js';
 
 const quoteHash='a'.repeat(64);
 const intentId='ci_'+quoteHash.slice(0,56);
@@ -30,3 +30,19 @@ assert.equal(run({profile:{...profile,sandbox:false}}).ok,false);
 assert.equal(run({store:{...store,whop_profile:'other'}}).ok,false);
 assert.equal(run({intentId:'ci_'+('b'.repeat(56))}).ok,false);
 console.log('PASS: sandbox variant read-only preview rejects locked, expired, mismatched and live identities');
+
+const variant={
+ id:'plan_Test123',account:{id:profile.account_id},product:{id:profile.product_id},
+ billing_type:'one_time',release_method:'buy_now',currency:'usd',
+ initial_price:64.99,initial_price_due:{amount:'64.99',currency:'usd'},
+ renewal_price:0,visibility:'hidden',metadata:{...ok.payload.metadata}
+};
+const verified=verifySandboxVariantResponse(variant,ok);
+assert.equal(verified.ok,true);
+assert.equal(verified.safe_to_charge,false);
+assert.equal(verifySandboxVariantResponse({...variant,account:{id:'biz_Other'}},ok).ok,false);
+assert.equal(verifySandboxVariantResponse({...variant,initial_price:64.98},ok).ok,false);
+assert.equal(verifySandboxVariantResponse({...variant,metadata:{}},ok).ok,false);
+assert.equal(verifySandboxVariantResponse({...variant,visibility:'visible'},ok).ok,false);
+assert.equal(verifySandboxVariantResponse({...variant,initial_price_due:{amount:'65.00'}},ok).ok,false);
+console.log('PASS: variant response verification checks account, product, metadata, amount and billing');
