@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {normalizeCardNetworkArt,selectCardNetworkArt,splitCardNetworkArt,CARD_NETWORK_ART_CLIENT} from '../card-network-art.js';
+const art=brand=>({brand,icons:{square:{light:{svg:'https://content.whop.com/payment_methods/'+brand+'/icons/square_light.svg'}}}});
+const six=['visa','mastercard','amex','discover','jcb','diners'].map(art);
+const split=splitCardNetworkArt(six);
+assert.deepEqual(split.visible.map(x=>x.brand),['visa','jcb','mastercard','amex']);
+assert.deepEqual(split.overflow.map(x=>x.brand),['discover','diners']);
+const nine=[...six,...['unionpay','elo','maestro'].map(art)];
+assert.equal(splitCardNetworkArt(nine).overflow.length,5);
+assert.equal(splitCardNetworkArt(six.slice(0,4)).overflow.length,0);
+assert.equal(normalizeCardNetworkArt([...six,six[0],{brand:'visa',icons:{square:{light:{svg:'https://evil.example/icon.svg'}}}}]).length,6);
+assert.deepEqual(selectCardNetworkArt({type:'card',card:{networks:six}}),normalizeCardNetworkArt(six));
+assert.deepEqual(selectCardNetworkArt({type:'other',card:{networks:six}}),[]);
+assert.deepEqual(selectCardNetworkArt({type:'card',networks:six}),[]);
+assert.deepEqual(normalizeCardNetworkArt([null,art('__proto__'),art('unknown')]),[]);
+new Function(CARD_NETWORK_ART_CLIENT);
+console.log('PASS card artwork: Whop CDN only, actual catalog brands, dynamic +2/+5, no fake fallback, valid client code');
