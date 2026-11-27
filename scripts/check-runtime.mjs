@@ -299,3 +299,13 @@ await import('../tests/whop-billing-from-shopify.mjs');
 await import('../tests/shopify-admin-draft-quote.mjs');
 
 await import('../tests/checkout-financial-reconciliation.mjs');
+
+await import('../tests/sandbox-payment-status.mjs');
+
+if(!worker.includes("u.pathname==='/proxy/sandbox-payment-status'")||
+   !client.includes("url.pathname='/a/checkouts/proxy/sandbox-payment-status'")||
+   !client.includes("kind:'shopify-whop-settlement-v1'")||
+   !whopBuyerClient.includes("settlement?.state==='order_created'")||
+   !whopBuyerClient.includes("event.data.intent_id!==submittedIntent.current"))
+ throw Error('Verified settlement confirmation must remain bound to the submitted buyer intent');
+console.log('PASS checkout settlement confirmation uses authenticated read-only status and exact submitted intent');
