@@ -67,5 +67,28 @@ jobs:
                       op=methods['get']
                       print('provider_read_endpoint:',path,'parameters:',[x.get('name') for x in op.get('parameters',[])],'security:',op.get('security'))
           except Exception: print('public_api_schema_unavailable')
+          # Verify the configured key's effective permissions, not the dashboard checkbox.
+          wb=bindings.get('WHOP_ACCOUNTS',{})
+          if wb.get('type')=='plain_text':
+              profiles=json.loads(wb['text'])
+              w=profiles.get(s['whop_profile'],{})
+              if w.get('sandbox') is not True or w.get('enabled') is not True: raise SystemExit('Sandbox binding invalid')
+              from urllib.parse import urlencode
+              wh={'Authorization':'Bearer '+w['api_key'],'Api-Version-Date':'2026-11-25','Accept':'application/json'}
+              for ep in ['/permissions?'+urlencode({'resource_id':w['account_id'],'actions':'payment:charge'}),'/api_keys/permissions']:
+                  url='https://sandbox-api.whop.com/api/v1'+ep
+                  req=urllib.request.Request(url,headers={**wh,'User-Agent':'undici'})
+                  try:
+                      with urllib.request.urlopen(req,timeout=20) as res: data=json.load(res)
+                      def safe_shape(v,depth=0):
+                          if depth>5:return None
+                          if isinstance(v,bool):return v
+                          if isinstance(v,str):return v if v=='payment:charge' else None
+                          if isinstance(v,list):return [x for x in (safe_shape(a,depth+1) for a in v) if x is not None][:100]
+                          if isinstance(v,dict):return {k:x for k,a in v.items() if (k in ('payment:charge','actions','permissions','data','allowed','has_permission','authorized','action','permission','granted','resource_type','result','success') or isinstance(a,bool)) and (x:=safe_shape(a,depth+1)) is not None}
+                          return None
+                      print('whop_permission_probe:',ep.split('?')[0],json.dumps(safe_shape(data)))
+                  except urllib.error.HTTPError as e: print('whop_permission_probe_http:',ep.split('?')[0],e.code)
+          else: print('whop_permission_probe: configured key not readable by this workflow')
           print('read_only: True')
           PY
