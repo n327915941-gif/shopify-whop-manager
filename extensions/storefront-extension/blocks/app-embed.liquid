@@ -6,7 +6,7 @@
       but hide accelerated checkout buttons within the cart UI only.
       Also hide product-page express wallet shortcuts, preserving Add to cart.
     {% endcomment %}
-    <style>
+    <style data-sandbox-checkout-style media="not all">
       {% if request.page_type == 'cart' %}
       /* Cart page accelerated wallets are often siblings of the cart form
          rather than descendants of it. Never hide the primary Checkout. */
