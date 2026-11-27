@@ -7,7 +7,7 @@ const profile={enabled:true,sandbox:true,account_id:'biz_ABC',
   product_id:'prod_ABC',api_key:'test'};
 const record={v:2,state:'quoted',store:'store',profile:'sandbox',
   quote_hash:hash,subtotal_cents:6499,shipping_cents:0,
-  tax_cents:0,discount_cents:0,duty_cents:0,total_cents:6499,
+  tax_cents:0,discount_cents:0,total_cents:6499,
   currency:'USD',items:[{variantId:'1',quantity:1}],
   expires_at:Math.floor(Date.now()/1000)+900};
 const input={storeId:'store',store,profile,intentId};
