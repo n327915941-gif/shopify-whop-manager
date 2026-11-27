@@ -32,7 +32,7 @@ export function previewSandboxVariant({storeId,store,profile,intentId,record}){
     billing_type:'one_time',release_method:'buy_now',
     currency:'usd',initial_price:x.total_cents/100,renewal_price:0,
     visibility:'hidden',allow_multiple_quantity:false,
-    title:'Shopify Sandbox Checkout',
+    title:'Shopify Sandbox Checkout',override_tax_type:'inclusive',
     metadata
   };
   return {ok:true,read_only:true,endpoint:'/api/v1/variants',
