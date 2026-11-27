@@ -1292,7 +1292,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                      const result=await response.json();
                      if(response.ok&&result.success===true){
                        await syncCredentialViews('shopify',store.id,result,message=>{feedback.textContent=message;});
-                     }else feedback.textContent=String(result.error||'绑定失败');
+                     }else feedback.textContent=[String(result.error||'绑定失败'),result.detail_status?'详情接口：'+result.detail_status:'',result.list_status?'列表接口：'+result.list_status:''].filter(Boolean).join(' · ');
                    }catch{feedback.textContent='保存状态未知，请刷新核对，勿重复提交。';}
                    finally{credentialSyncActive=false;pick.disabled=false;bind.disabled=!pick.value;}
                  });
