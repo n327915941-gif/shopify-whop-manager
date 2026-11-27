@@ -38,6 +38,19 @@ export async function prepareSandboxPaidOrderEvidence(env,{
     (!customer.firstName||customer.firstName.length<=250)&&
     (!customer.phone||customer.phone.length<=30);
   if(!addressVerified)return fail('DECRYPTED_CUSTOMER_INVALID',baseline.blockers);
+  // An optional alternate billing address is authenticated inside the same
+  // sealed checkout snapshot. Never disclose or derive it from the shipping
+  // address when the buyer explicitly chose a different address.
+  const billingVerified=customer.billingSameAsShipping!==false || (
+    text(customer.billingName)&&text(customer.billingAddress1)&&
+    text(customer.billingCity)&&
+    /^[A-Z]{2}$/.test(String(customer.billingProvinceCode||''))&&
+    /^\\d{5}(?:-\\d{4})?$/.test(String(customer.billingZip||''))&&
+    (!customer.billingAddress2||customer.billingAddress2.length<=250)
+  );
+  if(!billingVerified)return fail('DECRYPTED_BILLING_ADDRESS_INVALID',
+    [...baseline.blockers,'BILLING_ADDRESS_VERIFICATION_FAILED']);
+
   const prices=record.line_price_snapshot;
   const lines=prices?.items;
   const items=record.items;
@@ -86,6 +99,8 @@ export async function prepareSandboxPaidOrderEvidence(env,{
     ok:false,read_only:true,source:'shopify_checkout_v2',
     order_creation_allowed:false,shopify_order_created:false,
     automatic_order_sync:false,customer_decrypted_and_validated:true,
+    billing_address_decrypted_and_validated:billingVerified,
+    billing_same_as_shipping:customer.billingSameAsShipping!==false,
     item_price_evidence_verified:pricesVerified,
     shipping_breakdown_verified:shippingVerified,
     zero_tax_verified:zeroTax,zero_discount_verified:zeroDiscount,
