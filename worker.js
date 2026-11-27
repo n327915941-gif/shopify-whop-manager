@@ -27,7 +27,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.1.8';
+const VERSION = 'V26.1.9';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -2517,20 +2517,43 @@ export default {
         return reply({error:'Explicit Production store required'},409);
       if(store.enable_order_import===true||store.enable_webhook_order_sync===true)
         return reply({error:'Disable store order import and webhook sync before changing the bound Plan'},409);
+      const base=whopApiBase(profile,'production')+'/variants';
+      const headers={Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'};
+      let p=null,verificationSource='variant_detail',detailStatus='not_checked';
       try{
-        const r=await fetch(whopApiBase(profile,'production')+'/variants/'+encodeURIComponent(b.plan_id),{
-          method:'GET',redirect:'error',signal:AbortSignal.timeout(12000),
-          headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
-        if(!r.ok)return reply({error:'Plan API verification failed',http_status:r.status},409);
-        const p=await r.json();
-        if(p.id!==b.plan_id||p.account?.id!==profile.account_id||p.product?.id!==profile.product_id||
-           p.billing_type!=='one_time'||String(p.currency||'').toLowerCase()!=='usd'||
-           p.visibility==='archived'||p.active===false||p.available===false)
-          return reply({error:'Plan identity, billing, currency or availability mismatch'},409);
-      }catch{return reply({error:'Plan verification unavailable'},502);}
+        const r=await fetch(base+'/'+encodeURIComponent(b.plan_id),{
+          method:'GET',redirect:'manual',signal:AbortSignal.timeout(20000),headers});
+        detailStatus='http_'+r.status;
+        if(r.ok){p=await r.json();if(!p||typeof p!=='object'||!p.id){p=null;detailStatus='unexpected_response';}}
+      }catch(error){detailStatus=['TimeoutError','AbortError'].includes(error?.name)?'provider_timeout':'network_or_response_error';}
+      // The account/product-filtered list is an independent read-only source
+      // of Plan identity. No fallback on explicit denial or missing Plan.
+      if(!p&&detailStatus!=='http_401'&&detailStatus!=='http_403'&&detailStatus!=='http_404'){
+        verificationSource='account_product_plan_list';
+        let listStatus='not_checked';
+        try{
+          const r=await fetch(base+'?'+new URLSearchParams({account_id:profile.account_id,product_ids:profile.product_id}),{
+            method:'GET',redirect:'manual',signal:AbortSignal.timeout(20000),headers});
+          listStatus='http_'+r.status;
+          if(r.ok){
+            const listing=await r.json();
+            if(Array.isArray(listing?.data)){
+              const matches=listing.data.filter(v=>v?.id===b.plan_id);
+              if(matches.length===1)p=matches[0];
+              else listStatus=matches.length?'ambiguous_plan':'plan_not_in_verified_list';
+            }else listStatus='unexpected_response';
+          }
+        }catch(error){listStatus=['TimeoutError','AbortError'].includes(error?.name)?'provider_timeout':'network_or_response_error';}
+        if(!p)return reply({error:'Plan verification unavailable',detail_status:detailStatus,list_status:listStatus},502);
+      }
+      if(!p)return reply({error:'Plan API verification failed',detail_status:detailStatus},409);
+      if(p.id!==b.plan_id||p.account?.id!==profile.account_id||p.product?.id!==profile.product_id||
+         p.billing_type!=='one_time'||String(p.currency||'').toLowerCase()!=='usd'||
+         p.visibility==='archived'||p.active===false||p.available===false)
+        return reply({error:'Plan identity, billing, currency or availability mismatch',verification_source:verificationSource},409);
       const result=await updateCredential(env,{kind:'shopify',id:b.store_id,confirm:b.store_id,
         patch:{whop_embed_test_plan_id:b.plan_id}});
-      return reply(result.result,result.status);
+      return reply({...result.result,verification_source:verificationSource,detail_status:detailStatus},result.status);
     }
     if (u.pathname === '/admin/credentials/upsert' && req.method==='POST') {
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
