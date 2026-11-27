@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import worker from '../worker.js';
+import {issueMerchantPreviewTicket,verifyMerchantPreviewTicket} from '../merchant-preview-ticket.js';
 import {issueSandboxBuyerQuoteProof} from '../sandbox-buyer-quote-proof.js';
 import {webcrypto} from 'node:crypto';
 globalThis.crypto??=webcrypto;
@@ -76,11 +77,11 @@ globalThis.fetch=async(url,opts={})=>{
   if(path.endsWith('/payments/pay_Test'))return Response.json(pay);
   throw Error('Unexpected outbound request '+path);
 };
-async function signedUrl(path,valid=true){
+async function signedUrl(path,valid=true,extra={}){
   const params=new URLSearchParams({shop:store.domain,
     timestamp:String(Math.floor(Date.now()/1000)),
     path_prefix:'/a/checkouts',
-    data:Buffer.from(JSON.stringify(cart)).toString('base64')});
+    data:Buffer.from(JSON.stringify(cart)).toString('base64'),...extra});
   const text=[...params].map(([k,v])=>k+'='+v).sort().join('');
   const key=await crypto.subtle.importKey('raw',enc.encode(store.client_secret),
     {name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -88,6 +89,33 @@ async function signedUrl(path,valid=true){
     .toString('hex');
   params.set('signature',valid?signature:'0'.repeat(64));
   return 'https://worker.test'+path+'?'+params.toString();
+}
+// Merchant preview tickets authorize only a short-lived read-only route.
+{
+ const live={...env,WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox:false}})};
+ const ticket=await issueMerchantPreviewTicket(env,storeId,store.domain);
+ assert.equal(await verifyMerchantPreviewTicket(env,storeId,store.domain,ticket),true);
+ assert.equal(await verifyMerchantPreviewTicket(env,'other',store.domain,ticket),false);
+ assert.equal(await verifyMerchantPreviewTicket(env,storeId,'other.myshopify.com',ticket),false);
+ assert.equal(await verifyMerchantPreviewTicket(env,storeId,store.domain,ticket,Math.floor(Date.now()/1000)+901),false);
+ const before=apiCalls;
+ const endpoint='https://worker.test/admin/merchant-preview-ticket';
+ const request=headers=>new Request(endpoint,{method:'POST',headers,body:JSON.stringify({store_id:storeId})});
+ assert.equal((await worker.fetch(request({}),live)).status,401);
+ const issued=await worker.fetch(request({Authorization:'Bearer '+env.ADMIN_TOKEN}),live);
+ assert.equal(issued.status,200);
+ const launch=await issued.json();
+ assert.equal(launch.payment_enabled,false);assert.equal(launch.order_creation_enabled,false);
+ assert.match(launch.launch_url,/\/cart#merchant-preview=mp1\./);
+ const noTicket=await worker.fetch(new Request(await signedUrl('/proxy/merchant-preview')),live);
+ assert.equal(noTicket.status,403);
+ const invalidSignature=await worker.fetch(new Request(await signedUrl('/proxy/merchant-preview',false,{preview_ticket:ticket})),live);
+ assert.equal(invalidSignature.status,401);
+ const url=await signedUrl('/proxy/merchant-preview',true,{preview_ticket:ticket});
+ assert.equal((await worker.fetch(new Request(url),env)).status,403);
+ const forbidden=await worker.fetch(new Request(url,{method:'POST',body:JSON.stringify({prepare_intent:true})}),live);
+ assert.equal(forbidden.status,409);
+ assert.equal(apiCalls,before);
 }
 // The navigation switch is independent of token and order write switches.
 {
