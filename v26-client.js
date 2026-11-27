@@ -46,7 +46,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   prepare.id='v115-prepare-checkout';
   prepare.textContent='Verify Shopify checkout intent (no payment)';
   prepare.disabled=true;
-  prepare.style.cssText='display:block;width:100%;padding:10px 12px;margin:6px 0 0;border:1px solid #c2d5e6;border-radius:8px;background:#eff6ff;color:#195680;cursor:pointer;font-weight:600';
+  // The verified-intent action is automatic. Keep the internal button for
+  // programmatic invocation but do not ask the buyer to submit a second form.
+  prepare.style.cssText='display:none!important';
   calculate.after(prepare);
   // Shipping and totals recalculate automatically; no manual submit button.
   calculate.remove();
