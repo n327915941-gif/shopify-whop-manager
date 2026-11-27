@@ -163,3 +163,34 @@ const disabled=await worker.fetch(new Request(readyUrl,{
   });
 assert.equal(disabled.status,409);
 console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, receipt CAS, replay, zero order writes');
+
+ // Independent, read-only connection check of an unbound account.
+ // The active shop remains associated with its sandbox profile.
+ const diagnosticEnv={...env,WHOP_ACCOUNTS:JSON.stringify({sandbox:profile,live_fixture:{
+   ...profile,sandbox:false,account_id:'biz_LiveFixture',product_id:'prod_LiveFixture',api_key:'fixture-api-key'
+ }})};
+ const previousFetch=globalThis.fetch;
+ let diagnosticCalls=0;
+ const diagnosticUrl='https://manager.example/admin/test/whop?id=live_fixture';
+ try{
+   globalThis.fetch=async(url,options={})=>{
+     diagnosticCalls++;
+     assert.equal(String(url),'https://api.whop.com/api/v1/products/prod_LiveFixture');
+     assert.equal(options.method??'GET','GET');
+     return Response.json({id:'prod_LiveFixture',company:{id:'biz_LiveFixture'}});
+   };
+   const denied=await worker.fetch(new Request(diagnosticUrl),diagnosticEnv);
+   assert.equal(denied.status,401);
+   assert.equal(diagnosticCalls,0);
+   const response=await worker.fetch(new Request(diagnosticUrl,{
+     headers:{Authorization:'Bearer '+env.ADMIN_TOKEN}
+   }),diagnosticEnv);
+   assert.equal(response.status,200);
+   const result=await response.json();
+   assert.equal(result.connected,true);
+   assert.equal(result.account_ownership_verified,true);
+   assert.equal(JSON.stringify(result).includes('fixture-api-key'),false);
+   assert.equal(diagnosticCalls,1);
+   assert.equal(JSON.parse(diagnosticEnv.SHOPIFY_STORES)[storeId].whop_profile,'sandbox');
+ }finally{globalThis.fetch=previousFetch;}
+ console.log('PASS independent account product diagnostic is authorized, read-only and preserves existing binding');
