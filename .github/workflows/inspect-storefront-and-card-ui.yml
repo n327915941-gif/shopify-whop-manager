@@ -27,6 +27,13 @@ jobs:
           grep -n -A 24 -B 3 -E '^(export )?(interface|type) (CardNetworkArt|PaymentMethodMatrix|PaymentMethodsMatrix|PaymentsCreateOptions|Appearance|CardFieldsSubHandle)' node_modules/@whop/elements/payments.d.ts || true
           grep -n -i -E 'networkart|matrix|networks|appearance' node_modules/@whop/elements/payments.d.ts | head -80
           grep -n -i -E 'networkart|matrix|networks|usePayments|appearance' node_modules/@whop/elements-react/payments.d.ts | head -80
+      - name: Inspect public SDK network discovery exports and signatures
+        working-directory: payment-element-ui
+        run: |
+          cat node_modules/@whop/elements/package.json
+          grep -n -A 100 'interface PaymentsHandle' node_modules/@whop/elements/payments.d.ts | head -105
+          grep -R -n -i -E 'getPaymentMethod|fetchPaymentMethod|listPaymentMethod|paymentMethodMatrix|cardNetworkArt|acceptedCardNetworks' node_modules/@whop/elements --include='*.d.ts' | head -100
+          grep -n -A 25 'interface Whop' node_modules/@whop/elements/*.d.ts | head -80
       - name: Inspect live test storefront and proxy without customer data
         run: |
           node --input-type=module <<'JS'
