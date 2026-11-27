@@ -68,8 +68,10 @@ function checkoutRouteReadiness(store,profile,env){
     gate('WHOP_ORDER_QUEUE',typeof env.WHOP_ORDER_QUEUE?.send==='function','Cloudflare Queue')
   ];
   const blockers=checks.filter(x=>!x.passed).map(x=>x.location+': '+x.field);
-  const sandboxReady=release.sandbox_ready&&blockers.length===0;
-  return {environment:release.environment,sandboxReady,checks,blockers,
+  // Navigation is independent of Sandbox payment and order execution readiness.
+  const sandboxReady=release.sandbox_ready;
+  const sandboxExecutionReady=sandboxReady&&blockers.length===0;
+  return {environment:release.environment,sandboxReady,sandboxExecutionReady,checks,blockers,
     entry:sandboxReady?'whop_sandbox':release.environment==='production'?'shopify_native_production':'shopify_native',
     productionCheckoutEnabled:release.production_checkout_enabled,
     productionReason:release.environment==='production'?release.reason:null};
@@ -1145,7 +1147,8 @@ $('healthCheck').onclick = async () => {
       line('当前结账环境',r.checkout_routing?.environment||'未识别');
       line('结账入口配置',r.checkout_routing?.entry==='whop_sandbox'?'Whop Sandbox':r.checkout_routing?.entry==='shopify_native_production'?'Shopify 原生结账（正式 Whop 入口未发布）':'Shopify 原生结账');
       if(r.sandbox.applicable!==false){
-        line('Sandbox 结账配置',state(r.sandbox.configuration_ready)+' · '+r.sandbox.checks.filter(x=>x.passed).length+'/'+r.sandbox.checks.length+' 项');
+        line('Checkout 自动跳转',state(r.sandbox.sandbox_checkout_ready));
+        line('Sandbox 付款及建单配置',state(r.sandbox.configuration_ready)+' · '+r.sandbox.checks.filter(x=>x.passed).length+'/'+r.sandbox.checks.length+' 项');
         for(const check of r.sandbox.checks)line((check.passed?'✓ ':'✗ ')+check.field,state(check.passed)+' · '+check.location);
         if(r.sandbox.blockers.length)line('具体阻塞项',r.sandbox.blockers.join('；'));
       }else{
@@ -3881,7 +3884,7 @@ export default {
           checked_scopes:required,missing_scopes:installation.installation_verified===true?missingScopes:null,
           installed_scopes:scopes},
         checkout_routing:{environment:routing.environment,entry:routing.entry,production_checkout_enabled:routing.productionCheckoutEnabled,production_reason:routing.productionReason},
-        sandbox:{applicable:routing.environment==='sandbox',configuration_ready:routing.sandboxReady,sandbox_checkout_ready:routing.sandboxReady,
+        sandbox:{applicable:routing.environment==='sandbox',configuration_ready:routing.sandboxExecutionReady,sandbox_checkout_ready:routing.sandboxReady,
           checks,blockers:missing,plan_id_configured:/^plan_[A-Za-z0-9]+$/.test(plan),
           actual_payment_verified:false,actual_order_verified:false,
           proxy_configuration_consistent:app_proxy.proxy_verified===true&&typeof app_proxy.sandbox_checkout_ready==='boolean'?
