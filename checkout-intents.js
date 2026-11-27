@@ -83,7 +83,16 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
     first:String(form.firstName||'').trim(),last:String(form.lastName||'').trim(),
     address1:String(form.address1||'').trim(),address2:String(form.address2||'').trim(),
     city:String(form.city||'').trim(),province:String(form.provinceCode||'').trim(),
-    zip:String(form.zip||'').trim(),phone:String(form.phone||'').trim()
+    zip:String(form.zip||'').trim(),phone:String(form.phone||'').trim(),
+    billingSameAsShipping:form.billingSameAsShipping!==false,
+    ...(form.billingSameAsShipping===false?{
+      billingName:String(form.billingName||'').trim(),
+      billingAddress1:String(form.billingAddress1||'').trim(),
+      billingAddress2:String(form.billingAddress2||'').trim(),
+      billingCity:String(form.billingCity||'').trim(),
+      billingProvinceCode:String(form.billingProvinceCode||'').trim(),
+      billingZip:String(form.billingZip||'').trim()
+    }:{})
   });
   const fingerprintBytes=await crypto.subtle.sign('HMAC',fingerprintKey,
     new TextEncoder().encode(buyerInput));
