@@ -5,7 +5,6 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
   'use strict';
   const payment=document.querySelector('.payment-slot');
   const embed=document.querySelector('.embed');
-  const cardPreview=document.querySelector('#shopify-card-preview');
   if(!payment||!embed)return;
   // Start provider SDK download at page initialization. Creating a payable
   // Whop Elements instance still requires an exact verified plan_.
@@ -42,7 +41,6 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
     if(active)embed.replaceChildren();
     embed.style.display='none';
     shell.style.display='none';
-    if(cardPreview)cardPreview.style.display='block';
     notice.textContent='';
   };
   window.addEventListener('shopify-dynamic-quote-invalidated',clear);
@@ -191,7 +189,6 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
       embed.removeAttribute('data-initial-sandbox-preview');
       embed.replaceChildren();
       embed.style.height='auto';
-      if(cardPreview)cardPreview.style.display='none';
       const mount=document.createElement('div');
       mount.id='shopify-cart-dynamic-whop-elements';
       mount.style.cssText='width:100%;min-height:360px';
@@ -248,8 +245,7 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
     }catch(e){
       if(mountGeneration!==readinessGeneration)return;
       notice.textContent='Unable to load dynamic Sandbox checkout: '+String(e?.message||'unknown');
-      if(cardPreview)cardPreview.style.display='block';
-      mounted=false;btn.disabled=false;
+        mounted=false;btn.disabled=false;
     }
   }
   btn.addEventListener('click',()=>mountCheckout(false));
