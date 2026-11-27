@@ -127,11 +127,12 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
             return respond(409,'CHECKOUT_INTENT_REFRESH_CONCURRENT_WRITE');
           return {ok:true,status:200,intent_id:key,reused:true,refreshed:true,
             state:'quoted',amount_cents:total,currency:'USD',
+            quote_proof:await issueSandboxBuyerQuoteProof(env,storeId,quoteHash,now),
             expires_at:record.expires_at,checkout_created:false,
             payment_attempted:false,shopify_order_created:false,
             next_requirement:'SANDBOX_DYNAMIC_CONFIGURATION_CAN_BE_CREATED_IN_PRO_MODE'};
         }
-        const freshQuoteProof=existing.state==='variant_created'?
+        const freshQuoteProof=['quoted','variant_created'].includes(existing.state)?
           await issueSandboxBuyerQuoteProof(env,storeId,quoteHash,now):null;
         return {ok:true,status:200,intent_id:key,reused:true,
           amount_cents:total,currency:'USD',
@@ -158,6 +159,8 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
       return respond(409,'CHECKOUT_INTENT_CONCURRENT_WRITE_OR_REJECTED');
     return {ok:true,status:201,intent_id:key,reused:false,
       amount_cents:total,currency:'USD',expires_at:now+900,
+      state:'quoted',
+      quote_proof:await issueSandboxBuyerQuoteProof(env,storeId,quoteHash,now),
       checkout_created:false,payment_attempted:false,
       shopify_order_created:false,
       next_requirement:'DYNAMIC_WHOP_CHECKOUT_NOT_YET_ENABLED'};
