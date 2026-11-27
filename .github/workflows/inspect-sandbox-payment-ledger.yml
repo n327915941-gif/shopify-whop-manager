@@ -59,5 +59,13 @@ jobs:
               signature=hmac.new(s['client_secret'].encode(),('sandbox-payment-audit-v1\n'+sid+'\n'+intent+'\n'+stamp).encode(),hashlib.sha256).hexdigest()
               audit=call('https://whop-to-shopify.n327915941.workers.dev/internal/sandbox-payment-audit',{'Content-Type':'application/json','x-audit-timestamp':stamp,'x-audit-signature':signature},{'store_id':sid,'intent_id':intent})
               print('actual_whop_payment_audit:',json.dumps(audit))
+          # Public schema only: discover supported audit and permission inspection endpoints.
+          try:
+              spec=call('https://api.whop.com/api/v1/openapi.json',{})
+              for path,methods in spec.get('paths',{}).items():
+                  if re.search(r'api[_-]?(keys|logs)|permissions|scopes|introspect',path,re.I) and 'get' in methods:
+                      op=methods['get']
+                      print('provider_read_endpoint:',path,'parameters:',[x.get('name') for x in op.get('parameters',[])],'security:',op.get('security'))
+          except Exception: print('public_api_schema_unavailable')
           print('read_only: True')
           PY
