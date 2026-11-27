@@ -2356,6 +2356,11 @@ export default {
         if(raw.length>8192) throw Error('Address request too large');
         body=JSON.parse(raw);
       } catch {return reply({error:'Invalid quote request'},400);}
+      if(!body||typeof body!=='object'||Array.isArray(body))
+        return reply({error:'Invalid quote request'},400);
+      if(body.discountCode!=null&&String(body.discountCode).trim()!=='')
+        return reply({error:'Discount codes are disabled for this checkout',reason:'DISCOUNT_CODES_DISABLED',payment_attempted:false},422);
+      body.discountCode='';
       try {
         const meta=await proxy.json();
         const cfg=config(env);
@@ -4004,8 +4009,7 @@ body{color:var(--checkout-ink)}
     .replace('aria-label="State">','aria-label="State" autocomplete="address-level1">')
     .replace('placeholder="ZIP code">','placeholder="ZIP code" autocomplete="postal-code" inputmode="numeric" maxlength="10">')
     .replace('placeholder="+1">','placeholder="+1" autocomplete="tel">')
-    .replace('placeholder="Discount code" disabled','placeholder="Discount code"')
-    .replace('<button disabled>Apply</button>','<button type="button" id="v26-apply">Apply</button>')
+    .replace('<div class="discount"><input aria-label="Discount code" placeholder="Discount code"><button disabled>Apply</button></div>','')
     .replace('<div class="ship">Shipping methods are not calculated in this preview.</div>', '<div class="ship" id="v26-shipping">Enter your shipping address to calculate delivery options.</div>');
   return rendered.replace('</body>', () => V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT+'</body>');
 }
