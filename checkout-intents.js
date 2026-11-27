@@ -49,6 +49,17 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
        !Number.isSafeInteger(v.quantity)||v.quantity<1))
     return respond(400,'CART_ITEMS_INVALID');
   const items=cart.items.map(v=>({variantId:String(v.variantId),quantity:v.quantity}));
+  const suppliedPrices=quote.line_price_snapshot;
+  const priceEvidence=suppliedPrices?.source==='shopify_storefront_cart_line_cost' &&
+    suppliedPrices.subtotal_cents===subtotal &&
+    Array.isArray(suppliedPrices.items) &&
+    suppliedPrices.items.length===items.length &&
+    items.every(item=>suppliedPrices.items.some(price=>
+      price.variantId===item.variantId && price.quantity===item.quantity &&
+      Number.isSafeInteger(price.unit_price_cents)&&price.unit_price_cents>=0&&
+      price.subtotal_cents===price.quantity*price.unit_price_cents)) &&
+    suppliedPrices.items.reduce((n,row)=>n+row.subtotal_cents,0)===subtotal ?
+      suppliedPrices:null;
   const cartHash=await sha({storeId,items});
   const selectedShipping=(quote.shipping_groups||[]).map(group=>{
     const choice=(group.options||[]).find(x=>x.handle===group.selected_handle);
@@ -86,6 +97,7 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
   const sealedCustomer=await sealCheckoutCustomer(env,quoteHash,form);
   const record={v:2,store:storeId,profile:store.whop_profile,cart_hash:cartHash,
     quote_hash:quoteHash,items,selected_shipping:selectedShipping,
+    ...(priceEvidence?{line_price_snapshot:priceEvidence}:{}),
     sealed_customer:sealedCustomer,
     quote_hash_algorithm:'sha256',currency:'USD',subtotal_cents:subtotal,
     shipping_cents:shipping,tax_cents:tax,discount_cents:discount,
