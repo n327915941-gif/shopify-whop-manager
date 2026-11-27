@@ -88,9 +88,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   let whopLoader = null;
   let whopMountKey = whopNode ? 'sandbox-preview' : null;
   let whopLoadSequence = 0;
-  const originalEmbed = whopNode ?
-    '<div><strong>Whop official payment component</strong><small>Verify delivery and Shopify final amount to enable checkout for this cart.</small></div>' :
-    (q('.embed')?.innerHTML || '');
+  // Never restore stale provider-owned or $1 test UI on quote changes.
+  const originalEmbed='<div><strong>Whop Sandbox</strong><small>The verified Shopify checkout intent must match its own saved Plan. Payments remain disabled during correlation testing.</small></div>';
   if(whopNode) {
     // A provider-owned Sandbox preview was rendered on the server.
     // Its Plan is deliberately unrelated to the Shopify cart total.
@@ -421,8 +420,15 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       });
       const result=await resp.json();
       if(resp.ok && result.ok===true && result.intent_id){
-        prepareInfo.textContent='Shopify checkout intent saved: '+result.intent_id+
-          ' · '+money(result.amount_cents)+' USD · no Whop payment attempted, no Shopify order created.';
+        const planReady=result.state==='variant_created'&&
+          /^plan_[A-Za-z0-9]+$/.test(result.sandbox_variant_id||'')&&
+          result.variant_amount_cents===result.amount_cents;
+        prepareInfo.textContent=planReady?
+          'Shopify checkout intent verified: '+result.intent_id+
+          ' · '+money(result.amount_cents)+' USD · Sandbox Plan '+result.sandbox_variant_id+
+          ' already linked. Payment is not enabled.' :
+          'Shopify checkout intent saved: '+result.intent_id+
+          ' · '+money(result.amount_cents)+' USD · No matching saved Sandbox Plan for this exact ci_. Do not use a Plan from a different checkout.';
         window.dispatchEvent(new CustomEvent('shopify-dynamic-intent-ready',{
           detail:{
             intent_id:result.intent_id,state:result.state||'quoted',
