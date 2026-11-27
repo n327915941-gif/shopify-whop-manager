@@ -2471,7 +2471,7 @@ export default {
         const granted=data.data.currentAppInstallation.accessScopes
           .map(x=>x.handle).filter(x=>typeof x==='string').sort();
         const required=['write_draft_orders','write_orders','read_orders','read_products'];
-        const missing=required.filter(x=>!granted.includes(x));
+        const missing=required.filter(x=>!granted.includes(x)&&!(x.startsWith('read_')&&granted.includes('write_'+x.slice(5))));
         return reply({ok:true,store:id,domain:shop.domain,
           granted_scopes:granted,required_for_current_workflow:required,
           missing_scopes:missing,draft_calculation_scope_granted:granted.includes('write_draft_orders'),
@@ -3145,7 +3145,8 @@ export default {
       const [shopify,whop]=await Promise.all([test('shopify',store),test('whop',profile)]);
       const required=['read_products','read_orders','write_orders','write_draft_orders'];
       const scopes=typeof shopify.scope==='string'?shopify.scope.split(',').map(x=>x.trim()):null;
-      const missing=scopes?required.filter(x=>!scopes.includes(x)):null;
+      // Shopify write scopes include the corresponding read scope.
+      const missing=scopes?required.filter(x=>!scopes.includes(x)&&!(x.startsWith('read_')&&scopes.includes('write_'+x.slice(5)))):null;
       const blockers=[];
       if(environment!=='production')blockers.push('EXPLICIT_PRODUCTION_PROFILE_REQUIRED');
       if(!shopify.connected)blockers.push('SHOPIFY_CONNECTION_UNVERIFIED');
