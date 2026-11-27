@@ -60,7 +60,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const zipHint=document.createElement('p');
   zipHint.id='v27-zip-hint';
   zipHint.style.cssText='font-size:12px;color:#64748b;margin:6px 0';
-  q('input[placeholder="ZIP code"]')?.closest('label')?.after(zipHint);
+  q('input[placeholder="ZIP code"]')?.closest('.row-three')?.after(zipHint);
   const discountStatus=document.createElement('p');
   discountStatus.style.cssText='font-size:12px;color:#666;margin:8px 0';
   discountStatus.id='v102-discount-status';
@@ -151,6 +151,16 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     '<span title="American Express" style="font-size:9px;font-weight:900;line-height:1;background:#2874ba;color:white;border:1px solid #2874ba;border-radius:4px;padding:7px 5px">AMEX</span>'+
     '<span title="Discover" style="font-size:10px;font-weight:800;letter-spacing:-.45px;color:#262626;border:1px solid #e2e5e9;background:white;border-radius:4px;padding:6px 5px;line-height:1">DISCOVER</span>'+
     '</span>';
+  if(firstPaymentSurface?.id==='shopify-early-provider-card'){
+    cardBrands.classList.add('reference-card-heading');
+    const label=cardBrands.firstElementChild;
+    if(label){
+      label.textContent='Credit card';
+      const dot=document.createElement('span');
+      dot.className='reference-selected-dot';dot.setAttribute('aria-hidden','true');
+      label.prepend(dot);
+    }
+  }
   firstPaymentSurface?.before(cardBrands);
 
   const sameBilling=q('#billing-same-as-shipping');
@@ -270,7 +280,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           if(response.ok&&result.ok===true&&result.intent_id===plan.intent&&
              result.amount_cents===plan.amount){
             messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,
-              state:result.state,order_reference:result.order_reference||null});
+              state:result.state,amount_cents:result.amount_cents,order_reference:result.order_reference||null});
             if(result.state==='order_created'||result.state==='review_required')return;
           }else if(response.status===401)break;
         }catch{}
@@ -321,6 +331,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
          !/^ctok_[A-Za-z0-9]{1,160}$/.test(token)||
          tokenAttempted||tokenInFlight)return;
       tokenAttempted=true;tokenInFlight=true;
+      // Freeze the submitted customer and shipping form; its immutable ledger owns the receipt.
+      document.querySelectorAll('.shell .left input,.shell .left select,.shell .discount input,.shell .discount button').forEach(el=>{el.disabled=true;});
       // Token is ephemeral and used once. Do not log, store, or retry it.
       void (async()=>{
         let result;
@@ -360,7 +372,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       const wrapper = document.createElement('div');
       wrapper.style.marginBottom = '8px';
       const h = document.createElement('div');
-      h.textContent = groups.length > 1 ? 'Shipment ' + (group.group_index + 1) : 'Select shipping method';
+      h.textContent = groups.length > 1 ? 'Shipment ' + (group.group_index + 1) : '';
+      if(groups.length===1)h.hidden=true;
       h.style.cssText = 'font-weight:600;margin-bottom:9px';
       wrapper.append(h);
       if(!Array.isArray(group.options)||!group.options.length){
@@ -375,7 +388,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           (group.options.length===1?group.options[0].handle:null);
       for (const option of group.options) {
         const label = document.createElement('label');
-        label.style.cssText = 'display:flex;gap:10px;align-items:center;padding:10px 0;cursor:pointer';
+        label.className='reference-shipping-option';
+        label.style.cssText = 'display:flex;gap:13px;align-items:center;padding:16px 14px;cursor:pointer';
         const radio = document.createElement('input');
         radio.type = 'radio';
         radio.name = 'v26-shipping-' + group.group_index;
@@ -397,7 +411,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         name.textContent = option.title;
         name.style.flex = '1';
         const price = document.createElement('span');
-        price.textContent = money(option.price_cents);
+        price.textContent = 'USD '+money(option.price_cents);
         label.append(radio,name,price);
         wrapper.append(label);
       }
