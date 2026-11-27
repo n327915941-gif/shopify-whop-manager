@@ -333,6 +333,8 @@ check('checkout-variant-payment-evidence.js');
 await import('../tests/checkout-production-evidence.mjs');
 
 await import('../tests/checkout-production-execution-gate.mjs');
+check('production-checkout-settlement.js');
+await import('../tests/production-checkout-settlement.mjs');
 
 check('merchant-preview-ticket.js');
 await import('../tests/storefront-sandbox-entry.mjs');

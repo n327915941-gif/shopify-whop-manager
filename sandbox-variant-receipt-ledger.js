@@ -1,7 +1,8 @@
 // Sandbox-only receipt admission. Verifies Whop payment+variant by fresh API
 // reads, then CAS-records the payment in the existing Shopify shop metafield.
 // No payment creation, orderCreate, webhook queue, or automatic retries.
-import {whopApiBase} from './checkout-environment.js';
+import {whopApiBase,checkoutReleaseState} from './checkout-environment.js';
+import {inspectCheckoutVariantPayment} from './checkout-variant-payment-evidence.js';
 import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.js';
 
 const validCi=id=>/^ci_[a-f0-9]{56}$/.test(String(id||''));
@@ -33,8 +34,8 @@ async function shopifyGql(store,query,variables,fetcher){
   if(!payload?.data||payload.errors?.length)throw Error('SHOPIFY_GRAPHQL_ERRORS');
   return payload.data;
 }
-async function getWhop(profile,type,id,fetcher){
-  const response=await fetcher(whopApiBase(profile,'sandbox')+'/'+type+'/'+
+async function getWhop(profile,type,id,fetcher,environment){
+  const response=await fetcher(whopApiBase(profile,environment)+'/'+type+'/'+
     encodeURIComponent(id),{
       method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
@@ -43,27 +44,32 @@ async function getWhop(profile,type,id,fetcher){
   if(!response.ok)throw Error('WHOP_'+type.toUpperCase()+'_HTTP_'+response.status);
   return response.json();
 }
-export async function admitSandboxVariantReceipt(
-  {storeId,store,profile,intentId,paymentId},fetcher=fetch
+async function admitCheckoutVariantReceipt(
+  {env={},storeId,store,profile,intentId,paymentId},fetcher,environment
 ){
+  const production=environment==='production';
+  const reject=(status,reason,extra={})=>denied(status,reason,{sandbox:!production,...extra});
+  if(production&&!checkoutReleaseState(profile,store,env).production_checkout_enabled)
+    return reject(409,'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED');
   if(!validCi(intentId)||!validPay(paymentId)||
      !/^[A-Za-z0-9_-]{1,64}$/.test(String(storeId||''))||
-     store?.enabled!==true||store?.whop_embed_test_enabled!==true||
-     profile?.enabled!==true||profile?.sandbox!==true||
+     store?.enabled!==true||(!production&&store?.whop_embed_test_enabled!==true)||
+     profile?.enabled!==true||profile?.sandbox!==!production||
      !store?.whop_profile||!profile?.api_key)
-    return denied(409,'SANDBOX_RECEIPT_BINDING_INVALID');
+    return reject(409,'SANDBOX_RECEIPT_BINDING_INVALID');
   let stage='shopify_read';
   try{
     const data=await shopifyGql(store,gqlQuery,{key:intentId},fetcher);
     const field=data.shop?.metafield;
     if(!data.shop?.id||!field?.value||!field?.compareDigest)
-      return denied(404,'SHOPIFY_INTENT_OR_CAS_MISSING');
+      return reject(404,'SHOPIFY_INTENT_OR_CAS_MISSING');
     const record=JSON.parse(field.value);
     if(record.v!==2||record.store!==storeId||
        record.profile!==store.whop_profile||
+       (production?(record.environment!=='production'||record.account_id!==profile.account_id||record.product_id!==profile.product_id):(record.environment!=null&&record.environment!=='sandbox'))||
        !/^[a-f0-9]{64}$/.test(String(record.quote_hash||''))||
        intentId!=='ci_'+record.quote_hash.slice(0,56))
-      return denied(409,'SHOPIFY_INTENT_IDENTITY_MISMATCH');
+      return reject(409,'SHOPIFY_INTENT_IDENTITY_MISMATCH');
     if(['variant_payment_verified','order_created'].includes(record.state)){
       const same=record.payment_id===paymentId&&
         record.variant_amount_cents===record.total_cents&&
@@ -74,35 +80,35 @@ export async function admitSandboxVariantReceipt(
       return same?
         {ok:true,status:200,reused:true,state:record.state,
           intent_id:intentId,payment_id:paymentId,
-          amount_cents:record.total_cents,sandbox:true,receipt_recorded:true,
+          amount_cents:record.total_cents,sandbox:!production,receipt_recorded:true,
           shopify_order_created:record.state==='order_created',automatic_order_sync:false,
           safe_to_create_order:false}:
-        denied(409,'DIFFERENT_OR_INVALID_PAYMENT_ALREADY_RECORDED');
+        reject(409,'DIFFERENT_OR_INVALID_PAYMENT_ALREADY_RECORDED');
     }
-    if(!['variant_created','payment_confirmation_submitted'].includes(record.state))
-      return denied(409,'SHOPIFY_INTENT_LOCKED_OR_ALREADY_USED',{state:record.state});
+    if(production?record.state!=='payment_confirmation_submitted':!['variant_created','payment_confirmation_submitted'].includes(record.state))
+      return reject(409,'SHOPIFY_INTENT_LOCKED_OR_ALREADY_USED',{state:record.state});
     // A confirmed token payment already recorded its provider reference.
     // Do not allow a webhook or browser callback to substitute another pay_.
     if(record.state==='payment_confirmation_submitted'&&
        (record.payment_id!==paymentId||
         record.payment_amount_cents!==record.total_cents||
         record.payment_variant_id!==record.variant_id))
-      return denied(409,'SUBMITTED_PAYMENT_IDENTITY_MISMATCH');
+      return reject(409,'SUBMITTED_PAYMENT_IDENTITY_MISMATCH');
     if(!/^plan_[A-Za-z0-9]+$/.test(String(record.variant_id||''))||
        record.variant_amount_cents!==record.total_cents)
-      return denied(409,'SHOPIFY_VARIANT_AMOUNT_UNVERIFIED');
+      return reject(409,'SHOPIFY_VARIANT_AMOUNT_UNVERIFIED');
     stage='provider_read';
     // Neither read can create a payment. Inspect both independent provider resources.
     const [variant,payment]=await Promise.all([
-      getWhop(profile,'variants',record.variant_id,fetcher),
-      getWhop(profile,'payments',paymentId,fetcher)
+      getWhop(profile,'variants',record.variant_id,fetcher,environment),
+      getWhop(profile,'payments',paymentId,fetcher,environment)
     ]);
     stage='evidence';
-    const evidence=inspectSandboxVariantPayment({
+    const evidence=production?inspectCheckoutVariantPayment({environment,variant,payment,record,profile,intentId,storeId,paymentId}):inspectSandboxVariantPayment({
       variant,payment,record,profile,intentId,storeId,paymentId
     });
     if(!evidence.ok)
-      return denied(409,'SANDBOX_RECEIPT_EVIDENCE_REJECTED',{
+      return reject(409,'SANDBOX_RECEIPT_EVIDENCE_REJECTED',{
         blockers:evidence.blockers,read_only:true
       });
     stage='shopify_cas';
@@ -117,19 +123,22 @@ export async function admitSandboxVariantReceipt(
     }]},fetcher);
     if(written.metafieldsSet?.userErrors?.length||
        !written.metafieldsSet?.metafields?.[0]?.id)
-      return denied(409,'RECEIPT_LEDGER_COMPARE_AND_SET_REJECTED',{
+      return reject(409,'RECEIPT_LEDGER_COMPARE_AND_SET_REJECTED',{
         locked_for_review:true
       });
-    return {ok:true,status:200,state:'variant_payment_verified',sandbox:true,
+    return {ok:true,status:200,state:'variant_payment_verified',sandbox:!production,
       intent_id:intentId,payment_id:paymentId,
       amount_cents:evidence.amount_cents,currency:'USD',
       receipt_recorded:true,shopify_order_created:false,
       automatic_order_sync:false,safe_to_create_order:false,
       next_requirement:'SIGNED_WEBHOOK_AND_ORDER_DEDUP_NOT_YET_IMPLEMENTED'};
   }catch{
-    return denied(503,'SANDBOX_RECEIPT_ADMISSION_UNAVAILABLE',{
+    return reject(503,'SANDBOX_RECEIPT_ADMISSION_UNAVAILABLE',{
       stage,manual_reconciliation_required:stage==='shopify_cas',
       automatic_retry_allowed:false
     });
   }
 }
+
+export async function admitSandboxVariantReceipt(args,fetcher=fetch){return admitCheckoutVariantReceipt(args,fetcher,'sandbox');}
+export async function admitProductionVariantReceipt(args,fetcher=fetch){return admitCheckoutVariantReceipt(args,fetcher,'production');}

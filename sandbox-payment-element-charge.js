@@ -55,7 +55,7 @@ async function executeCheckoutPayment(environment,{
 },fetcher=fetch,now=Math.floor(Date.now()/1000)){
   const fail=(status,reason,stage,extra={})=>paymentFailure(status,reason,stage,{sandbox:environment==='sandbox',...extra});
   const stageBase='preflight';
-  const release=checkoutReleaseState(profile,store);
+  const release=checkoutReleaseState(profile,store,env);
   if(environment==='production'&&!release.production_checkout_enabled)
     return fail(409,'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED',stageBase,{sandbox:false,payment_attempted:false});
   if(environment!==release.environment)
@@ -119,7 +119,7 @@ async function executeCheckoutPayment(environment,{
        variant.billing_type!=='one_time'||
        planPriceCents(variant.initial_price)!==record.total_cents)
       return fail(409,'WHOP_VARIANT_NOT_SAME_ORDER_OR_AMOUNT',stage);
-    if(environment==='production'&&variant.metadata?.shopify_checkout_environment!=='production')
+    if(environment==='production'&&(variant.metadata?.shopify_checkout_environment!=='production'||variant.sandbox===true||variant.test===true||variant.livemode===false))
       return fail(409,'PRODUCTION_VARIANT_ENVIRONMENT_INVALID',stage,{sandbox:false});
     stage='shopify_cas_claim';
     const preparing={...record,state:'payment_confirmation_preparing',
@@ -163,6 +163,7 @@ async function executeCheckoutPayment(environment,{
       {locked_for_review:true});}
     if(!/^pay_[A-Za-z0-9]+$/.test(String(payment?.id||''))||
        payment.account_id!==profile.account_id||
+       (environment==='production'&&(payment.product_id!==profile.product_id||payment.sandbox===true||payment.test===true||payment.livemode===false))||
        payment.variant_id!==record.variant_id||
        cents(payment.presentment_total)!==record.total_cents)
       return fail(409,'WHOP_PAYMENT_RESPONSE_UNVERIFIED',stage,

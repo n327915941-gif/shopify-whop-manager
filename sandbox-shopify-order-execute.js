@@ -20,7 +20,7 @@ const orderFailure=(reason,stage,locked=false)=>({ok:false,reason,stage,sandbox:
   shopify_order_created:false,manual_reconciliation_required:locked,automatic_retry_allowed:false});
 async function executeCheckoutOrder(environment,{env,storeId,store,profile,intentId,paymentId},fetcher=fetch){
   const fail=(reason,stage,locked=false)=>({...orderFailure(reason,stage,locked),sandbox:environment==='sandbox'});
-  const release=checkoutReleaseState(profile,store);
+  const release=checkoutReleaseState(profile,store,env);
   if(environment==='production'&&!release.production_checkout_enabled)
     return fail('AUTHORIZED_PRODUCTION_RELEASE_REQUIRED','gate');
   if((environment==='sandbox'&&(env?.WHOP_SANDBOX_ORDER_WRITE_ENABLED!=='true'||store?.whop_sandbox_order_write_enabled!==true||store?.whop_embed_test_enabled!==true))||
