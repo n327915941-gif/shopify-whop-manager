@@ -1575,6 +1575,38 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                }catch(e){if(generation===acceptanceGeneration)outcome.textContent='验收未完成：'+String(e.message||'请求失败');}
                finally{if(generation===acceptanceGeneration){renderButton.disabled=false;quoteButton.disabled=false;}}
              }
+             const autoQuote=document.createElement('button');autoQuote.type='button';autoQuote.textContent='自动验收实际商品、运费和税费';
+             autoQuote.addEventListener('click',async()=>{
+               if(getToken()!==adminToken||$('accounts').hidden)return;
+               const generation=++acceptanceGeneration;
+               autoQuote.disabled=true;renderButton.disabled=true;quoteButton.disabled=true;
+               outcome.textContent='正在通过当前管理员会话计算实际 Shopify 报价…';
+               const reports=[];
+               try{
+                 for(const place of [{address1:'200 N Spring St',city:'Los Angeles',provinceCode:'CA',zip:'90012'},{address1:'1221 SW 4th Ave',city:'Portland',provinceCode:'OR',zip:'97204'}]){
+                   if(generation!==acceptanceGeneration||getToken()!==adminToken||$('accounts').hidden)return;
+                   const form={...place,firstName:'Checkout',lastName:'QA',email:'checkout-qa@example.com',address2:'',phone:'',discountCode:'',billingSameAsShipping:true,shippingHandles:[]};
+                   const response=await fetch('/admin/production-cart-acceptance',{method:'POST',cache:'no-store',redirect:'error',
+                     headers:{Authorization:'Bearer '+adminToken,'Content-Type':'application/json'},
+                     body:JSON.stringify({store_id:store.id,auto_sample:true,form})});
+                   const result=await response.json();
+                   if(generation!==acceptanceGeneration||getToken()!==adminToken||$('accounts').hidden)return;
+                   if(!response.ok||result.ok!==true||result.payment_attempted!==false||result.order_created!==false||result.whop_address_sent!==false){
+                     reports.push({state:place.provinceCode,http_status:response.status,reason:result.reason||result.error||'ACCEPTANCE_FAILED'});continue;
+                   }
+                   const q=result.quote;
+                   fullPreview.srcdoc=result.checkout_html;fullPreview.hidden=false;
+                   reports.push({state:place.provinceCode,actual_catalog_verified:result.catalog_verified===true,
+                     shipping_options:(q.shipping_groups||[]).map(g=>g.options.length),subtotal_cents:q.subtotal_cents,shipping_cents:q.shipping_cents,tax_cents:q.tax_cents,total_cents:q.total_cents,
+                     total_estimated:q.total_estimated,quote_verified:q.payment_reconciliation_ready===true,
+                     address_mapping_verified:result.address_mapping_verified===true,quote_blockers:q.quote_blockers,
+                     draft_quote_status:q.draft_quote_status||null,payment_attempted:false,order_created:false});
+                 }
+                 outcome.textContent=JSON.stringify({all_quotes_verified:reports.length===2&&reports.every(r=>r.quote_verified===true),results:reports},null,2);
+               }catch{outcome.textContent='自动验收请求失败；未确认最终金额。'+String.fromCharCode(10)+JSON.stringify(reports,null,2);}
+               finally{autoQuote.disabled=false;if(generation===acceptanceGeneration){renderButton.disabled=false;quoteButton.disabled=false;}}
+             });
+             acceptance.append(autoQuote);
              renderButton.addEventListener('click',()=>void acceptCart(false));
              quoteButton.addEventListener('click',()=>void acceptCart(true));
              // Test transport using synthetic QA addresses, never buyer PII.
