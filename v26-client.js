@@ -71,7 +71,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         iconLink('Account','/account','account',actions);
         const cart=iconLink('Cart','/cart','cart',actions);
         // Counts come from the server-verified checkout line quantities, not a fixed value.
-        const count=[...document.querySelectorAll('.shell .items .qty')].reduce((sum,node)=>{
+        const liveCount=document.documentElement.dataset.checkoutCartCount;
+        const count=liveCount!==undefined?Number(liveCount):[...document.querySelectorAll('.shell .items .qty')].reduce((sum,node)=>{
           const n=Number(node.textContent.trim());return sum+(Number.isSafeInteger(n)&&n>0?n:0);
         },0);
         if(count>0){const badge=create('span',String(count),cart);badge.className='checkout-theme-cart-count';badge.setAttribute('aria-hidden','true');cart.setAttribute('aria-label','Cart, '+count+' items');}
@@ -348,6 +349,78 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     let verifiedTokenPlan=null;
     let tokenAttempted=false;
     let tokenInFlight=false;
+    // Reconcile only purchased storefront lines, after verified payment AND order.
+    // Capture line keys before payment, never blindly clear a changed cart.
+    const purchasedMap=items=>{
+      if(!Array.isArray(items)||!items.length||items.length>100)return null;
+      const map=new Map();
+      for(const item of items){
+        const id=String(item.variant_id||''),n=Number(item.quantity);
+        if(!/^\d{1,20}$/.test(id)||!Number.isSafeInteger(n)||n<1||n>10000)return null;
+        map.set(id,(map.get(id)||0)+n);
+      }
+      return map;
+    };
+    const equalPurchased=(a,b)=>!!a&&!!b&&a.size===b.size&&[...a].every(([id,n])=>b.get(id)===n);
+    const readCart=async()=>{
+      const response=await fetch('/cart.js',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(5000)});
+      if(!response.ok)throw Error('Cart read failed');
+      const cart=await response.json();
+      if(typeof cart.token!=='string'||!cart.token||!Array.isArray(cart.items))throw Error('Cart identity unavailable');
+      return cart;
+    };
+    const expectedCart=purchasedMap([...document.querySelectorAll('.shell [data-purchased-variant]')].map(el=>({
+      variant_id:el.dataset.purchasedVariant,quantity:Number(el.dataset.purchasedQuantity)
+    })));
+    let cartBeforePayment=null;
+    let cartCleanupAttempted=false;
+    const captureCart=async()=>{
+      if(!expectedCart)return null;
+      try{
+        const cart=await readCart();
+        if(!equalPurchased(expectedCart,purchasedMap(cart.items)))return null;
+        if(cart.items.some(x=>typeof x.key!=='string'||!x.key)||new Set(cart.items.map(x=>x.key)).size!==cart.items.length)return null;
+        return cart;
+      }catch{return null;}
+    };
+    const refreshCartBadge=count=>{
+      if(!Number.isSafeInteger(count)||count<0)return;
+      document.documentElement.dataset.checkoutCartCount=String(count);
+      const cart=q('.checkout-theme-cart');
+      if(!cart)return;
+      cart.querySelector('.checkout-theme-cart-count')?.remove();
+      cart.setAttribute('aria-label',count?'Cart, '+count+' items':'Cart, empty');
+      if(count){
+        const badge=document.createElement('span');badge.className='checkout-theme-cart-count';
+        badge.textContent=String(count);badge.setAttribute('aria-hidden','true');cart.append(badge);
+      }
+    };
+    const reconcilePaidCart=async result=>{
+      if(cartCleanupAttempted||result.state!=='order_created'||result.shopify_order_created!==true||result.payment_verified!==true)return false;
+      cartCleanupAttempted=true;
+      if(!equalPurchased(expectedCart,purchasedMap(result.purchased_items)))return false;
+      try{
+        const before=await cartBeforePayment;
+        if(!before)return false;
+        const current=await readCart();
+        if(current.token!==before.token)return false;
+        const byKey=new Map(current.items.map(item=>[item.key,item]));
+        const updates=Object.create(null);
+        for(const old of before.items){
+          const item=byKey.get(old.key);
+          if(!item||String(item.variant_id)!==String(old.variant_id)||!Number.isSafeInteger(item.quantity)||item.quantity<old.quantity)return false;
+          updates[old.key]=item.quantity-old.quantity;
+        }
+        const response=await fetch('/cart/update.js',{method:'POST',credentials:'same-origin',cache:'no-store',
+          signal:AbortSignal.timeout(5000),headers:{'Content-Type':'application/json'},body:JSON.stringify({updates})});
+        if(!response.ok)return false;
+        const updated=await response.json();
+        if(!Number.isSafeInteger(updated.item_count)||updated.item_count<0)return false;
+        refreshCartBadge(updated.item_count);
+        return true;
+      }catch{return false;}
+    };
+
     // UI only. The existing verified token and settlement gates remain unchanged.
     const progress=document.createElement('div');
     progress.id='whop-payment-progress';
@@ -391,6 +464,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       make('p','Order '+(receipt?.order_name||result.order_reference),root);
       make('p','Your payment is verified and your order is confirmed.',root);
       make('p','Sandbox test order — no real charge or fulfillment.',root);
+      if(result.cart_updated===false)make('p','Your order is confirmed. Your cart could not be updated automatically; please review it before ordering again.',root);
       const grid=make('div',null,root);grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px;margin:24px 0';
       const panel=title=>{const el=make('section',null,grid);el.style.cssText='border:1px solid #d9e2ea;border-radius:12px;padding:20px;min-width:0';make('h2',title,el).style.fontSize='18px';return el;};
       const details=panel('Order details');
@@ -433,7 +507,14 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
              result.amount_cents===plan.amount){
             messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,
               state:result.state,amount_cents:result.amount_cents,order_reference:result.order_reference||null});
-            if(result.state==='order_created'||result.state==='review_required'){hideProgress();if(result.state==='order_created')showReceipt(result);return;}
+            if(result.state==='order_created'||result.state==='review_required'){
+              if(result.state==='order_created'){
+                showProgress('Order confirmed. Updating your cart…');
+                const cartUpdated=await reconcilePaidCart(result);
+                showReceipt({...result,cart_updated:cartUpdated});
+              }
+              hideProgress();return;
+            }
             if(result.state==='payment_verified')showProgress('Payment verified. Confirming your order…');
           }else if(response.status===401)break;
         }catch{}
@@ -485,6 +566,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
          !/^ctok_[A-Za-z0-9]{1,160}$/.test(token)||
          tokenAttempted||tokenInFlight)return;
       tokenAttempted=true;tokenInFlight=true;
+      cartBeforePayment=captureCart();
       clearTimeout(preparationTimer);
       showProgress('Submitting your payment…');
       // Freeze the submitted customer and shipping form; its immutable ledger owns the receipt.
