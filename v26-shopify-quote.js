@@ -1,3 +1,4 @@
+import {snapshotShopifyCartLinePrices} from './shopify-line-price-snapshot.js';
 // Shopify Storefront Cart quotes for V26 (no Whop charge, no Shopify order).
 // Uses each store's own Storefront token. Never trust browser-supplied totals.
 const CART_FIELDS = `fragment V26CartQuote on Cart {
@@ -15,6 +16,10 @@ const CART_FIELDS = `fragment V26CartQuote on Cart {
   }
   lines(first: 25) {
     edges { node { quantity merchandise { ... on ProductVariant { id } }
+      cost {
+        amountPerQuantity { amount currencyCode }
+        subtotalAmount { amount currencyCode }
+      }
       discountAllocations(lineLevelOnly:false) { discountedAmount { amount currencyCode } }
     } }
   }
@@ -158,6 +163,11 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
     },0);
   }
   const subtotal_cents=moneyUSD(cartResult.cost?.subtotalAmount);
+  // Optional independently reconciled source pricing evidence for future
+  // paid-order preparation. Missing/mismatched prices never fabricate rows.
+  const line_price_snapshot=snapshotShopifyCartLinePrices(
+    cartResult,cart.items,subtotal_cents
+  );
   const total_cents=moneyUSD(cartResult.cost?.totalAmount);
   const estimate=cartResult.cost?.totalAmountEstimated!==false;
   const taxValue=cartResult.cost?.totalTaxAmount;
@@ -191,6 +201,7 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
   return {
     ready:shipping_complete && !estimate && discount.status!=='invalid_or_inapplicable',
     currency:'USD',subtotal_cents,total_cents,shipping_cents,
+    line_price_snapshot,
     total_estimated:estimate,shipping_complete,
     quote_blockers,quote_diagnostics:{
       shipping_selected:shipping_complete,
