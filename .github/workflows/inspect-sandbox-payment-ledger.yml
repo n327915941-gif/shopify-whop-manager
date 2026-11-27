@@ -62,6 +62,11 @@ jobs:
           # Public schema only: discover supported audit and permission inspection endpoints.
           try:
               spec=call('https://api.whop.com/api/v1/openapi.json',{})
+              op=spec.get('paths',{}).get('/permissions',{}).get('get',{})
+              print('permissions_query_schema:',json.dumps(op.get('parameters',[])))
+              schema=op.get('responses',{}).get('200',{}).get('content',{}).get('application/json',{}).get('schema',{})
+              if '$ref' in schema: schema=spec.get('components',{}).get('schemas',{}).get(schema['$ref'].split('/')[-1],{})
+              print('permissions_response_schema:',json.dumps(schema))
               for path,methods in spec.get('paths',{}).items():
                   if re.search(r'api[_-]?(keys|logs)|permissions|scopes|introspect',path,re.I) and 'get' in methods:
                       op=methods['get']
