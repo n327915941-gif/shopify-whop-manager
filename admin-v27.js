@@ -1009,6 +1009,15 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          ' · 动态结账标记 '+(page.accelerated_checkout_markers?'发现':'未发现'));
        themeOutput.append(p);
      }
+     if(data.storefront_access_denied){const p=document.createElement('p');p.textContent='店铺拒绝服务器读取（HTTP 403），这不代表主题不兼容。';themeOutput.append(p);}
+     const check=data.admin_theme_check;
+     if(check&&check.status!=='not_needed'){
+       const p=document.createElement('p');
+       p.textContent=check.status==='published_theme_verified'?'已通过 Shopify Admin API 识别当前发布主题：'+check.theme.name:
+         check.status==='permission_required'?'当前应用缺少 read_themes 只读授权。请通过 Shopify 正常授权流程添加权限；不会自动修改主题。':
+         'Admin API 主题检测未完成：'+check.status;
+       themeOutput.append(p);
+     }
      const note=document.createElement('p');note.textContent='仅检查服务端 HTML 标记，不代表动态 Quick View 或付款功能已通过。主题检测 App Embed 需在各店铺当前主题中单独启用。';themeOutput.append(note);
      if(professional){const pre=document.createElement('pre');pre.textContent=JSON.stringify(data,null,2);themeOutput.append(pre);}
    }catch{themeOutput.textContent='主题检测失败，请检查店铺访问状态及管理员登录。';}
