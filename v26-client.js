@@ -241,6 +241,12 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     },whopFrameOrigin);
   };
   if(whopFrame){
+    window.addEventListener('message',event=>{
+      if(event.origin!==whopFrameOrigin||event.source!==whopFrame.contentWindow||
+         event.data?.kind!=='whop-card-layout-height-v1')return;
+      const h=event.data.height;
+      if(Number.isSafeInteger(h)&&h>=80&&h<=1000)whopFrame.style.height=h+'px';
+    });
     whopFrame.addEventListener('load',sendWhopBilling);
     document.addEventListener('input',event=>{
       if(event.target?.matches('input,select'))sendWhopBilling();
