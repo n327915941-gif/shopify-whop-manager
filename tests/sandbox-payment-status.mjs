@@ -20,6 +20,32 @@ const provider=r=>async(url,opts)=>{
   const body=JSON.parse(opts.body);assert.match(body.query,/^query/);assert.equal(body.variables.key,intentId);
   return Response.json({data:{shop:{metafield:{value:JSON.stringify(r)}}}});
 };
+const detailedProvider=async(url,opts)=>{
+  if(url.includes('sandbox-api.whop.com')){
+    assert.equal(opts.method,'GET');
+    return Response.json({id:record.payment_id,company:{id:'biz_Test'},status:'paid',substatus:'succeeded',
+      payment_instrument:{card:{brand:'visa',last4:'4242',number:'never-expose-pan',cvc:'never-expose-cvc'}}});
+  }
+  const body=JSON.parse(opts.body);
+  if(body.variables?.id===record.shopify_order_id){
+    const money=amount=>({shopMoney:{amount,currencyCode:'USD'}});
+    return Response.json({data:{order:{id:record.shopify_order_id,name:'#1001',email:'buyer@example.com',
+      shippingAddress:{name:'Test Buyer',address1:'123 Test Street',city:'Test City',province:'California',zip:'90001',country:'United States'},
+      billingAddress:null,subtotalPriceSet:money('49.99'),totalShippingPriceSet:money('15.00'),totalTaxSet:money('0.00'),
+      totalDiscountsSet:money('0.00'),totalPriceSet:money('64.99'),
+      shippingLines:{nodes:[{title:'Express'}],pageInfo:{hasNextPage:false}},
+      lineItems:{nodes:[{title:'Test product',variantTitle:'Blue',quantity:1,discountedTotalSet:money('49.99'),image:{url:'https://cdn.shopify.com/test.png'}}],pageInfo:{hasNextPage:false}}}}});
+  }
+  return provider(record)(url,opts);
+};
+const details=await readSandboxPaymentStatus({...args,profile:{...profile,account_id:'biz_Test',api_key:'secret-test'}},detailedProvider,now);
+assert.equal(details.receipt?.order_name,'#1001');
+assert.equal(details.receipt?.items[0]?.quantity,1);
+assert.equal(details.receipt?.shipping_address?.zip,'90001');
+assert.deepEqual(details.receipt?.card,{brand:'visa',last4:'4242'});
+assert.equal(JSON.stringify(details).includes('never-expose-pan'),false);
+assert.equal(JSON.stringify(details).includes('never-expose-cvc'),false);
+assert.equal(JSON.stringify(details).includes('secret-test'),false);
 const actual=await readSandboxPaymentStatus(args,provider(record),now);
 assert.equal(actual.ok,true);assert.equal(actual.payment_verified,true);
 assert.equal(actual.shopify_order_created,true);assert.equal(actual.order_reference,'7140437721159');
