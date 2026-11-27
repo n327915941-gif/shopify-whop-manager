@@ -37,6 +37,7 @@ function App(){
   const [tokenSubmitted,setTokenSubmitted]=useState(false);
   const [settlement,setSettlement]=useState(null);
   const submittedIntent=React.useRef(null);
+  const parentOwnsOutcome=React.useRef(false);
   React.useEffect(()=>{
     if(!billingAcceptance||window.parent===window)return;
     const receive=event=>{
@@ -59,7 +60,7 @@ function App(){
         setVerifiedAmountCents(null);
         setVerifiedIntent(null);
         setTokenSubmitted(event.data.payment_locked===true);
-        setStatus(event.data.payment_locked===true?'Payment submitted; do not retry.':'');
+        setStatus(event.data.payment_locked===true&&!parentOwnsOutcome.current?'Payment submitted; do not retry.':'');
         return;
       }
       if(event.data?.kind==='shopify-whop-verified-amount-v1'){
@@ -69,7 +70,7 @@ function App(){
         setVerifiedAmountCents(cents);
         setVerifiedIntent(event.data.intent_id);
         setTokenSubmitted(event.data.payment_locked===true);
-        setStatus(event.data.payment_locked===true?'Payment submitted; do not retry.':'');
+        setStatus(event.data.payment_locked===true&&!parentOwnsOutcome.current?'Payment submitted; do not retry.':'');
         return;
       }
       if(event.data?.kind==='shopify-whop-settlement-v1'){
@@ -81,6 +82,8 @@ function App(){
           setStatus('');
         }else if(event.data.state==='payment_verified'){
           setStatus('Payment confirmed. Creating your order…');
+        }else if(event.data.parent_outcome_visible===true&&['payment_failed','review_required','pending_timeout'].includes(event.data.state)){
+          parentOwnsOutcome.current=true;setStatus('');
         }else if(event.data.state==='payment_failed'){
           setStatus('Whop reported that the payment was unsuccessful. No order has been confirmed. Contact the store before another attempt.');
         }else if(event.data.state==='review_required'){
@@ -92,6 +95,7 @@ function App(){
       }
       if(event.data?.kind==='shopify-whop-token-result-v1'){
         if(!submittedIntent.current||event.data.intent_id!==submittedIntent.current)return;
+        if(event.data.parent_outcome_visible===true&&event.data.ok!==true){parentOwnsOutcome.current=true;setStatus('');return;}
         setStatus(event.data.ok===true?
           (productionPayment?'Payment submitted. Waiting for independent receipt verification.':'Sandbox payment submitted. Waiting for independent receipt verification.'):
           (productionPayment?'Payment outcome requires review. Do not retry this payment.':'Sandbox payment outcome requires review. Do not retry this payment.'));

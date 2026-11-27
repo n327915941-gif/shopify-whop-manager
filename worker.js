@@ -4786,6 +4786,9 @@ body{color:var(--checkout-ink)}
       '<p style="display:none">Whop-hosted Sandbox card fields. Payment is unavailable until the final Shopify total is verified.</p>'+
       '</div>';
     rendered=rendered.replace('<div class="payment-slot">',frame+'<div class="payment-slot">');
+    // The official token card is already above this legacy placeholder.
+    // Keep the DOM for old scripts, but never display a second checkout surface.
+    if(storeBrand?.productionLive||storeBrand?.tokenPayEnabled)rendered=rendered.replace('</style>','.shell .payment-slot{display:none!important}</style>');
   }
   rendered=rendered
     .replace('<section class="express">','<section class="express" hidden>')

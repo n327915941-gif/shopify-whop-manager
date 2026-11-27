@@ -154,11 +154,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   paymentHint.style.display='none';
   payment?.before(paymentHint);
   const setStatus=(message,state='waiting')=>{
+    if(paymentOutcomeVisible)message='';
     status.textContent=message;
     status.dataset.state=state;
     status.style.display=message?'block':'none';
   };
   const setPaymentHint=(message,state='waiting')=>{
+    if(paymentOutcomeVisible)message='';
     paymentHint.textContent=message;
     paymentHint.dataset.state=state;
     paymentHint.style.display=message?'block':'none';
@@ -166,6 +168,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const methods = new Map();
   let shippingHandles = [];
   let busy = false;
+  let paymentAttemptLocked=false;
+  let paymentOutcomeVisible=false;
   let pendingQuote = false;
   let lastQuote = null;
   let quoteSequence = 0;
@@ -276,7 +280,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   let billingPrepareTimer=null;
   let billingRevision=0;
   function scheduleBillingIntent(){
-    if(quoteOnly)return;
+    if(quoteOnly||paymentAttemptLocked)return;
     // A changed billing address changes the immutable ci_ identity even when
     // shipping and taxes are unchanged. Never keep an older payable plan open.
     billingRevision++;
@@ -348,6 +352,16 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     const productionToken=q('#shopify-early-provider-card')?.dataset.productionTokenPayEnabled==='true';
     let tokenAttempted=false;
     let tokenInFlight=false;
+    const frozenFields=new Set();
+    const freezeBuyerFields=()=>{
+      for(const el of document.querySelectorAll('.shell .left input,.shell .left select,.shell .discount input,.shell .discount button')){
+        if(!el.disabled){frozenFields.add(el);el.disabled=true;}
+      }
+    };
+    const restoreBuyerFields=()=>{
+      for(const el of frozenFields)if(el.isConnected)el.disabled=false;
+      frozenFields.clear();
+    };
     // Reconcile only purchased storefront lines, after verified payment AND order.
     const directBuyNow=new URLSearchParams(location.search).get('buy_now')==='1';
     // Capture line keys before payment, never blindly clear a changed cart.
@@ -513,17 +527,30 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if(window.parent!==window&&new URLSearchParams(location.search).get('checkout_frame')==='1')back.target='_top';
       shell.replaceWith(root);root.focus();
     };
-    // Visible parent-page outcome, even if the embedded frame has scrolled away.
+    // Single prominent buyer-facing outcome. Restore editable details only
+    // when the exact provider payment reports a failure. Never unlock payment.
     const showPaymentOutcome=state=>{
       hideProgress();
+      paymentOutcomeVisible=true;
+      setStatus('');setPaymentHint('');
+      if(state==='payment_failed')restoreBuyerFields();
       const messages={
-        payment_failed:'Payment was reported unsuccessful by Whop. No order has been confirmed. Please contact the store before attempting another payment.',
-        review_required:'Payment outcome requires review. Do not submit another payment. Please contact the store.',
-        pending_timeout:'Payment confirmation is taking longer than expected. Your payment may still be processing. Do not pay again; contact the store to check its status.'
+        payment_failed:['Payment unsuccessful','Whop reported that this payment was unsuccessful. No order has been confirmed. You may edit your delivery and billing details. Contact the store to verify the payment before making another attempt.'],
+        review_required:['Payment needs review','We could not confirm the payment outcome. Please contact the store. Do not submit another payment.'],
+        pending_timeout:['Payment confirmation pending','Your payment may still be processing. Please contact the store to check its status. Do not pay again.']
       };
-      setPaymentHint(messages[state]||messages.review_required,'error');
-      setStatus(messages[state]||messages.review_required,'error');
-      q('#v102-payment-hint')?.scrollIntoView({block:'nearest',behavior:'smooth'});
+      const [title,body]=messages[state]||messages.review_required;
+      let banner=q('#checkout-payment-outcome');
+      if(!banner){
+        banner=document.createElement('div');banner.id='checkout-payment-outcome';banner.setAttribute('role','alert');banner.tabIndex=-1;
+        banner.style.cssText='box-sizing:border-box;border:1px solid #d92d20;border-left:4px solid #b42318;background:#fff3f2;color:#842029;border-radius:8px;padding:14px 16px;margin:12px 0 16px;font:14px/1.55 system-ui,sans-serif;overflow-wrap:anywhere';
+        q('#whop-card-brands')?.before(banner);
+        if(!banner.isConnected)whopFrame.parentElement.before(banner);
+      }
+      const heading=document.createElement('strong');heading.style.cssText='display:block;font-size:16px;margin:0 0 5px';heading.textContent=title;
+      const detail=document.createElement('div');detail.textContent=body;
+      banner.replaceChildren(heading,detail);banner.focus({preventScroll:true});
+      banner.scrollIntoView({block:'nearest',behavior:'smooth'});
     };
     // Status polling is read-only and never retries a payment POST.
     const pollSettlement=async plan=>{
@@ -542,7 +569,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           if(response.ok&&result.ok===true&&result.intent_id===plan.intent&&
              result.amount_cents===plan.amount){
             messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,
-              state:result.state,amount_cents:result.amount_cents,order_reference:result.order_reference||null});
+              state:result.state,amount_cents:result.amount_cents,order_reference:result.order_reference||null,
+              parent_outcome_visible:['review_required','payment_failed'].includes(result.state)});
             if(['order_created','review_required','payment_failed'].includes(result.state)){
               if(result.state==='order_created'){
                 showProgress('Order confirmed. Updating your cart…');
@@ -559,7 +587,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         await new Promise(resolve=>setTimeout(resolve,3000));
       }
       showPaymentOutcome('pending_timeout');
-      messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'pending_timeout'});
+      messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'pending_timeout',parent_outcome_visible:true});
     };
     const messageFrame=data=>whopFrame.contentWindow?.postMessage(data,whopFrameOrigin);
     window.addEventListener('shopify-whop-token-plan-invalidated',()=>{
@@ -603,12 +631,12 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if(!plan||event.data.intent_id!==plan.intent||
          !/^ctok_[A-Za-z0-9]{1,160}$/.test(token)||
          tokenAttempted||tokenInFlight)return;
-      tokenAttempted=true;tokenInFlight=true;
+      tokenAttempted=true;tokenInFlight=true;paymentAttemptLocked=true;
       cartBeforePayment=captureCart();
       clearTimeout(preparationTimer);
       showProgress('Submitting your payment…');
       // Freeze the submitted customer and shipping form; its immutable ledger owns the receipt.
-      document.querySelectorAll('.shell .left input,.shell .left select,.shell .discount input,.shell .discount button').forEach(el=>{el.disabled=true;});
+      freezeBuyerFields();
       // Token is ephemeral and used once. Do not log, store, or retry it.
       void (async()=>{
         let result;
@@ -631,7 +659,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           tokenInFlight=false;
           messageFrame({kind:'shopify-whop-token-result-v1',
             intent_id:plan.intent,ok:result?.ok===true,
-            reason:result?.reason||null,
+            reason:result?.reason||null,parent_outcome_visible:result?.ok!==true&&result?.reason!=='PAYMENT_OUTCOME_UNKNOWN_DO_NOT_RETRY',
             payment_id:result?.ok===true?result.payment_id||null:null});
           if(result?.ok===true){showProgress('Verifying your payment…');void pollSettlement(plan);}
           else if(result?.reason==='PAYMENT_OUTCOME_UNKNOWN_DO_NOT_RETRY'){
@@ -873,6 +901,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       setStatus(data.total_estimated?'Shopify total is estimated.':data.payment_reconciliation_ready?'':'Shopify quote is not fully verified.',data.payment_reconciliation_ready?'verified':'waiting');
       return;
     }
+    if(paymentAttemptLocked){prepare.disabled=true;setStatus('');setPaymentHint('');return;}
     if(productionLive){
       setStatus(data.payment_reconciliation_ready?'Preparing secure payment…':'Waiting for the verified Shopify final amount.');
       return;
@@ -957,7 +986,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       // Verified quotes automatically prepare their one-time Shopify ci_.
       // No charge occurs here; only the separately verified Whop plan can
       // mount genuine provider card fields. Never auto-retry unknown outcomes.
-      if(!quoteOnly && !prepare.disabled && billingComplete() && data.payment_reconciliation_ready===true &&
+      if(!quoteOnly && !paymentAttemptLocked && !prepare.disabled && billingComplete() && data.payment_reconciliation_ready===true &&
          data.total_estimated===false && !(data.quote_blockers||[]).length){
         const verifiedKey=JSON.stringify({total:data.total_cents,
           buyer:{...fieldData(),...billingSnapshot()},shippingHandles:[...shippingHandles],
@@ -979,7 +1008,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     }
   }
   prepare.addEventListener('click',async()=>{
-    if(quoteOnly || prepare.disabled || !lastQuote?.payment_reconciliation_ready)return;
+    if(quoteOnly || paymentAttemptLocked || prepare.disabled || !lastQuote?.payment_reconciliation_ready)return;
     if(!billingComplete()){
       prepareInfo.textContent='Complete the separate billing address before continuing.';
       q('#billing-address-fields input:invalid')?.focus();return;
@@ -995,7 +1024,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
       });
       const result=await resp.json();
-      if(preparedBillingRevision!==billingRevision||(productionLive&&preparedQuoteSequence!==quoteSequence)){
+      if(paymentAttemptLocked||preparedBillingRevision!==billingRevision||(productionLive&&preparedQuoteSequence!==quoteSequence)){
         prepareInfo.textContent='Billing address changed while preparing. The old checkout will not be used.';
         return;
       }
@@ -1035,7 +1064,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     }catch{
       prepareInfo.textContent='Checkout intent state is uncertain. Do not retry payment; refresh status first.';
     }finally{
-      prepare.disabled=!(lastQuote?.ready && lastQuote.payment_reconciliation_ready &&
+      prepare.disabled=paymentAttemptLocked||!(lastQuote?.ready && lastQuote.payment_reconciliation_ready &&
         lastQuote.total_estimated===false);
       // If billing changed during an in-flight server write, the old response
       // was discarded. The new ci_ needs a fresh confirmation cycle.

@@ -121,3 +121,27 @@ for(const environment of ['sandbox','production']){
  assert.ok(providerReads>=9);
 }
 console.log('PASS both environments: verified failure status, cancellation, identity mismatches, pending and no writes or retry');
+
+
+// Exercise the actual parent outcome renderer and field-freeze code in isolation.
+const {V26_CLIENT_SCRIPT}=await import('../v26-client.js');
+const extract=(a,b)=>{const i=V26_CLIENT_SCRIPT.indexOf(a),j=V26_CLIENT_SCRIPT.indexOf(b,i);assert.ok(i>=0&&j>i);return V26_CLIENT_SCRIPT.slice(i,j);};
+const freeze=extract('    const frozenFields=new Set();','    // Reconcile only purchased storefront lines');
+const outcome=extract('    const showPaymentOutcome=state=>{','    // Status polling is read-only');
+const el=(disabled=false)=>({disabled,isConnected:true});
+const fields=[el(),el(),el(true)];
+let banner=null,progressHidden=0,focused=0;
+const documentFixture={querySelectorAll:()=>fields,createElement:()=>({
+ style:{},isConnected:false,setAttribute(){},replaceChildren(...children){this.children=children;},
+ focus(){focused++;},scrollIntoView(){}})};
+const query=s=>s==='#checkout-payment-outcome'?banner:s==='#whop-card-brands'?{before(node){banner=node;node.isConnected=true;}}:null;
+const run=new Function('document','q','hideProgress','setStatus','setPaymentHint',
+ 'let paymentOutcomeVisible=false;'+freeze+outcome+';return {freezeBuyerFields,showPaymentOutcome};');
+const ui=run(documentFixture,query,()=>progressHidden++,()=>{},()=>{});
+ui.freezeBuyerFields();assert.ok(fields.every(x=>x.disabled));
+ui.showPaymentOutcome('pending_timeout');assert.ok(fields.every(x=>x.disabled));
+ui.showPaymentOutcome('payment_failed');assert.equal(fields[0].disabled,false);assert.equal(fields[1].disabled,false);assert.equal(fields[2].disabled,true);
+assert.equal(banner.children[0].textContent,'Payment unsuccessful');assert.equal(progressHidden,2);assert.equal(focused,2);
+assert.match(V26_CLIENT_SCRIPT,/paymentAttemptLocked\|\|prepare\.disabled/);
+assert.match(V26_CLIENT_SCRIPT,/tokenAttempted\|\|tokenInFlight/);
+console.log('PASS failed-payment form restoration, single accessible outcome and retained payment lock; unknown outcomes remain frozen');
