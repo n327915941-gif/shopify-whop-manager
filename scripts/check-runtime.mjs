@@ -171,6 +171,16 @@ if(!worker.includes("u.pathname==='/admin/payment-element-preview-link'")||
  throw Error('Authenticated one-click genuine Sandbox card-field pilot link missing');
 console.log('PASS Sandbox manager opens dedicated real Whop card field preview without charging');
 
+if(!worker.includes('id="shopify-early-provider-card"')||
+   !worker.includes('src="'+ " '+ "v26Escape(url)")||
+   !worker.includes('paymentPreviewAccount:firstPaintAccount')||
+   !dynamic.includes("earlyProviderCard.style.display='none'")||
+   !dynamic.includes("earlyProviderCard.style.display=''")||
+   !worker.includes('Whop-hosted Sandbox card fields. Payment is unavailable until the final Shopify total is verified.'))
+ throw Error('Real first-paint Whop hosted collection surface not connected to Shopify preview');
+console.log('PASS Shopify checkout serves genuine, input-only Whop Sandbox fields at first paint');
+
+
 if(!client.includes('lastAutoPreparedQuoteKey')||
    !client.includes('lastAutoPreparedQuoteKey!==verifiedKey')||
    !client.includes('lastQuote===data && !prepare.disabled')||
