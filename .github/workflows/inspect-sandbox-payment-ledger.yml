@@ -18,10 +18,17 @@ jobs:
           python3 - <<'PY'
           import os,json,re,urllib.request,urllib.error,hmac,hashlib,time
           def call(url,headers,body=None):
-              req=urllib.request.Request(url,headers=headers,data=json.dumps(body).encode() if body is not None else None)
+              req=urllib.request.Request(url,headers={**headers,'User-Agent':'undici','Accept':'application/json'},data=json.dumps(body).encode() if body is not None else None)
               try:
                   with urllib.request.urlopen(req,timeout=20) as res: return json.load(res)
-              except urllib.error.HTTPError as e: raise SystemExit('HTTP '+str(e.code))
+              except urllib.error.HTTPError as e:
+                  print('http_status:',e.code,'response_content_type:',e.headers.get('Content-Type','unknown'))
+                  if url.endswith('/internal/sandbox-payment-audit'):
+                      try:
+                          err=json.loads(e.read(4096))
+                          print('audit_error:',json.dumps({k:err[k] for k in ('ok','reason','provider_status','state') if k in err}))
+                      except Exception: print('audit_endpoint_returned_non_json')
+                  raise SystemExit('HTTP '+str(e.code))
           cf=call('https://api.cloudflare.com/client/v4/accounts/'+os.environ['CF_ACCOUNT']+'/workers/scripts/whop-to-shopify/settings',{'Authorization':'Bearer '+os.environ['CF_API_TOKEN']})
           bindings={b['name']:b for b in cf['result']['bindings']}
           stores=json.loads(bindings['SHOPIFY_STORES']['text'])
