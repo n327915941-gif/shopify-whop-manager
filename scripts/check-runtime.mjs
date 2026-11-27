@@ -309,3 +309,5 @@ if(!worker.includes("u.pathname==='/proxy/sandbox-payment-status'")||
    !whopBuyerClient.includes("event.data.intent_id!==submittedIntent.current"))
  throw Error('Verified settlement confirmation must remain bound to the submitted buyer intent');
 console.log('PASS checkout settlement confirmation uses authenticated read-only status and exact submitted intent');
+
+await import('../tests/card-network-art.mjs');
