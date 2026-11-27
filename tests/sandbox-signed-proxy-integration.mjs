@@ -225,6 +225,9 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
        assert.match(u.pathname,/graphql\.json$/);
        const q=JSON.parse(options.body).query;
        if(q.includes('currentAppInstallation'))return Response.json({data:{currentAppInstallation:{accessScopes:hasScope?[{handle:'read_themes'}]:[]}}});
+       if(q.includes('theme(id:'))return Response.json({data:{theme:{id:'gid://shopify/OnlineStoreTheme/123',role:'MAIN',files:{nodes:[
+         {filename:'config/settings_data.json',body:{content:JSON.stringify({current:{blocks:{fixture:{type:'shopify://apps/fixture/blocks/theme-compatibility/example',disabled:false}},show_dynamic_checkout:true,unrelated:'private-theme-fixture'}})}}
+       ]}}}});
        assert.match(q,/themes\(first:2,roles:\[MAIN\]\)/);
        themeQueries++;
        return Response.json({data:{themes:{nodes:[{id:'gid://shopify/OnlineStoreTheme/123',name:'Fixture',role:'MAIN'}]}}});
@@ -235,6 +238,13 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
      assert.equal(data.storefront_access_denied,true);
      assert.equal(data.ok,hasScope);
      assert.equal(data.admin_theme_check.status,hasScope?'published_theme_verified':'permission_required');
+     if(hasScope){
+       assert.equal(data.admin_theme_check.configuration.status,'read_only_scan_completed');
+       const file=data.admin_theme_check.configuration.files[0];
+       assert.equal(file.app_block_candidates[0].identity_verified,false);
+       assert.equal(file.known_boolean_settings[0].value,true);
+       assert.equal(JSON.stringify(data).includes('private-theme-fixture'),false);
+     }
      assert.equal(data.dynamic_quick_view_verified,false);
      assert.equal(data.theme_modified,false);
      assert.equal(themeQueries,hasScope?1:0);
