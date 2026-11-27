@@ -2121,6 +2121,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      for(const [label,id] of [
        ['概览','v130-overview'],['连接检测','v130-connections'],
        ['综合诊断','cartInput'],['Sandbox 结账','v100sandboxLab'],
+       ['Production 结账测试','v29paymentSync'],
        ['Whop Plan','v130-whop-plan'],['账户密钥','v109credentialWorkspace'],
        ['模板与指引','v130-aux-tools']
      ]){
@@ -2132,6 +2133,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          const parent=target.closest('details');
          if(parent)parent.open=true;
          target.scrollIntoView({behavior:'smooth',block:'start'});
+         if(id==='v29paymentSync'&&!$('accounts').hidden)$('v29checkSync')?.click();
        });
        nav.append(b);
      }
