@@ -654,6 +654,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const asConfig=entries=>entries.map(e=>({id:e.id,name:e.name,...Object.fromEntries(
        Object.entries(e.fields||{}).filter(([,v])=>Object.hasOwn(v,'value')).map(([k,v])=>[k,v.value]))}));
      const configSnapshot={stores:asConfig(confirmed.stores),whops:asConfig(confirmed.whops)};
+     document.dispatchEvent(new CustomEvent('v27-config-confirmed',{detail:configSnapshot}));
      await refreshCredentialInventory(confirmed);
      await Promise.all([v108Load(confirmed),refreshBindings(configSnapshot),loadThemeStores(configSnapshot),loadSandboxStores(configSnapshot)]);
      const syncOutput=$('v29syncOutput');
@@ -693,7 +694,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  }
  $('v27save').addEventListener('click',async()=>{
    if(credentialSyncActive)return;
-   const id=$('v27id').value.trim(),confirm=$('v27confirm').value.trim(),key=$('v27field').value;
+   const kind=$('v27kind').value,id=$('v27id').value.trim(),confirm=$('v27confirm').value.trim(),key=$('v27field').value;
    let value=$('v27keyvalue').value;
    if(!id||id!==confirm){$('v27message').textContent='两次账户 ID 不一致';v114Toast($('v27message').textContent,'error');return;}
    if(value===''){ $('v27message').textContent='新值不能留空';v114Toast($('v27message').textContent,'error');return;}
@@ -713,16 +714,17 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      value=value==='true';
    }
    if(!window.confirm('确定修改 '+id+' 的 '+key+'？这会更新 Cloudflare 加密 Secret。'))return;
+   credentialSyncActive=true;
    $('v27save').disabled=true;
    $('v27message').textContent='保存中…';
    try{
      const response=await fetch('/admin/credentials/upsert',{
        method:'POST',headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
-       cache:'no-store',body:JSON.stringify({kind:$('v27kind').value,id,confirm,patch:{[key]:value}})
+       cache:'no-store',body:JSON.stringify({kind,id,confirm,patch:{[key]:value}})
      });
      const data=await response.json();
      if(response.ok&&data.success===true){
-       await syncCredentialViews($('v27kind').value,id,data,message=>{$('v27message').textContent=message;});
+       await syncCredentialViews(kind,id,data,message=>{$('v27message').textContent=message;});
      }else{
        $('v27message').textContent=data.error||'保存失败';
        v114Toast('修改保存失败：'+(data.error||'请求失败'),'error');
@@ -730,6 +732,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    }catch{
      $('v27message').textContent='网络异常，无法确认是否保存，请先在 Cloudflare 后台核查，勿反复提交。';v114Toast($('v27message').textContent,'warning');
    }finally{
+     credentialSyncActive=false;
      $('v27keyvalue').value='';
      $('v27confirm').value='';
      await checkWrite();
@@ -904,7 +907,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
              '。请输入 '+exact+' 确认：');
            if(typed!==exact){$('v108Feedback').textContent='未确认删除';return;}
            if(!confirm('再次确认永久删除 '+entry.id+'？'))return;
-           remove.disabled=true;$('v108Feedback').textContent='提交安全删除中…';
+           credentialSyncActive=true;remove.disabled=true;$('v108Feedback').textContent='提交安全删除中…';
            try{
              const res=await fetch('/admin/credentials/delete',{method:'POST',cache:'no-store',
                headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
@@ -913,7 +916,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
              if(res.ok&&result.success===true)await syncCredentialViews(kind,entry.id,result,message=>{$('v108Feedback').textContent=message;});
              else{$('v108Feedback').textContent=v111CloudflareError(result);v114Toast($('v108Feedback').textContent,'error');}
            }catch{$('v108Feedback').textContent='删除结果不确定，请先刷新账户清单，勿重复操作。';v114Toast($('v108Feedback').textContent,'warning');}
-           finally{remove.disabled=!v108Writable || val('enabled')!==false || usedByStore;}
+           finally{credentialSyncActive=false;remove.disabled=!v108Writable || val('enabled')!==false || usedByStore;}
          });
          card.append(title,subtitle,button,remove);(kind==='shopify'?output:whopOutput).append(card);
        }
@@ -965,7 +968,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            '店铺：'+store.id+'\\n目标 Whop：'+next+
            (sandbox?'（Sandbox）':'（正式）')+
            '\\n将同步目标账户已保存的 Plan ID，仍须通过 Whop API 验证。不会删除旧 Whop 或自动启用订单同步。'))return;
-         save.disabled=true;
+         credentialSyncActive=true;save.disabled=true;
          notice.textContent='正在提交到 Cloudflare…';
          try{
            const res=await fetch('/admin/credentials/upsert',{
@@ -978,7 +981,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            if(res.ok&&body.success===true)await syncCredentialViews('shopify',store.id,body,message=>{notice.textContent=message;$('v108Feedback').textContent=message;});
            else{notice.textContent=v111CloudflareError(body);v114Toast(notice.textContent,'error');}
          }catch{notice.textContent='保存状态未知，请刷新核对后再操作。';v114Toast(notice.textContent,'warning');}
-         finally{updateSave();}
+         finally{credentialSyncActive=false;updateSave();}
        });
        label.append(select);row.append(heading,currentText,label,save,notice);
        linksOutput.append(row);
@@ -1003,7 +1006,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      $('v108Feedback').textContent='请填写有效的内部编号和显示名称';v114Toast($('v108Feedback').textContent,'error');return;
    }
    if(!confirm('确认新增已停用的 '+kind+' 账户 '+id+'？不会覆盖已有账户。'))return;
-   $('v108Add').disabled=true;$('v108Feedback').textContent='正在安全创建…';
+   credentialSyncActive=true;$('v108Add').disabled=true;$('v108Feedback').textContent='正在安全创建…';
    try{
      const res=await fetch('/admin/credentials/upsert',{method:'POST',cache:'no-store',
        headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
@@ -1015,7 +1018,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        await syncCredentialViews(kind,id,data,message=>{$('v108Feedback').textContent=message;});
      }else{$('v108Feedback').textContent=v111CloudflareError(data);v114Toast($('v108Feedback').textContent,'error');}
    }catch{$('v108Feedback').textContent='保存状态未知，请先刷新账户清单，勿重复创建。';v114Toast($('v108Feedback').textContent,'warning');}
-   finally{$('v108Add').disabled=!v108Writable;}
+   finally{credentialSyncActive=false;$('v108Add').disabled=!v108Writable;}
  });
  if(loginSection)new MutationObserver(()=>{
    if(!$('accounts').hidden)v108Load();
