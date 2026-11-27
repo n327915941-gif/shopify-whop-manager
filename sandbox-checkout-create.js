@@ -88,8 +88,14 @@ export async function createSandboxDynamicCheckout({storeId,store,profile,intent
         ok:false,status:denied?403:502,reason,
         provider_status:response.status,
         provider_error_code:providerCode||null,
-        required_permission:'checkout_configuration:create',
-        check:'Verify Sandbox API key permissions, correct biz_ account and plan/variant creation rights.',
+        required_permission:null,
+        diagnostic_stage:'whop_checkout_create',
+        request_environment:'sandbox',
+        request_api:'v1/checkout_configurations',
+        suspected_causes:denied?['resource_permission_denied',
+          'account_not_accessible','endpoint_access_restricted']:
+          ['provider_request_rejected_or_unavailable'],
+        check:'Verify sandbox key identity, biz_ ownership and endpoint compatibility before changing permissions.',
         intent_id:intentId,locked_for_review:true,
         payment_attempted:false,shopify_order_created:false
       };
