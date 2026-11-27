@@ -1,8 +1,8 @@
-name: Browser verify sandbox checkout and official card tile
+name: Browser verify checkout and official card tile
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/verify-live-cart-and-card.yml', 'scripts/verify-live-cart-and-card.mjs']
+    paths: ['.github/workflows/verify-live-cart-and-card.yml', 'scripts/verify-live-cart-and-card.mjs', 'scripts/verify-production-card.mjs']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,9 @@ jobs:
           npm install --no-audit --no-fund --no-save playwright
           npx playwright install --with-deps chromium
       - name: Verify actual storefront and official Whop card tile without charging
-        run: node scripts/verify-live-cart-and-card.mjs
+        run: |
+          MODE=$(node --input-type=module -e "const r=await fetch('https://jxm0cd-e8.myshopify.com/a/checkouts/proxy/diagnostic');const j=await r.json();if(!r.ok||!j.proxy_verified||!['production','sandbox'].includes(j.checkout_environment))process.exit(1);console.log(j.checkout_environment)")
+          if [ "$MODE" = production ]; then node scripts/verify-production-card.mjs; else node scripts/verify-live-cart-and-card.mjs; fi
       - uses: actions/upload-artifact@v4
         if: success()
         with:
@@ -29,3 +31,5 @@ jobs:
             official-card-tile.png
             official-separate-card-fields.png
             official-card-header-overflow.png
+            production-card-preview.png
+            production-card-preview-mobile.png
