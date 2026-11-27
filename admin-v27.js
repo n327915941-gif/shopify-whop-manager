@@ -1031,7 +1031,28 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          'Admin API 主题检测未完成：'+check.status;
        themeOutput.append(p);
      }
-     const note=document.createElement('p');note.textContent='仅检查服务端 HTML 标记，不代表动态 Quick View 或付款功能已通过。主题检测 App Embed 需在各店铺当前主题中单独启用。';themeOutput.append(note);
+     const configuration=check?.configuration;
+     if(configuration){
+       const heading=document.createElement('h3');heading.textContent='主题配置只读扫描';themeOutput.append(heading);
+       const summary=document.createElement('p');
+       summary.textContent=configuration.status==='read_only_scan_completed'?'已读取可解析的主题配置。以下仅为已知配置标记，未验证实际浏览器行为。':'主题配置读取未完成：'+configuration.status;
+       themeOutput.append(summary);
+       for(const file of configuration.files||[]){
+         const details=document.createElement('details');
+         const title=document.createElement('summary');title.textContent=file.filename+' · '+(file.parsed?'已解析':'无法解析');details.append(title);
+         const list=document.createElement('ul');
+         for(const block of file.app_block_candidates||[]){
+           const li=document.createElement('li');li.textContent='应用区块候选：'+block.block+' · '+(block.disabled?'标记为停用':'未标记停用')+' · 应用归属未验证';list.append(li);
+         }
+         for(const setting of file.known_boolean_settings||[]){
+           const li=document.createElement('li');li.textContent=setting.setting+'：'+(setting.value?'开启':'关闭');list.append(li);
+         }
+         if(!list.children.length){const li=document.createElement('li');li.textContent='未发现已知标记，不代表该功能不存在或已禁用。';list.append(li);}
+         if(file.scan_truncated){const li=document.createElement('li');li.textContent='扫描结果已截断。';list.append(li);}
+         details.append(list);themeOutput.append(details);
+       }
+     }
+     const note=document.createElement('p');note.textContent='仅检查服务端 HTML 与已授权主题配置中的已知标记，不代表动态 Quick View 或付款功能已通过。主题检测 App Embed 需在各店铺当前主题中单独启用。';themeOutput.append(note);
      if(professional){const pre=document.createElement('pre');pre.textContent=JSON.stringify(data,null,2);themeOutput.append(pre);}
    }catch{themeOutput.textContent='主题检测失败，请检查店铺访问状态及管理员登录。';}
    finally{btn.disabled=false;}
