@@ -3745,7 +3745,7 @@ body{color:var(--checkout-ink)}
     .replace('<div class="preview">','<div class="v27-steps" aria-label="Checkout steps"><span>1 · Contact</span><span>2 · Delivery</span><span>3 · Payment</span></div><div class="preview">')
     .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
     .replaceAll('$59.98',money(cart.total))
-    .replace('<div class="preview">','<div class="live-status">')
+    .replace(/<div class="preview">[\s\S]*?<\/div>/,'')
     .replace('V26 layout preview only.','Secure Shopify cart · '+v26Escape(cart.store)+'.')
     .replace('Customer fields can be edited for visual testing; data is not submitted or saved. Payments and orders remain disabled.','Enter your address to calculate delivery and taxes. Whop checkout is available only when the verified final total matches the configured plan.')
     .replace('<div class="payment-choice"><label><input type="radio" checked disabled> Credit card</label><div class="brands">VISA · Mastercard · AMEX</div></div>','')
@@ -3846,8 +3846,7 @@ body{color:var(--checkout-ink)}
       ' referrerpolicy="no-referrer" allow="payment *"'+
       ' src="'+v26Escape(url)+'" style="display:block;width:100%;height:420px;'+
       'border:0;overflow:auto;background:white;border-radius:8px"></iframe>'+
-      '<p style="font-size:11px;line-height:1.55;color:#64748b;margin:8px 0">'+
-      'Whop-hosted Sandbox card fields. Payment is unavailable until the final Shopify total is verified.</p>'+
+      '<p style="display:none">Whop-hosted Sandbox card fields. Payment is unavailable until the final Shopify total is verified.</p>'+
       '</div>';
     rendered=rendered.replace('<div class="payment-slot">',frame+'<div class="payment-slot">');
   }
