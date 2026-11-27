@@ -33,6 +33,7 @@ function App(){
         setVerifiedAmountCents(null);
         setVerifiedIntent(null);
         setTokenSubmitted(event.data.payment_locked===true);
+        setStatus(event.data.payment_locked===true?'Payment submitted; do not retry.':'');
         return;
       }
       if(event.data?.kind==='shopify-whop-verified-amount-v1'){
@@ -42,6 +43,7 @@ function App(){
         setVerifiedAmountCents(cents);
         setVerifiedIntent(event.data.intent_id);
         setTokenSubmitted(event.data.payment_locked===true);
+        setStatus(event.data.payment_locked===true?'Payment submitted; do not retry.':'');
         return;
       }
       if(event.data?.kind==='shopify-whop-token-result-v1'){
@@ -91,11 +93,9 @@ function App(){
             intent_id:verifiedIntent,confirmation_token:token
           },allowedParentOrigin);
         }:null}
-        onProviderState={e=>setStatus(e.complete?
-          'Whop card details are complete. Final Shopify total is not yet confirmed.':
-          'Secure Whop card fields are ready for input.')}/>:
+        onProviderState={e=>{if(!tokenSubmitted)setStatus(e.complete&&!e.payable?'Waiting for final Shopify quote.':'');}}/>:
         <p role="status">Sandbox merchant configuration unavailable.</p>}
-      <p role="status" className="status">{valid?status:'Payment fields unavailable.'}</p>
+      {(!valid||status)&&<p role="status" className="status">{valid?status:'Payment fields unavailable.'}</p>}
       <p className="foot">Card fields are securely hosted by Whop. Payment submission becomes available only after the Shopify order total is confirmed.</p>
     </section>;
   }
