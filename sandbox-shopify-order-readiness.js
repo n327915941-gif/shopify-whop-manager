@@ -59,7 +59,15 @@ export function inspectSandboxShopifyOrderReadiness({record,receiptEvidence}){
     String(record?.payment_id||''))||
      record?.payment_amount_cents!==record?.total_cents)
     add('PERSISTED_PAYMENT_RECEIPT_REQUIRED');
-  if(receiptEvidence?.ok!==true)add('FRESH_WHOP_RECEIPT_EVIDENCE_REQUIRED');
+  const expectedIntent=/^[a-f0-9]{64}$/.test(String(record?.quote_hash||''))?
+    'ci_'+record.quote_hash.slice(0,56):null;
+  const receiptMatches=receiptEvidence?.ok===true&&
+    receiptEvidence.intent_id===expectedIntent&&
+    receiptEvidence.payment_id===record?.payment_id&&
+    receiptEvidence.variant_id===record?.variant_id&&
+    receiptEvidence.amount_cents===record?.total_cents&&
+    record?.payment_variant_id===record?.variant_id;
+  if(!receiptMatches)add('FRESH_WHOP_RECEIPT_EVIDENCE_REQUIRED');
   else verified.push('provider_plan_payment_quote_evidence');
   // Blocking until fully tested. An external payment is not a Shopify order lock.
   add('SIGNED_WEBHOOK_TO_INTENT_BINDING_NOT_IMPLEMENTED');
