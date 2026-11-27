@@ -132,7 +132,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     '<label class="field"><span>State</span><select id="billing-state" aria-label="Billing state" autocomplete="billing address-level1"></select></label>'+
     '<label class="field"><span>ZIP code</span><input id="billing-zip" autocomplete="billing postal-code" placeholder="Billing ZIP code"></label>'+
     '</div></div>';
-  payment?.before(billingPanel);
+  const firstPaymentSurface=q('#shopify-early-provider-card')||payment;
+  firstPaymentSurface?.before(billingPanel);
   // Compact card-network indicators; informational only, not payment controls.
   // Real availability and card acceptance remain owned by Whop.
   const cardBrands=document.createElement('div');
@@ -148,7 +149,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     '<span title="American Express" style="font-size:9px;font-weight:900;line-height:1;background:#2874ba;color:white;border:1px solid #2874ba;border-radius:4px;padding:7px 5px">AMEX</span>'+
     '<span title="Discover" style="font-size:10px;font-weight:800;letter-spacing:-.45px;color:#262626;border:1px solid #e2e5e9;background:white;border-radius:4px;padding:6px 5px;line-height:1">DISCOVER</span>'+
     '</span>';
-  payment?.before(cardBrands);
+  firstPaymentSurface?.before(cardBrands);
 
   const sameBilling=q('#billing-same-as-shipping');
   const billingFields=q('#billing-address-fields');
