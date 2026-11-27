@@ -99,6 +99,18 @@ export function previewWhopPaidShopifyOrder(input){
    !safe(a.zip)||a.countryCode!=='US'||
    !safe(checkout.email)||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(checkout.email))
    return fail('confirmed_shipping_address_required');
+ const billingSame=checkout.billing_same_as_shipping!==false;
+ const b=billingSame?a:checkout.billing_address;
+ if(!b||!safe(b.firstName)||!safe(b.lastName)||
+   !safe(b.address1)||!safe(b.city)||!safe(b.provinceCode)||
+   !safe(b.zip)||b.countryCode!=='US')
+   return fail('confirmed_billing_address_required');
+ const billingAddress={
+   firstName:b.firstName,lastName:b.lastName,
+   address1:b.address1,address2:b.address2||'',
+   city:b.city,provinceCode:b.provinceCode,zip:b.zip,countryCode:'US',
+   phone:b.phone||''
+ };
  const order={
    currency:'USD',financialStatus:'PAID',
    test:receipt.sandbox===true,
@@ -113,7 +125,7 @@ export function previewWhopPaidShopifyOrder(input){
      city:a.city,provinceCode:a.provinceCode,zip:a.zip,countryCode:'US',
      phone:a.phone||''
    },
-   shippingLines,taxLines,
+   billingAddress,shippingLines,taxLines,
    metafields:[{namespace:'whop_sync',key:'payment_id',
     type:'single_line_text_field',value:receipt.payment_id}],
    transactions:[{kind:'SALE',status:'SUCCESS',
