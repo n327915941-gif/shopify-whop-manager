@@ -50,7 +50,6 @@ function App(){
           </div>
         }
         <p role="status" className="status">{valid?status:'No Whop account selected yet.'}</p>
-        <button className="pay" type="button" disabled>Pay now — disabled until verified Shopify total and server confirmation</button>
         <p className="foot">This is a hosted-field Sandbox compatibility test only. No payment, Shopify order or charge is submitted.</p>
       </div>
       <aside><h2>Order summary</h2><div className="sum"><span>Estimated cart subtotal</span>
