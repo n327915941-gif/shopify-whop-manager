@@ -7,6 +7,7 @@ import {V26_CLIENT_SCRIPT} from './v26-client.js';
 import {prepareSandboxCheckoutIntent} from './checkout-intents.js';
 import {buildSandboxCheckoutConfiguration} from './whop-dynamic-checkout.js';
 import {previewSandboxVariant} from './sandbox-variant-preview.js';
+import {createSandboxCartVariant} from './sandbox-variant-create.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
@@ -2288,6 +2289,30 @@ export default {
           dynamic_whop_checkout_enabled:false,order_created:false,
           note:missing.length?'SHOPIFY_APP_SCOPE_APPROVAL_REQUIRED':'REQUIRED_SCOPES_GRANTED_RECHECK_DRAFT_CALCULATION'});
       }catch{return reply({ok:false,reason:'SHOPIFY_SCOPE_INSPECTION_UNAVAILABLE'},502);}
+    }
+    // Admin only: create a hidden one-time Sandbox Plan. Never charges or
+    // enables Shopify order sync. A locked or ambiguous ci_ is not retried.
+    if(u.pathname==='/admin/sandbox-variant-create' && req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      let data;
+      try{
+        const raw=await req.text();
+        if(raw.length>750)throw Error('Too long');
+        data=JSON.parse(raw);
+      }catch{return reply({error:'Invalid JSON'},400);}
+      if(data.confirm!=='CREATE_SANDBOX_VARIANT_ONLY'||
+         !/^[A-Za-z0-9_-]{1,64}$/.test(String(data.store_id||''))||
+         !/^ci_[a-f0-9]{56}$/.test(String(data.intent_id||'')))
+        return reply({error:'Explicit Sandbox-only confirmation required'},400);
+      const cfg=config(env),store=cfg.stores[data.store_id];
+      const profile=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||!store.whop_embed_test_enabled||
+         !profile?.enabled||profile.sandbox!==true)
+        return reply({ok:false,reason:'SANDBOX_VARIANT_BINDING_REQUIRED'},409);
+      const out=await createSandboxCartVariant({
+        storeId:data.store_id,store,profile,intentId:data.intent_id
+      });
+      return reply(out,out.status);
     }
     // Admin-only: CREATE Sandbox checkout configuration, no payment.
     // A strict confirmation is required. Never available in the simple dashboard.
