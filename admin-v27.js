@@ -1255,7 +1255,22 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
              }
              if(planResult.status==='rejected')line('Plan 接口',String(planResult.reason?.message||'读取失败'));
              line('正式结账与自动建单','未开启；本入口不提交付款、不采集卡号、不创建订单');
-             const note=document.createElement('p');note.textContent='Shopify Payments 测试模式不会限制 Whop Production 的真实扣款。下方为 Whop 官方通用组件演示，不是此店铺已绑定的正式收银会话。';panel.append(note);
+             const note=document.createElement('p');note.textContent='Shopify Payments 测试模式不会限制 Whop Production 的真实扣款。正式 Plan 收银链接仅对应 Whop 自身商品标价，不对应 Shopify 动态购物车，不会自动同步订单。';panel.append(note);
+             if(account?.environment==='production'&&account?.technical_preflight_passed===true&&plan?.production_hosted_purchase_url_verified===true){
+               try{
+                 const url=new URL(plan.production_hosted_purchase_url);
+                 if(url.protocol==='https:'&&url.hostname==='whop.com'&&!url.username&&!url.password&&!url.port&&
+                   !url.search&&!url.hash&&/^plan_[A-Za-z0-9]+$/.test(plan.plan_id)&&
+                   url.pathname.split('/').filter(Boolean).slice(-2).join('/')==='checkout/'+plan.plan_id){
+                   const launch=document.createElement('a');launch.href=url.href;launch.target='_blank';launch.rel='noopener noreferrer';
+                   launch.textContent='打开本店关联商品的 Whop 正式收银页（真实付款环境）';
+                   launch.addEventListener('click',event=>{
+                     if($('accounts').hidden||getToken()!==adminToken||!window.confirm('将打开 Whop 正式收银页。它不是 Shopify 购物车结账；提交付款可能产生真实扣款。是否继续？'))event.preventDefault();
+                   });
+                   const p=document.createElement('p');p.append(launch);panel.append(p);
+                 }
+               }catch{}
+             }else line('本店正式收银链接','未通过正式账户及 Plan 链接验证');
              const demo=document.createElement('a');demo.href='https://whop.com/network/components/checkout/';demo.target='_blank';demo.rel='noopener noreferrer';demo.textContent='打开 Whop 官方无扣款组件预览';
              const guide=document.createElement('a');guide.href='https://docs.whop.com/third-party-integrations/lasso';guide.target='_blank';guide.rel='noopener noreferrer';guide.textContent='查看 Whop 官方 Shopify 接入指引';
              const links=document.createElement('p');links.append(demo,document.createTextNode(' · '),guide);panel.append(links);
