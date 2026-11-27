@@ -23,7 +23,7 @@ async function derive(password,salt){
 }
 async function passwordMatches(env,password){
  const saved=verifier(env);
- if(!saved||typeof password!=='string'||password.length<12||password.length>128)return false;
+ if(!saved||typeof password!=='string'||Array.from(password).length<6||password.length>128)return false;
  const [,salt,hash]=saved.split(':');
  return same(await derive(password,salt),hash);
 }
@@ -71,8 +71,8 @@ export async function managerAuth(req,env,operation,requestFetch=fetch){
  const recovery=await isRecoveryToken(env,b.proof);
  if(!recovery&&(operation==='recover'||!await verifyManagerSession(env,(req.headers.get('Authorization')||'').replace(/^Bearer /,''))||!await passwordMatches(env,b.proof)))
    return response({error:'当前密码或恢复凭据错误'},401);
- if(typeof b.new_password!=='string'||b.new_password.length<12||b.new_password.length>128||!b.new_password.trim()||await isRecoveryToken(env,b.new_password))
-   return response({error:'新密码需要 12–128 个字符，且不能使用恢复令牌'},400);
+ if(typeof b.new_password!=='string'||Array.from(b.new_password).length<6||b.new_password.length>128||!b.new_password.trim()||await isRecoveryToken(env,b.new_password))
+   return response({error:'新密码至少 6 个字符，最多 128 个 UTF-16 代码单元，不可全为空白或使用恢复令牌'},400);
  const salt=random(16),saved='v1:'+salt+':'+await derive(b.new_password,salt);
  try{
    const r=await requestFetch('https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/whop-to-shopify/secrets',{
