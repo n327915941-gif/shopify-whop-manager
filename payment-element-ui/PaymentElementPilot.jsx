@@ -7,12 +7,21 @@ import {WhopElements,Payments,CardElement,
 import {loadWhop} from '@whop/elements';
 
 const elements=loadWhop();
-function Fields({onProviderState,onConfirmationToken,finalVerified,amount}){
+function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checkoutBuyer}){
   const payments=usePayments();
   const [complete,setComplete]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const payEnabled=finalVerified&&complete&&!!payments&&
+  // Whop's CardElement owns PAN/CVC; buyer identity is reused from the
+  // upper Shopify form rather than asking for it inside the payment panel.
+  const buyerReady=!!checkoutBuyer&&
+    /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(checkoutBuyer.email||'')&&
+    !!checkoutBuyer.name?.trim()&&
+    !!checkoutBuyer.billingAddress?.line1&&
+    !!checkoutBuyer.billingAddress?.city&&
+    !!checkoutBuyer.billingAddress?.state&&
+    !!checkoutBuyer.billingAddress?.postalCode;
+  const payEnabled=finalVerified&&buyerReady&&complete&&!!payments&&
     typeof onConfirmationToken==='function'&&!busy;
   async function submit(){
     if(!payEnabled)return;
@@ -23,7 +32,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount}){
       if(!/^ctok_[A-Za-z0-9]{1,160}$/.test(token))
         throw Error('Whop could not confirm this payment method.');
       // Token is passed directly to a caller, never written to logs or DOM.
-      await onConfirmationToken(token);
+      await onConfirmationToken(token,checkoutBuyer);
     }catch{
       setError('Unable to confirm this Sandbox payment method. No automatic retry.');
     }finally{setBusy(false);}
@@ -46,6 +55,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount}){
 }
 export function PaymentElementPilot({
   accountId,estimatedAmountCents,verifiedAmountCents=null,
+  checkoutBuyer=null,
   onProviderState=()=>{},onConfirmationToken=null
 }){
   const amount=Number.isSafeInteger(verifiedAmountCents)&&
@@ -58,6 +68,7 @@ export function PaymentElementPilot({
     <Payments key={accountId+':'+amount} accountId={accountId}
       currency="usd" amount={amount}>
       <Fields finalVerified={finalVerified} amount={amount}
+        checkoutBuyer={checkoutBuyer}
         onProviderState={onProviderState}
         onConfirmationToken={onConfirmationToken}/>
     </Payments>
