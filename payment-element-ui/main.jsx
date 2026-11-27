@@ -32,7 +32,7 @@ function App(){
       if(event.data?.kind==='shopify-whop-verified-amount-reset-v1'){
         setVerifiedAmountCents(null);
         setVerifiedIntent(null);
-        setTokenSubmitted(false);
+        setTokenSubmitted(event.data.payment_locked===true);
         return;
       }
       if(event.data?.kind==='shopify-whop-verified-amount-v1'){
@@ -41,7 +41,7 @@ function App(){
            !Number.isSafeInteger(cents)||cents<100||cents>10000000)return;
         setVerifiedAmountCents(cents);
         setVerifiedIntent(event.data.intent_id);
-        setTokenSubmitted(false);
+        setTokenSubmitted(event.data.payment_locked===true);
         return;
       }
       if(event.data?.kind==='shopify-whop-token-result-v1'){
