@@ -107,3 +107,24 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: '4.169.0'
           command: deploy --keep-vars
+
+      - name: Verify deployed password rate-limit binding
+        shell: bash
+        run: |
+          # Invalid empty password: verify runtime limiter without using secrets
+          # or modifying the manager password.
+          for attempt in 1 2 3; do
+            code=$(curl --silent --show-error --max-time 20 \
+              -o "$RUNNER_TEMP/manager-auth-probe.json" -w '%{http_code}' \
+              -H 'Content-Type: application/json' \
+              --data '{"password":""}' \
+              'https://whop-to-shopify.n327915941.workers.dev/admin/auth/login') || code=000
+            if [ "$code" = "401" ] && jq -e '.error != null and .session_token == null' "$RUNNER_TEMP/manager-auth-probe.json" >/dev/null; then
+              echo "PASS deployed login rejects invalid password after rate-limit check"
+              exit 0
+            fi
+            echo "Runtime login probe HTTP $code"
+            sleep 5
+          done
+          echo "Runtime password rate-limit check failed"
+          exit 1
