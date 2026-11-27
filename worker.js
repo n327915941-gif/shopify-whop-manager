@@ -11,6 +11,7 @@ import {previewSandboxVariant} from './sandbox-variant-preview.js';
 import {createSandboxCartVariant} from './sandbox-variant-create.js';
 import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.js';
 import {admitSandboxVariantReceipt} from './sandbox-variant-receipt-ledger.js';
+import {createSandboxShopifyTestOrder} from './sandbox-shopify-order-execute.js';
 import {inspectSandboxShopifyOrderReadiness} from './sandbox-shopify-order-readiness.js';
 import {prepareSandboxPaidOrderEvidence} from './sandbox-paid-order-evidence.js';
 import {planSandboxShopifyOrderClaim} from './sandbox-shopify-order-claim-plan.js';
@@ -1941,6 +1942,19 @@ export default {
             config:cfg,profileId:payload.profile,
             paymentId:payload.payment_id,accountId:payload.account_id
           },fetch,admitSandboxVariantReceipt);
+          if(result.ok===true&&result.receipt_recorded===true){
+            const store=cfg.stores[result.store_id],profile=cfg.whops[payload.profile];
+            if(env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&
+               store?.whop_sandbox_order_write_enabled===true){
+              const order=await createSandboxShopifyTestOrder({
+                env,storeId:result.store_id,store,profile,
+                intentId:result.intent_id,paymentId:payload.payment_id
+              });
+              result={...result,order_created:order.shopify_order_created===true,
+                reason:order.reason||(order.ok?'SANDBOX_ORDER_CREATED':'SANDBOX_ORDER_REVIEW_REQUIRED'),
+                manual_reconciliation_required:order.manual_reconciliation_required===true};
+            }
+          }
         }catch{}
         // No retries after a possible CAS write. Record only non-PII outcome.
         message.ack();
@@ -1948,7 +1962,8 @@ export default {
           profile:payload.profile,
           result:result.reason||'unknown',
           recorded:result.receipt_recorded===true,
-          shopify_order_created:false
+          shopify_order_created:result.order_created===true,
+          manual_review:result.manual_reconciliation_required===true
         });
         continue;
       }
