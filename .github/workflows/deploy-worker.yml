@@ -25,6 +25,7 @@ on:
       - 'sandbox-shopify-order-readiness.js'
       - 'shopify-line-price-snapshot.js'
       - 'sandbox-variant-buyer-ready.js'
+      - 'sandbox-buyer-quote-proof.js'
       - 'sandbox-variant-webhook-receipt.js'
       - 'tests/sandbox-variant-webhook-receipt.mjs'
       - 'tests/sandbox-signed-proxy-integration.mjs'
