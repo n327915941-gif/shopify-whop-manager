@@ -288,13 +288,18 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
    const liveProfile={...profile,sandbox:false};
    const liveEnv={...env,SHOPIFY_STORES:JSON.stringify({[storeId]:liveStore}),
      WHOP_ACCOUNTS:JSON.stringify({sandbox:liveProfile})};
-   let calls=0,scope='read_products,read_orders,write_orders,write_draft_orders',owner=profile.account_id;
+   let calls=0,scope='read_products,read_orders,write_orders,write_draft_orders',owner=profile.account_id,paymentStatus=200;
    try{
      globalThis.fetch=async(url,options={})=>{
        calls++;
        if(String(url)==='https://fixture-store.myshopify.com/admin/oauth/access_token'){
          assert.equal(options.method,'POST');
          return Response.json({access_token:'fixture-preflight-secret',scope});
+       }
+       if(String(url).startsWith('https://api.whop.com/api/v1/payments?')){
+         assert.equal(options.method,'GET');
+         assert.equal(new URL(url).searchParams.get('account_id'),profile.account_id);
+         return paymentStatus===200?Response.json({data:[]}):Response.json({error:'forbidden'},{status:paymentStatus});
        }
        assert.equal(String(url),'https://api.whop.com/api/v1/products/'+profile.product_id);
        assert.equal(options.method??'GET','GET');
@@ -314,17 +319,24 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
        assert.equal(JSON.stringify(j).includes('fixture-preflight-secret'),false);
        return j;
      };
-     assert.equal((await check()).technical_preflight_passed,true);
+     const first=await check();
+     assert.equal(first.technical_preflight_passed,true);
+     assert.equal(first.whop_payment_read_verified,true);
+     assert.equal(first.whop_payment_read_http_status,200);
+     assert.equal(first.whop_payment_charge_verified,false);
+     paymentStatus=403;
      scope='read_products,write_orders,write_draft_orders';
      const implied=await check();
      assert.equal(implied.technical_preflight_passed,true);
      assert.deepEqual(implied.missing_shopify_scopes,[]);
+     assert.equal(implied.whop_payment_read_verified,false);
+     assert.equal(implied.whop_payment_read_http_status,403);
      scope='read_products,read_orders';owner='biz_Other';
      const blocked=await check();
      assert.equal(blocked.technical_preflight_passed,false);
      assert.deepEqual(blocked.missing_shopify_scopes,['write_orders','write_draft_orders']);
      assert.ok(blocked.technical_blockers.includes('WHOP_PRODUCT_OWNERSHIP_UNVERIFIED'));
-     assert.equal(calls,6);
+     assert.equal(calls,8);
    }finally{globalThis.fetch=original;}
  }
  console.log('PASS production technical preflight distinguishes read-only access, missing scopes and ownership from formal authorization');
