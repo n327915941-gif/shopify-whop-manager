@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import worker from '../worker.js';
+import {webcrypto} from 'node:crypto';
+globalThis.crypto??=webcrypto;
+const enc=new TextEncoder();
+const storeId='store_01';
+const store={enabled:true,whop_embed_test_enabled:true,whop_profile:'sandbox',
+  domain:'example.myshopify.com',client_id:'client1',client_secret:'secret1'};
+const profile={enabled:true,sandbox:true,account_id:'biz_Test',
+  product_id:'prod_Test',api_key:'testAPI',webhook_secret:'testHook'};
+const env={SHOPIFY_STORES:JSON.stringify({[storeId]:store}),
+  WHOP_ACCOUNTS:JSON.stringify({sandbox:profile}),
+  ADMIN_TOKEN:'test-long-admin-token-that-exceeds-minimum-24'};
+const buyer={email:'test@example.com',firstName:'Test',lastName:'Customer',
+  address1:'123 Test Road',address2:'',city:'Austin',provinceCode:'TX',
+  zip:'78701',phone:'5551234567',shippingHandles:['Express']};
+const cart={currency:'USD',totalCents:5699,
+  items:[{variant_id:'123',quantity:1}]};
+const sha=async data=>Array.from(new Uint8Array(
+  await crypto.subtle.digest('SHA-256',enc.encode(JSON.stringify(data)))))
+  .map(x=>x.toString(16).padStart(2,'0')).join('');
+const fpKey=await crypto.subtle.importKey('raw',enc.encode(env.ADMIN_TOKEN),
+  {name:'HMAC',hash:'SHA-256'},false,['sign']);
+const buyerString=JSON.stringify({email:'test@example.com',first:'Test',
+  last:'Customer',address1:'123 Test Road',address2:'',city:'Austin',
+  province:'TX',zip:'78701',phone:'5551234567'});
+const buyerFingerprint=Array.from(new Uint8Array(await crypto.subtle.sign(
+  'HMAC',fpKey,enc.encode(buyerString))))
+  .map(x=>x.toString(16).padStart(2,'0')).join('');
+const cartHash=await sha({storeId,items:[{variantId:'123',quantity:1}]});
+const quoteHash=await sha({buyerFingerprint,cartHash,subtotal:5699,
+  shipping:1500,tax:0,discount:0,total:7199,handles:['Express'],
+  postal:'78701',province:'TX',country:'US'});
+const intentId='ci_'+quoteHash.slice(0,56);
+let ledger={v:2,store:storeId,profile:'sandbox',state:'variant_created',
+  cart_hash:cartHash,quote_hash:quoteHash,subtotal_cents:5699,
+  shipping_cents:1500,tax_cents:0,discount_cents:0,total_cents:7199,
+  currency:'USD',expires_at:Math.floor(Date.now()/1000)+900,
+  sealed_customer:{version:1},variant_id:'plan_Test',
+  variant_amount_cents:7199};
+const metadata={shopify_intent_id:intentId,shopify_store_id:storeId,
+  shopify_quote_digest:quoteHash,shopify_total_cents:'7199',
+  shopify_currency:'USD'};
+const plan={id:'plan_Test',account:{id:profile.account_id},
+  product:{id:profile.product_id},billing_type:'one_time',
+  initial_price:71.99,currency:'usd',release_method:'buy_now',
+  visibility:'hidden',allow_multiple_quantity:false,
+  active:true,available:true,unlimited_stock:false,stock:1,metadata};
+const pay={id:'pay_Test',status:'paid',substatus:'succeeded',
+  paid_at:'2026-11-27T01:00:00Z',account_id:profile.account_id,
+  product_id:profile.product_id,variant_id:plan.id,
+  presentment_total:{amount:'71.99',currency:'usd'},
+  presentment_refunded_amount:{amount:'0.00',currency:'usd'},
+  refunded_at:null,auto_refunded:false,metadata:{}};
+let writes=0,apiCalls=0;
+globalThis.fetch=async(url,opts={})=>{
+  const path=String(url);apiCalls++;
+  if(path.endsWith('/admin/oauth/access_token'))
+    return Response.json({access_token:'shopToken'});
+  if(path.endsWith('/graphql.json')){
+    const body=JSON.parse(opts.body);
+    if(body.query.startsWith('mutation')){
+      assert.equal(body.variables.m[0].compareDigest,'digest');
+      ledger=JSON.parse(body.variables.m[0].value);writes++;
+      assert(!body.query.includes('orderCreate'));
+      return Response.json({data:{metafieldsSet:{metafields:[
+        {id:'gid://shopify/Metafield/1'}],userErrors:[]}}});
+    }
+    return Response.json({data:{shop:{id:'gid://shopify/Shop/1',
+      metafield:{value:JSON.stringify(ledger),compareDigest:'digest'}}}});
+  }
+  if(path.endsWith('/variants/plan_Test'))return Response.json(plan);
+  if(path.endsWith('/payments/pay_Test'))return Response.json(pay);
+  throw Error('Unexpected outbound request '+path);
+};
+async function signedUrl(path,valid=true){
+  const params=new URLSearchParams({shop:store.domain,
+    timestamp:String(Math.floor(Date.now()/1000)),
+    path_prefix:'/a/checkouts',
+    data:Buffer.from(JSON.stringify(cart)).toString('base64')});
+  const text=[...params].map(([k,v])=>k+'='+v).sort().join('');
+  const key=await crypto.subtle.importKey('raw',enc.encode(store.client_secret),
+    {name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const signature=Buffer.from(await crypto.subtle.sign('HMAC',key,enc.encode(text)))
+    .toString('hex');
+  params.set('signature',valid?signature:'0'.repeat(64));
+  return 'https://worker.test'+path+'?'+params.toString();
+}
+const readyUrl=await signedUrl('/proxy/sandbox-variant-ready');
+const ready=await worker.fetch(new Request(readyUrl,{
+  method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({intent_id:intentId,buyer})}),env);
+assert.equal(ready.status,200);
+const read=await ready.json();
+assert.equal(read.ok,true);
+assert.equal(read.plan_id,plan.id);
+assert.equal(read.amount_cents,7199);
+assert.equal(read.payment_attempted,false);
+assert.equal(read.shopify_order_created,false);
+assert.equal(writes,0);
+const callCount=apiCalls;
+const forged=await worker.fetch(new Request(
+  await signedUrl('/proxy/sandbox-variant-ready',false),{
+  method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({intent_id:intentId,buyer})}),env);
+assert.equal(forged.status,401);
+assert.equal(apiCalls,callCount);
+const receiptUrl=await signedUrl('/proxy/sandbox-variant-receipt');
+const makeReceipt=()=>new Request(receiptUrl,{
+  method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({intent_id:intentId,payment_id:'pay_Test'})
+});
+const response=await worker.fetch(makeReceipt(),env);
+assert.equal(response.status,200);
+const admitted=await response.json();
+assert.equal(admitted.ok,true);
+assert.equal(admitted.receipt_recorded,true);
+assert.equal(admitted.shopify_order_created,false);
+assert.equal(ledger.state,'variant_payment_verified');
+assert.equal(ledger.payment_id,'pay_Test');
+assert.equal(writes,1);
+const replay=await worker.fetch(makeReceipt(),env);
+assert.equal(replay.status,200);
+assert.equal((await replay.json()).reused,true);
+assert.equal(writes,1);
+const disabled=await worker.fetch(new Request(readyUrl,{
+  method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({intent_id:intentId,buyer})}),{
+    ...env,WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox:false}})
+  });
+assert.equal(disabled.status,409);
+console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, receipt CAS, replay, zero order writes');
