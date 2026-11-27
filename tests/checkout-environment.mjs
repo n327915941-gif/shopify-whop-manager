@@ -86,7 +86,10 @@ assert.equal((await managerAuth(authReq('recover',{proof:qaAdmin,new_password:pw
 assert.equal(writes,1);assert.ok(!savedVerifier.includes(pwd));
 const setEnv={...authEnv,ADMIN_PASSWORD_VERIFIER:savedVerifier};
 assert.equal((await managerAuth(authReq('login',{password:'incorrect-password'}),setEnv,'login',fakeSave)).status,401);
-assert.equal((await managerAuth(authReq('login',{password:pwd}),{...setEnv,ADDRESS_LOOKUP_LIMITER:undefined},'login',fakeSave)).status,429);
+const missingLimiter=await managerAuth(authReq('login',{password:pwd}),{...setEnv,ADDRESS_LOOKUP_LIMITER:undefined},'login',fakeSave);
+assert.equal(missingLimiter.status,503);assert.equal((await missingLimiter.json()).reason,'AUTH_RATE_LIMIT_BINDING_MISSING');
+const exceeded=await managerAuth(authReq('login',{password:pwd}),{...setEnv,ADDRESS_LOOKUP_LIMITER:{limit:async()=>({success:false})}},'login',fakeSave);
+assert.equal(exceeded.status,429);assert.equal((await exceeded.json()).reason,'AUTH_RATE_LIMIT_EXCEEDED');
 const login=await managerAuth(authReq('login',{password:pwd}),setEnv,'login',fakeSave);
 assert.equal(login.status,200);const {session_token}=await login.json();
 assert.notEqual(session_token,qaAdmin);assert.equal(await verifyManagerSession(setEnv,session_token),true);
