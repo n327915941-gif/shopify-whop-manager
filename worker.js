@@ -27,7 +27,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.1.3';
+const VERSION = 'V26.1.4';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -2893,6 +2893,20 @@ export default {
         return reply({ok:false,reason:'STORE_ID_INVALID'},400);
       const cfg=config(env),store=cfg.stores[storeId];
       const profile=cfg.whops[store?.whop_profile];
+      if(u.searchParams.get('mode')==='production_preview'){
+        if(!store?.enabled||!profile?.enabled||checkoutEnvironment(profile)!=='production')
+          return reply({ok:false,reason:'PRODUCTION_STORE_BINDING_REQUIRED'},409);
+        const proof=await test('whop',profile);
+        if(!proof.connected||!proof.account_ownership_verified)
+          return reply({ok:false,reason:'PRODUCTION_ACCOUNT_NOT_VERIFIED'},409);
+        const preview=new URL('https://whop-payment-element-preview.n327915941.workers.dev/');
+        preview.searchParams.set('account',profile.account_id);
+        preview.searchParams.set('production_preview','1');
+        preview.searchParams.set('amount','5699');
+        return reply({ok:true,preview_url:preview.toString(),environment:'production',
+          read_only:true,payment_attempted:false,shopify_order_created:false,
+          shopify_cart_bound:false,payment_submission_enabled:false});
+      }
       if(!store?.enabled||!store.whop_embed_test_enabled||
          !profile?.enabled||profile.sandbox!==true)
         return reply({ok:false,reason:'SANDBOX_STORE_BINDING_REQUIRED'},409);
