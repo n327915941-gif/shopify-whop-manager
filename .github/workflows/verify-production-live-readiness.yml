@@ -1,0 +1,62 @@
+name: Verify deployed Production checkout readiness
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-production-live-readiness.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read actual storefront and signed proxy
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          const base='https://jxm0cd-e8.myshopify.com';
+          const r=await fetch(base+'/a/checkouts/proxy/diagnostic',{redirect:'error',signal:AbortSignal.timeout(20000)});
+          const d=await r.json();
+          const signed=r.ok&&d.proxy_verified===true&&d.shop==='jxm0cd-e8.myshopify.com';
+          console.log(JSON.stringify({http:r.status,signed_proxy_verified:signed,environment:d.checkout_environment,production_checkout_enabled:d.production_checkout_enabled,sandbox_checkout_ready:d.sandbox_checkout_ready}));
+          if(!signed)throw Error('SIGNED_PROXY_NOT_VERIFIED');
+          const cart=await fetch(base+'/cart',{signal:AbortSignal.timeout(20000)});
+          const html=await cart.text();
+          console.log(JSON.stringify({cart_http:cart.status,cart_final_path:new URL(cart.url).pathname,app_embed_present:html.includes('data-storefront-manager'),storefront_asset_present:html.includes('storefront.js')}));
+          JS
+      - name: Read actual Cloudflare queue and payment configuration flags
+        if: always()
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+process.env.CF_ACCOUNT+'/workers/scripts/whop-to-shopify/settings',{redirect:'error',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+process.env.CF_API_TOKEN}});
+          const j=await r.json();
+          if(!r.ok||j.success!==true)throw Error('WORKER_SETTINGS_HTTP_'+r.status);
+          const bindings=j.result?.bindings||[];
+          const b=n=>bindings.find(x=>x.name===n);
+          const flag=n=>{const x=b(n);return !x?'absent':x.type==='plain_text'?(x.text==='true'?'enabled':'disabled'):'unobservable'};
+          console.log(JSON.stringify({settings_verified:true,queue_configured:b('WHOP_ORDER_QUEUE')?.type==='queue',production_global_order_sync:flag('WHOP_AUTO_ORDER_SYNC_ENABLED')}));
+          JS
+      - name: Read merchant API and Plan verification if existing admin credential is available
+        if: always()
+        env:
+          MANAGER_AUTH: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          if(!process.env.MANAGER_AUTH){console.log('authenticated_manager_check: requires merchant browser session');process.exit(0);}
+          const base='https://whop-to-shopify.n327915941.workers.dev';
+          for(const [path,keys] of [
+            ['/admin/production-preflight?id=store_01',['environment','technical_preflight_passed','shopify_http_status','whop_http_status','whop_ownership_status','technical_blockers','production_checkout_enabled']],
+            ['/admin/whop-plan-check?id=store_01',['configured','connected','http_status','account_match','product_match','one_time','currency','provider_variant_status','production_hosted_purchase_url_verified']],
+            ['/admin/payment-sync/status',['global_auto_sync_enabled','queue_configured']]
+          ]){
+            const r=await fetch(base+path,{redirect:'error',signal:AbortSignal.timeout(60000),headers:{Authorization:'Bearer '+process.env.MANAGER_AUTH}});
+            if(!r.ok){console.log(JSON.stringify({path:path.split('?')[0],http:r.status}));continue;}
+            const d=await r.json();
+            console.log(JSON.stringify({path:path.split('?')[0],http:r.status,...Object.fromEntries(keys.filter(k=>Object.hasOwn(d,k)).map(k=>[k,d[k]]))}));
+            if(path.includes('payment-sync')){const s=d.stores?.find(x=>x.id==='store_01');if(s)console.log(JSON.stringify({webhook_order_sync_checks:s.webhook_order_sync_checks,production_checkout_blockers:s.production_checkout_blockers}));}
+          }
+          JS
