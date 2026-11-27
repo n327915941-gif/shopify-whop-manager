@@ -24,6 +24,8 @@ function App(){
   const [verifiedAmountCents,setVerifiedAmountCents]=useState(null);
   const [verifiedIntent,setVerifiedIntent]=useState(null);
   const [tokenSubmitted,setTokenSubmitted]=useState(false);
+  const [settlement,setSettlement]=useState(null);
+  const submittedIntent=React.useRef(null);
   React.useEffect(()=>{
     if(!embedded||!allowedParentOrigin||window.parent===window)return;
     const receive=event=>{
@@ -46,7 +48,22 @@ function App(){
         setStatus(event.data.payment_locked===true?'Payment submitted; do not retry.':'');
         return;
       }
+      if(event.data?.kind==='shopify-whop-settlement-v1'){
+        if(!submittedIntent.current||event.data.intent_id!==submittedIntent.current)return;
+        if(event.data.state==='order_created'&&/^\d{1,20}$/.test(String(event.data.order_reference||''))){
+          setSettlement({state:'order_created',orderReference:event.data.order_reference});
+          setStatus('');
+        }else if(event.data.state==='payment_verified'){
+          setStatus('Payment confirmed. Creating your order…');
+        }else if(event.data.state==='review_required'){
+          setStatus('Payment requires review. Do not submit another payment.');
+        }else if(event.data.state==='pending_timeout'){
+          setStatus('Payment confirmation is taking longer than expected. Do not pay again.');
+        }
+        return;
+      }
       if(event.data?.kind==='shopify-whop-token-result-v1'){
+        if(!submittedIntent.current||event.data.intent_id!==submittedIntent.current)return;
         setStatus(event.data.ok===true?
           'Sandbox payment submitted. Waiting for independent receipt verification.':
           'Sandbox payment outcome requires review. Do not retry this payment.');
@@ -80,13 +97,20 @@ function App(){
   const valid=/^biz_[A-Za-z0-9]{3,160}$/.test(account);
   if(embedded){
     return <section className="embedded">
-      {valid?<PaymentElementPilot accountId={account}
+      {settlement?.state==='order_created'?<div className="order-success" role="status" aria-live="polite">
+        <span className="success-check" aria-hidden="true">✓</span>
+        <h2>Thank you! Your order is confirmed.</h2>
+        <p>Your payment of USD {((verifiedAmountCents||amount)/100).toFixed(2)} was successful.</p>
+        <p>Order reference: {settlement.orderReference}</p>
+        <p className="test-notice">Sandbox test order — no real charge or fulfillment.</p>
+      </div>:valid?<PaymentElementPilot accountId={account}
         estimatedAmountCents={amount}
         verifiedAmountCents={verifiedAmountCents}
         checkoutBuyer={buyerDetails}
         disabledByParent={tokenSubmitted}
         onConfirmationToken={verifiedIntent?async token=>{
           if(tokenSubmitted)throw Error('Sandbox payment already submitted');
+          submittedIntent.current=verifiedIntent;
           setTokenSubmitted(true);
           window.parent.postMessage({
             kind:'shopify-whop-confirmation-token-v1',
@@ -95,7 +119,7 @@ function App(){
         }:null}
         onProviderState={e=>{if(!tokenSubmitted)setStatus(e.complete&&!e.payable?'Waiting for final Shopify quote.':'');}}/>:
         <p role="status">Sandbox merchant configuration unavailable.</p>}
-      {(!valid||status)&&<p role="status" className="status">{valid?status:'Payment fields unavailable.'}</p>}
+      {!settlement&&(!valid||status)&&<p role="status" className="status">{valid?status:'Payment fields unavailable.'}</p>}
       <p className="foot">Card fields are securely hosted by Whop. Payment submission becomes available only after the Shopify order total is confirmed.</p>
     </section>;
   }
