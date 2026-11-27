@@ -7,6 +7,8 @@ const fromUrl=String(params.get('account')||'');
 const starting=/^biz_[A-Za-z0-9]{3,160}$/.test(fromUrl)?fromUrl:'';
 const initialAmount=Number(params.get('amount'));
 const embedded=params.get('embed')==='1';
+// Isolated visual QA only until the new field arrangement passes browser acceptance.
+const separateFields=params.get('card_layout')==='separate';
 if(embedded)document.body.dataset.embed='true';
 // The parent origin is supplied server-side from the bound Shopify store.
 // Never accept buyer details from unrelated windows or persist them in a URL.
@@ -108,6 +110,7 @@ function App(){
       </div>:valid?<PaymentElementPilot accountId={account}
         estimatedAmountCents={amount}
         verifiedAmountCents={verifiedAmountCents}
+        separateFields={separateFields}
         checkoutBuyer={buyerDetails}
         disabledByParent={tokenSubmitted}
         onConfirmationToken={verifiedIntent?async token=>{
@@ -142,6 +145,7 @@ function App(){
             <h2>Credit or debit card</h2>
             <PaymentElementPilot accountId={account}
               estimatedAmountCents={amount}
+              separateFields={separateFields}
               onProviderState={e=>setStatus(e.complete?
                 'Whop card fields are complete. Charging remains disabled in this UI test.':
                 'Whop secure card fields are ready for input.')}/>
