@@ -2729,7 +2729,21 @@ export default {
     // No D1/KV: shop-owned metafields persist a CAS-guarded checkout intent.
     if(u.pathname==='/admin/checkout-pipeline-status' && req.method==='GET'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      const cfg=config(env),queue=typeof env.WHOP_ORDER_QUEUE?.send==='function';
+      const candidates=Object.entries(cfg.stores).map(([id,store])=>{
+        const profile=cfg.whops[store.whop_profile];
+        const sandbox=store.enabled===true&&store.whop_embed_test_enabled===true&&
+          profile?.enabled===true&&profile.sandbox===true;
+        const order=sandbox&&queue&&env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&
+          store.whop_sandbox_order_write_enabled===true;
+        const token=sandbox&&env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&
+          store.whop_token_payment_enabled===true;
+        return {store_id:id,sandbox_binding_ready:sandbox,order_write_armed:order,
+          token_payment_armed:token,configuration_ready_for_payment_test:order&&token,
+          actual_payment_verified:false};
+      });
       return reply({database_required:false,d1_required:false,
+        sandbox_stores:candidates,
         ledger:'shopify_shop_metafields_compare_digest',
         quote_preflight_available:true,
         sandbox_variant_creation_available:true,
@@ -2738,9 +2752,9 @@ export default {
         sandbox_receipt_queue_configured:typeof env.WHOP_ORDER_QUEUE?.send==='function',
         sandbox_checkout_requires_explicit_buyer_action:true,
         sandbox_payment_live_test_verified:false,
-        automatic_shopify_paid_order_creation_enabled:false,
-        payment_webhook_order_sync_enabled:false,
-        reason:'SANDBOX_PAYMENT_AND_ORDER_CHAIN_REQUIRES_LIVE_PAYMENT_TEST_AND_ORDER_IDEMPOTENCY'});
+        automatic_shopify_paid_order_creation_enabled:candidates.some(x=>x.order_write_armed),
+        payment_webhook_order_sync_enabled:candidates.some(x=>x.order_write_armed),
+        reason:'SANDBOX_PAYMENT_AND_ORDER_CHAIN_REQUIRES_ACTUAL_BUYER_PAYMENT_TEST'});
     }
     // V26 signed cart preview. App Proxy performs HMAC verification first.
     if (u.pathname === '/proxy/checkout' && u.searchParams.has('signature')) {
