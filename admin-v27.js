@@ -1296,6 +1296,31 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        '必要权限均已获批'):
      '检查失败 HTTP '+r.response.status+'：'+String(r.data.reason||r.data.error||'未知错误');
  });
+ const variantPaymentButton=document.createElement('button');
+ variantPaymentButton.id='v140variantPayment';
+ variantPaymentButton.type='button';
+ variantPaymentButton.textContent='只读核查新版 Plan 付款关联';
+ const variantPaymentStatus=document.createElement('pre');
+ variantPaymentStatus.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto';
+ checkPanel.append(variantPaymentButton,variantPaymentStatus);
+ variantPaymentButton.addEventListener('click',async()=>{
+   const intent=$('v118intent')?.value.trim();
+   const store=$('v100store')?.value;
+   const payment=$('v100payment')?.value.trim();
+   if(!store||!/^ci_[a-f0-9]{56}$/.test(intent||'')||
+      !/^pay_[A-Za-z0-9]{1,100}$/.test(payment||'')){
+     variantPaymentStatus.textContent='请选择店铺并填写完整 ci_ 和 pay_ ID。';
+     return;
+   }
+   const response=await diagnosticPost('/admin/sandbox-variant-payment-inspect',{
+     store_id:store,intent_id:intent,payment_id:payment
+   },variantPaymentButton,variantPaymentStatus);
+   if(!response)return;
+   variantPaymentStatus.textContent=JSON.stringify(response.data,null,2);
+   v135FlowState.textContent=response.data?.ok?
+     '新版 Plan 付款证据检查通过；仍需客户身份、Webhook 和订单幂等核验，不能自动建单。':
+     '新版 Plan 付款只读核对未通过；不得重复支付或创建订单。';
+ });
  const dynamicReceiptButton=document.createElement('button');
  dynamicReceiptButton.type='button';
  dynamicReceiptButton.id='v120dynamicReceipt';
@@ -1368,7 +1393,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    const receiptActions=document.createElement('div');
    receiptActions.className='v125-sandbox-actions';
    dynamicReceiptButton.before(receiptActions);
-   receiptActions.append(dynamicReceiptButton);
+   receiptActions.append(variantPaymentButton,dynamicReceiptButton);
  }
  const storePick=$('v100store'),paymentInput=$('v100payment'),
    createBtn=$('v100create'),resultBox=$('v100result');
