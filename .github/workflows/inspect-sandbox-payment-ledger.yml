@@ -67,6 +67,7 @@ jobs:
               schema=op.get('responses',{}).get('200',{}).get('content',{}).get('application/json',{}).get('schema',{})
               if '$ref' in schema: schema=spec.get('components',{}).get('schemas',{}).get(schema['$ref'].split('/')[-1],{})
               print('permissions_response_schema:',json.dumps(schema))
+              print('permission_grant_schema:',json.dumps(spec.get('components',{}).get('schemas',{}).get('PermissionGrant',{})))
               for path,methods in spec.get('paths',{}).items():
                   if re.search(r'api[_-]?(keys|logs)|permissions|scopes|introspect',path,re.I) and 'get' in methods:
                       op=methods['get']
