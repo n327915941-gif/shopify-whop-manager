@@ -171,13 +171,14 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
  }})};
  const previousFetch=globalThis.fetch;
  let diagnosticCalls=0;
+ let productResponse={id:'prod_LiveFixture',account:{id:'biz_LiveFixture'}};
  const diagnosticUrl='https://manager.example/admin/test/whop?id=live_fixture';
  try{
    globalThis.fetch=async(url,options={})=>{
      diagnosticCalls++;
      assert.equal(String(url),'https://api.whop.com/api/v1/products/prod_LiveFixture');
      assert.equal(options.method??'GET','GET');
-     return Response.json({id:'prod_LiveFixture',company:{id:'biz_LiveFixture'}});
+     return Response.json(productResponse);
    };
    const denied=await worker.fetch(new Request(diagnosticUrl),diagnosticEnv);
    assert.equal(denied.status,401);
@@ -191,6 +192,22 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
    assert.equal(result.account_ownership_verified,true);
    assert.equal(JSON.stringify(result).includes('fixture-api-key'),false);
    assert.equal(diagnosticCalls,1);
+   // Missing, mismatched, or conflicting owner evidence must never be marked verified.
+   for(const [evidence,expected] of [
+     [{company:{id:'biz_LiveFixture'}},'matched'],
+     [{},'not_returned'],
+     [{account:{id:'biz_Other'}},'mismatch'],
+     [{account:{id:'biz_LiveFixture'},company_id:'biz_Other'},'mismatch']
+   ]){
+     productResponse={id:'prod_LiveFixture',...evidence};
+     const check=await worker.fetch(new Request(diagnosticUrl,{
+       headers:{Authorization:'Bearer '+env.ADMIN_TOKEN}
+     }),diagnosticEnv);
+     const data=await check.json();
+     assert.equal(data.ownership_status,expected);
+     assert.equal(data.account_ownership_verified,expected==='matched');
+   }
+   assert.equal(diagnosticCalls,5);
    assert.equal(JSON.parse(diagnosticEnv.SHOPIFY_STORES)[storeId].whop_profile,'sandbox');
  }finally{globalThis.fetch=previousFetch;}
  console.log('PASS independent account product diagnostic is authorized, read-only and preserves existing binding');
