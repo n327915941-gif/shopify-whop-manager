@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import worker from '../worker.js';
+import {issueSandboxBuyerQuoteProof} from '../sandbox-buyer-quote-proof.js';
 import {webcrypto} from 'node:crypto';
 globalThis.crypto??=webcrypto;
 const enc=new TextEncoder();
@@ -32,6 +33,7 @@ const quoteHash=await sha({buyerFingerprint,cartHash,subtotal:5699,
   shipping:1500,tax:0,discount:0,total:7199,handles:['Express'],
   postal:'78701',province:'TX',country:'US'});
 const intentId='ci_'+quoteHash.slice(0,56);
+const quoteProof=await issueSandboxBuyerQuoteProof(env,storeId,quoteHash);
 let ledger={v:2,store:storeId,profile:'sandbox',state:'variant_created',
   cart_hash:cartHash,quote_hash:quoteHash,subtotal_cents:5699,
   shipping_cents:1500,tax_cents:0,discount_cents:0,total_cents:7199,
@@ -89,7 +91,7 @@ async function signedUrl(path,valid=true){
 const readyUrl=await signedUrl('/proxy/sandbox-variant-ready');
 const ready=await worker.fetch(new Request(readyUrl,{
   method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({intent_id:intentId,buyer})}),env);
+  body:JSON.stringify({intent_id:intentId,buyer,quote_proof:quoteProof})}),env);
 assert.equal(ready.status,200);
 const read=await ready.json();
 assert.equal(read.ok,true);
@@ -102,7 +104,7 @@ const callCount=apiCalls;
 const forged=await worker.fetch(new Request(
   await signedUrl('/proxy/sandbox-variant-ready',false),{
   method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({intent_id:intentId,buyer})}),env);
+  body:JSON.stringify({intent_id:intentId,buyer,quote_proof:quoteProof})}),env);
 assert.equal(forged.status,401);
 assert.equal(apiCalls,callCount);
 const receiptUrl=await signedUrl('/proxy/sandbox-variant-receipt');
@@ -125,7 +127,7 @@ assert.equal((await replay.json()).reused,true);
 assert.equal(writes,1);
 const disabled=await worker.fetch(new Request(readyUrl,{
   method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({intent_id:intentId,buyer})}),{
+  body:JSON.stringify({intent_id:intentId,buyer,quote_proof:quoteProof})}),{
     ...env,WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox:false}})
   });
 assert.equal(disabled.status,409);
