@@ -45,6 +45,7 @@ on:
       - 'scripts/check-runtime.mjs'
       - 'package.json'
       - 'sandbox-elements-client.js'
+      - 'sandbox-dynamic-elements-client.js'
       - 'v27-secrets.js'
       - '.github/workflows/deploy-worker.yml'
   workflow_dispatch:
