@@ -557,6 +557,49 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  $('v27field').addEventListener('change',changeField);
  setupFields();
  const getToken=()=>{try{return sessionStorage.getItem('shopify-whop-admin-session')||'';}catch{return '';}};
+ // Password changes use the established administrator session or emergency recovery token.
+ function passwordPanel(recovery){
+   const root=document.createElement('details');
+   root.id=recovery?'v28recoverPassword':'v28changePassword';
+   const summary=document.createElement('summary');summary.textContent=recovery?'忘记密码 / 恢复密码':'设置 / 修改后台登录密码';
+   root.append(summary);
+   const note=document.createElement('p');note.textContent=recovery?'使用原来的 ADMIN_TOKEN 恢复密码。系统不会显示旧密码。若恢复令牌也丢失，请通过 Cloudflare 后台安全重置。':'首次设置可使用当前已登录的原 ADMIN_TOKEN；以后修改需输入当前密码。设置后可使用自己的密码登录，无须每次输入长令牌。';
+   root.append(note);
+   const field=(label,autocomplete)=>{
+     const l=document.createElement('label');l.textContent=label;
+     const input=document.createElement('input');input.type='password';input.autocomplete=autocomplete;input.setAttribute('data-sensitive','');input.setAttribute('aria-label',label);input.maxLength=512;
+     l.append(input);root.append(l);return input;
+   };
+   const proof=field(recovery?'原 ADMIN_TOKEN 恢复令牌':'当前密码 / 原 ADMIN_TOKEN','current-password');
+   const password=field('新密码（至少12个字符）','new-password');password.minLength=12;password.maxLength=128;
+   const confirm=field('再次输入新密码','new-password');confirm.maxLength=128;
+   const save=document.createElement('button');save.type='button';save.textContent=recovery?'重置密码':'保存新密码';
+   const feedback=document.createElement('p');feedback.setAttribute('role','status');
+   save.addEventListener('click',async()=>{
+     if(password.value.length<12||password.value.length>128||password.value!==confirm.value){feedback.textContent='请输入至少12个字符的相同新密码。';return;}
+     const t=getToken(),value=proof.value||(!recovery&&!t.startsWith('mgr1.')?t:'');
+     if(!value){feedback.textContent='请输入当前密码或原恢复令牌。';return;}
+     save.disabled=true;feedback.textContent='正在安全保存密码校验值…';
+     try{
+       const r=await fetch('/admin/auth/'+(recovery?'recover':'change'),{method:'POST',cache:'no-store',redirect:'error',
+         headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},
+         body:JSON.stringify({proof:value,new_password:password.value})});
+       const result=await r.json();
+       if(r.ok&&result.accepted===true){
+         feedback.textContent='Cloudflare 已接受密码更新，尚需部署生效。可使用新密码登录；原 ADMIN_TOKEN 仍可用于紧急恢复。';
+         proof.value='';password.value='';confirm.value='';
+       }else feedback.textContent=String(result.error||'保存失败');
+     }catch{feedback.textContent='保存状态未知，请先核对新密码能否登录，不要重复保存。';}
+     finally{save.disabled=false;}
+   });
+   root.append(save,feedback);return root;
+ }
+ if(loginSection)loginSection.append(passwordPanel(true));
+ const passwordSettings=document.createElement('section');passwordSettings.id='v28passwordSettings';passwordSettings.className='v130-section';
+ const passwordHeading=document.createElement('h2');passwordHeading.textContent='后台登录安全';
+ passwordSettings.append(passwordHeading,passwordPanel(false));$('accounts').prepend(passwordSettings);
+ $('token').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('login').click();}});
+ new MutationObserver(()=>{if($('accounts').hidden){for(const input of passwordSettings.querySelectorAll('input'))input.value='';}}).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
  // Safe, authenticated credential metadata. Never prefill secret values.
  const registry=document.createElement('div');
  registry.id='v101credentialRegistry';
@@ -1204,6 +1247,31 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const globalHint=document.createElement('p');globalHint.textContent='全局变量：'+(data.global_auto_sync_variable||'WHOP_AUTO_ORDER_SYNC_ENABLED')+'；当前 '+(data.global_auto_sync_enabled?'true':'false')+'。配置状态不等于实际付款或建单验证。';configDetails.append(globalHint);
        const planHint=document.createElement('p');planHint.textContent='已保存 Plan：'+(store.whop_embed_plan_id||'未配置')+'；归属需通过下方 Plan 查询核对。';configDetails.append(planHint);
        row.append(configDetails);
+       const syncQa=document.createElement('details');syncQa.open=true;
+       const qaHeading=document.createElement('summary');qaHeading.textContent='订单同步模拟开关（不修改真实配置）';syncQa.append(qaHeading);
+       const qaHelp=document.createElement('p');qaHelp.textContent='仅模拟三个配置开关及就绪条件，不接收真实付款、不发送队列消息、不创建订单。';syncQa.append(qaHelp);
+       const qaFlags={};
+       for(const [key,label] of [['global','Cloudflare 全局同步'],['import','店铺订单导入'],['webhook','Webhook 自动同步']]){
+         const l=document.createElement('label');l.style.cssText='display:flex;align-items:center;gap:10px;margin:10px 0;cursor:pointer';
+         const input=document.createElement('input');input.type='checkbox';input.setAttribute('role','switch');input.setAttribute('aria-label',label+'（模拟）');input.style.cssText='appearance:none;display:inline-block;width:42px;height:24px;border:1px solid #94a3b8;border-radius:16px;background:#cbd5e1;cursor:pointer;flex:none';
+         const paint=()=>{input.style.background=input.checked?'#20548a':'#cbd5e1';input.style.boxShadow=input.checked?'inset -18px 0 0 0 white':'inset 18px 0 0 0 white';};
+         paint();input.addEventListener('change',paint);qaFlags[key]=input;
+         const text=document.createElement('span');text.textContent=label;l.append(input,text);syncQa.append(l);
+       }
+       const simulate=document.createElement('button');simulate.type='button';simulate.textContent='检测模拟同步效果';
+       const simulationResult=document.createElement('p');simulationResult.setAttribute('role','status');
+       simulate.addEventListener('click',async()=>{
+         const t=getToken();if(!t||$('accounts').hidden)return;
+         simulate.disabled=true;
+         const params=new URLSearchParams({store_id:store.id,...Object.fromEntries(Object.entries(qaFlags).map(([k,v])=>[k,String(v.checked)]))});
+         try{
+           const r=await fetch('/admin/order-sync-qa?'+params,{cache:'no-store',headers:{Authorization:'Bearer '+t}});
+           const result=await r.json();if(!r.ok||result.simulation_only!==true||result.order_created!==false)throw Error('模拟检查失败');
+           simulationResult.textContent=(result.simulated_ready?'模拟同步配置就绪':'模拟配置未就绪：'+Object.entries(result.checks).filter(([,v])=>!v).map(([k])=>k).join('、'))+'；未改变真实开关，未发送队列消息或创建订单。';
+         }catch{simulationResult.textContent='模拟检查失败，请检查登录状态。';}
+         finally{simulate.disabled=false;}
+       });
+       syncQa.append(simulate,simulationResult);row.append(syncQa);
        const preflight=document.createElement('button');preflight.type='button';preflight.textContent='正式账户技术预检（只读）';
        const result=document.createElement('pre');result.hidden=true;
        const hint=document.createElement('p');hint.setAttribute('role','status');
@@ -2172,7 +2240,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        ['综合诊断','cartInput'],['Sandbox 结账','v100sandboxLab'],
        ['Production 结账测试','v29paymentSync'],
        ['Whop Plan','v130-whop-plan'],['账户密钥','v109credentialWorkspace'],
-       ['模板与指引','v130-aux-tools']
+       ['后台密码','v28passwordSettings'],['模板与指引','v130-aux-tools']
      ]){
        const b=document.createElement('button');
        b.type='button';b.textContent=label;
