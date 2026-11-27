@@ -10,7 +10,7 @@ assert.match(liquid,/{% if request\.page_type == 'cart' %}/);
 assert.match(liquid,/shopify-accelerated-checkout-cart/);
 assert.match(liquid,/shopify-payment-terms/);
 
-async function simulate(pathname,enabled=true,ready=true) {
+async function simulate(pathname,enabled=true,ready=true,production=false) {
  const hidden=[];
  const element=(name)=>({
   name,
@@ -45,7 +45,7 @@ async function simulate(pathname,enabled=true,ready=true) {
   requestAnimationFrame:fn=>fn(),
   fetch:async()=>({ok:true,status:200,headers:{get:()=> 'application/json'},
    text:async()=>JSON.stringify({proxy_verified:true,shop:'test.myshopify.com',
-    version:'test',whop_binding_enabled:true,sandbox_checkout_ready:ready})}),
+    version:'test',whop_binding_enabled:true,checkout_environment:production?'production':'sandbox',production_checkout_navigation_ready:production,sandbox_checkout_ready:!production&&ready})}),
   console
  });
  new Script(source).runInContext(ctx);
@@ -64,3 +64,8 @@ state=await simulate('/products/shoes');
 assert.equal(state.hidden.filter(x=>x.name==='wallet').length,1);
 assert.equal(state.hidden.filter(x=>x.name==='checkout').length,0);
 console.log('PASS: cart wallets and financing banner hidden, native Checkout kept and product express wallets suppressed');
+
+state=await simulate('/cart',false,false,true);
+assert.equal(state.hidden.filter(x=>x.name==='wallet').length,1,'Production hides express wallets independently of the Sandbox toggle');
+assert.equal(state.hidden.filter(x=>x.name==='checkout').length,0);
+console.log('PASS Production wallet controls preserve the primary Checkout button');
