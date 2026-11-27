@@ -32,7 +32,7 @@ export async function sealCheckoutCustomer(env,quoteHash,form){
   if(!customer.billingSameAsShipping &&
      (!customer.billingName||!customer.billingAddress1||!customer.billingCity||
       !/^[A-Z]{2}$/.test(customer.billingProvinceCode)||
-      !/^\\d{5}(?:-\\d{4})?$/.test(customer.billingZip)))
+      !/^\d{5}(?:-\d{4})?$/.test(customer.billingZip)))
     throw Error('BILLING_DETAILS_INCOMPLETE');
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const cipher=await crypto.subtle.encrypt({
