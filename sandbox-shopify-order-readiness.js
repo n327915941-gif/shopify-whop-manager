@@ -38,9 +38,21 @@ export function inspectSandboxShopifyOrderReadiness({record,receiptEvidence}){
     add('ENCRYPTED_CUSTOMER_SNAPSHOT_MISSING');
   // Buyer data exists only as an encrypted snapshot; do not decrypt in a status API.
   add('CUSTOMER_DELIVERY_DATA_NOT_INDEPENDENTLY_VALIDATED');
-  // Persisted cart v2 does not record independently priced lineItems.
-  // A sum of unit prices can never be fabricated from subtotal alone.
-  add('VERIFIED_UNIT_PRICE_SNAPSHOT_REQUIRED');
+  // New intents may carry immutable Shopify Storefront per-line cost evidence.
+  // Existing intents remain blocked: never reconstruct prices from a total.
+  const prices=record?.line_price_snapshot;
+  const items=record?.items;
+  const pricesVerified=prices?.source==='shopify_storefront_cart_line_cost'&&
+    Array.isArray(prices.items)&&Array.isArray(items)&&
+    prices.items.length===items.length&&
+    prices.subtotal_cents===record?.subtotal_cents&&
+    items.every(item=>prices.items.some(row=>
+      row.variantId===item.variantId && row.quantity===item.quantity &&
+      Number.isSafeInteger(row.unit_price_cents)&&row.unit_price_cents>=0&&
+      row.subtotal_cents===row.unit_price_cents*row.quantity)) &&
+    prices.items.reduce((n,row)=>n+row.subtotal_cents,0)===record?.subtotal_cents;
+  if(pricesVerified)verified.push('shopify_line_unit_price_snapshot');
+  else add('VERIFIED_UNIT_PRICE_SNAPSHOT_REQUIRED');
   if(record?.tax_cents>0)add('VERIFIED_TAX_RATE_LINE_BREAKDOWN_REQUIRED');
   if(record?.discount_cents>0)add('VERIFIED_DISCOUNT_ALLOCATION_REQUIRED');
   if(record?.state!=='variant_payment_verified'||!/^pay_[A-Za-z0-9]+$/.test(
