@@ -114,21 +114,13 @@ assert.equal(syncRes.status,200);const syncData=await syncRes.json();
 assert.equal(syncData.simulated_ready,true);assert.equal(syncData.actual_configuration_changed,false);assert.equal(syncData.queue_message_sent,false);assert.equal(syncData.order_created,false);
 console.log('PASS simulated sync toggles do not write configuration, enqueue messages or create orders');
 
-// Storefront QA path uses the real App Proxy signature and read-only variant lookup.
-const proxyQaUrl=async(data,valid=true)=>{
- const u=new URL('https://worker.test/proxy/checkout');
- const p=u.searchParams;p.set('production_qa','1');p.set('shop',qaStore.domain);
- p.set('timestamp',String(Math.floor(Date.now()/1000)));p.set('path_prefix','/a/checkouts');
- if(data!==undefined)p.set('data',data);
- const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(qaStore.client_secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
- const sig=await crypto.subtle.sign('HMAC',key,enc.encode([...p].map(([k,v])=>k+'='+v).sort().join('')));
- p.set('signature',valid?Buffer.from(sig).toString('hex'):'0'.repeat(64));return u.href;
-};
-const launch=await worker.fetch(new Request(await proxyQaUrl()),qaEnv);
-assert.equal(launch.status,200);assert.match(await launch.text(),/fetch\("\/cart\.js"/);
-assert.equal((await worker.fetch(new Request(await proxyQaUrl(undefined,false)),qaEnv)).status,401);
-assert.equal((await worker.fetch(new Request(await proxyQaUrl()),{...qaEnv,WHOP_ACCOUNTS:JSON.stringify({whop_01:{...qaProfile,sandbox:true}})})).status,409);
+// The old storefront QA route is retired; the shared cart reader stays read-only.
+const retired=await worker.fetch(new Request('https://worker.test/proxy/checkout?production_qa=1'),qaEnv);
+assert.equal(retired.status,410);
+const {v26ParseCart,v26CartSnapshot}=await import('../shopify-cart-readonly.js');
 const cartPayload=Buffer.from(JSON.stringify({currency:'USD',totalCents:2799,items:[{variant_id:'123456',quantity:1}]})).toString('base64');
+const cartFixture=v26ParseCart(cartPayload);
+assert.equal(cartFixture.claimedSubtotal,2799);
 const originalFetch=globalThis.fetch;let reads=0;
 globalThis.fetch=async(url,opts)=>{
  reads++;
@@ -140,10 +132,8 @@ globalThis.fetch=async(url,opts)=>{
  throw Error('unexpected outbound request');
 };
 try{
- const page=await worker.fetch(new Request(await proxyQaUrl(cartPayload)),qaEnv);
- assert.equal(page.status,200);const html=await page.text();
- assert.match(html,/QA Product/);assert.match(html,/USD 27\.99/);
- assert.match(html,/不扣款/);assert.doesNotMatch(html,/<input|<iframe|confirmation_token|<form/i);
+ const snapshot=await v26CartSnapshot(qaStore,cartFixture);
+ assert.equal(snapshot.total,2799);assert.equal(snapshot.items[0].title,'QA Product');
  assert.equal(reads,2);
 }finally{globalThis.fetch=originalFetch;}
-console.log('PASS signed storefront QA: real cart readback fixture, no payment data or writes');
+console.log('PASS shared read-only cart snapshot and retired storefront QA');
