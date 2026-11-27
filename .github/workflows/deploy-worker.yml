@@ -27,6 +27,7 @@ on:
       - 'sandbox-variant-buyer-ready.js'
       - 'sandbox-variant-webhook-receipt.js'
       - 'tests/sandbox-variant-webhook-receipt.mjs'
+      - 'tests/sandbox-signed-proxy-integration.mjs'
       - 'tests/sandbox-variant-buyer-ready.mjs'
       - 'tests/shopify-line-price-snapshot.mjs'
       - 'tests/sandbox-shopify-order-readiness.mjs'
