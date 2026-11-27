@@ -3,11 +3,11 @@
 // the exact final amount and supplied a protected confirmation callback.
 import React,{useState} from 'react';
 import {WhopElements,Payments,CardElement,
-  BrandingElement,usePayments} from '@whop/elements-react';
+  BrandingElement,usePayments,CardFields,CardNumberElement,CardExpiryElement,CardCvcElement} from '@whop/elements-react';
 import {loadWhop} from '@whop/elements';
 
 const elements=loadWhop();
-function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checkoutBuyer,disabledByParent=false}){
+function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checkoutBuyer,disabledByParent=false,separateFields=false}){
   const payments=usePayments();
   const [complete,setComplete]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -51,12 +51,20 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
   }
   return <>
     <div className="card-panel">
-    <CardElement onChange={event=>{
+    {separateFields?<CardFields onChange={event=>{
+      const valid=event?.complete===true;
+      setComplete(valid);setError('');
+      onProviderState({complete:valid,payable:finalVerified});
+    }}>
+      <div className="official-card-number"><CardNumberElement/></div>
+      <div className="official-card-split"><CardExpiryElement/><CardCvcElement/></div>
+    </CardFields>:<CardElement onChange={event=>{
       const valid=event?.complete===true;
       setComplete(valid);
       setError('');
       onProviderState({complete:valid,payable:finalVerified});
-    }}/>
+    }}/>}
+
     <BrandingElement/>
     </div>
     <button className="pay" type="button" disabled={!payEnabled}
@@ -69,7 +77,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
 export function PaymentElementPilot({
   accountId,estimatedAmountCents,verifiedAmountCents=null,
   checkoutBuyer=null,disabledByParent=false,
-  onProviderState=()=>{},onConfirmationToken=null
+  onProviderState=()=>{},onConfirmationToken=null,separateFields=false
 }){
   const amount=Number.isSafeInteger(verifiedAmountCents)&&
     verifiedAmountCents>0?verifiedAmountCents:estimatedAmountCents;
@@ -80,7 +88,7 @@ export function PaymentElementPilot({
   return <WhopElements elements={elements} environment="sandbox">
     <Payments key={accountId+':'+amount} accountId={accountId}
       currency="usd" amount={amount}>
-      <Fields finalVerified={finalVerified} amount={amount}
+      <Fields finalVerified={finalVerified} amount={amount} separateFields={separateFields}
         checkoutBuyer={checkoutBuyer} disabledByParent={disabledByParent}
         onProviderState={onProviderState}
         onConfirmationToken={onConfirmationToken}/>
