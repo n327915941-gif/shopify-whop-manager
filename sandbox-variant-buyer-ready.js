@@ -1,3 +1,4 @@
+import {verifySandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
 // Read-only gate before exposing a payable Sandbox plan to the buyer.
 // Requires a signed Shopify App Proxy caller, same buyer and cart fingerprint,
 // non-expired quote, and fresh Whop Variant readback. Never creates a charge.
@@ -18,7 +19,7 @@ const moneyCents=x=>{
 };
 const same=(a,b)=>String(a||'').trim()===String(b||'').trim();
 export async function inspectSandboxBuyerPlanReadiness({
-  env,storeId,store,profile,intentId,cart,form
+  env,storeId,store,profile,intentId,cart,form,quoteProof
 },fetcher=fetch,nowSeconds=Math.floor(Date.now()/1000)){
   if(!/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
      !store?.enabled||store?.whop_embed_test_enabled!==true||
@@ -69,8 +70,15 @@ export async function inspectSandboxBuyerPlanReadiness({
        record.variant_amount_cents!==record.total_cents)
       return deny('BUYER_INTENT_NOT_PAYMENT_READY');
     if(!Number.isSafeInteger(record.expires_at)||
-       record.expires_at<nowSeconds)
-      return deny('SHOPIFY_QUOTE_EXPIRED_NEW_INTENT_REQUIRED');
+       record.expires_at<=0)
+      return deny('SHOPIFY_INTENT_EXPIRY_INVALID');
+    // Original ci_ expiry applies only before Whop Plan creation. When an
+    // existing Plan is reused, a fresh Shopify quote HMAC (5-minute window)
+    // is required; it prevents stale prices without forcing a second Plan.
+    const quoteProofValid=await verifySandboxBuyerQuoteProof(
+      env,storeId,record.quote_hash,quoteProof,nowSeconds
+    );
+    if(!quoteProofValid)return deny('FRESH_SHOPIFY_QUOTE_PROOF_REQUIRED');
     if([record.subtotal_cents,record.shipping_cents,record.tax_cents,
         record.discount_cents].some(v=>!validMoney(v))||
        record.subtotal_cents+record.shipping_cents+record.tax_cents-
