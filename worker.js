@@ -12,6 +12,7 @@ import {createSandboxCartVariant} from './sandbox-variant-create.js';
 import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.js';
 import {admitSandboxVariantReceipt} from './sandbox-variant-receipt-ledger.js';
 import {inspectSandboxShopifyOrderReadiness} from './sandbox-shopify-order-readiness.js';
+import {prepareSandboxPaidOrderEvidence} from './sandbox-paid-order-evidence.js';
 import {inspectSandboxBuyerPlanReadiness} from './sandbox-variant-buyer-ready.js';
 import {ensureBuyerSandboxPlan} from './sandbox-variant-buyer-create.js';
 import {processSandboxVariantWebhookReceipt} from './sandbox-variant-webhook-receipt.js';
@@ -2457,7 +2458,10 @@ export default {
         const order_readiness=inspectSandboxShopifyOrderReadiness({
           record,receiptEvidence:out
         });
-        return reply({...out,order_readiness},200);
+        const redacted_order_evidence=await prepareSandboxPaidOrderEvidence(env,{
+          record,receiptEvidence:out,storeId,profile:store.whop_profile
+        });
+        return reply({...out,order_readiness,redacted_order_evidence},200);
       }catch{
         return reply({ok:false,reason:'VARIANT_PAYMENT_READONLY_INSPECTION_FAILED',
           read_only:true,shopify_order_created:false},503);
