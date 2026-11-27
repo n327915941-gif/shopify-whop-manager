@@ -58,10 +58,15 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         for(const [label,href] of [['Search','/search'],['Account','/account'],['Cart','/cart']]){
           const link=create('a',label,actions);link.href=href;
         }
+        // Preserve the active announcement text without importing theme scripts.
+        const announcement=doc.querySelector('.shopify-section-group-header-group .announcement-bar__message,.announcement-bar__message,.announcement-bar__announcement');
+        const announcementText=(announcement?.textContent||'').trim().replace(/\s+/g,' ').slice(0,300);
+        const banner=announcementText?create('div',announcementText):null;
+        if(banner)banner.className='checkout-theme-announcement';
         const style=create('style',null,document.head);
-        style.textContent='header.top.checkout-theme-header{height:auto!important;min-height:72px;display:block!important;padding:0 18px;background:white;color:#202124}.checkout-theme-header-row{max-width:1200px;margin:auto;min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:12px 0}.checkout-theme-header-row a{color:inherit;text-decoration:none;font-size:13px}.checkout-theme-header-row a:hover{text-decoration:underline}.checkout-theme-header-row nav,.checkout-theme-actions{display:flex;align-items:center;flex-wrap:wrap;gap:16px}.checkout-theme-brand{font-weight:700;font-size:20px!important;flex:none}.checkout-theme-brand img{display:block;max-width:180px;max-height:56px;width:auto;height:auto;object-fit:contain}@media(max-width:700px){.checkout-theme-header-row{flex-wrap:wrap;gap:12px}.checkout-theme-header-row nav{order:3;width:100%;overflow:auto;flex-wrap:nowrap;white-space:nowrap;padding-bottom:5px}.checkout-theme-actions{gap:10px}}';
+        style.textContent='header.top.checkout-theme-header{height:auto!important;min-height:72px;display:block!important;padding:0 18px;background:white;color:#202124}.checkout-theme-header-row{max-width:1200px;margin:auto;min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:12px 0}.checkout-theme-announcement{text-align:center;padding:8px 12px;background:#f2f2f2;color:#242424;font-size:12px}.checkout-theme-header-row a{color:inherit;text-decoration:none;font-size:13px}.checkout-theme-header-row a:hover{text-decoration:underline}.checkout-theme-header-row nav,.checkout-theme-actions{display:flex;align-items:center;flex-wrap:wrap;gap:16px}.checkout-theme-brand{font-weight:700;font-size:20px!important;flex:none}.checkout-theme-brand img{display:block;max-width:180px;max-height:56px;width:auto;height:auto;object-fit:contain}@media(max-width:700px){.checkout-theme-header-row{flex-wrap:wrap;gap:12px}.checkout-theme-header-row nav{order:3;width:100%;overflow:auto;flex-wrap:nowrap;white-space:nowrap;padding-bottom:5px}.checkout-theme-actions{gap:10px}}';
         themeHeader.classList.add('checkout-theme-header');
-        themeHeader.replaceChildren(row);
+        themeHeader.replaceChildren(...(banner?[banner,row]:[row]));
       }catch{/* The standalone checkout remains available if theme reading fails. */}
     };
     void enhanceHeader();
@@ -384,7 +389,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         const info=make('div',null,row);info.style.flex='1';make('strong',item.title,info);make('div',item.variant,info);make('small','Quantity: '+(item.quantity??'—'),info);make('span',price(item.total_cents),row);
       }
       const line=(label,c)=>{const row=make('div',null,summary);row.style.cssText='display:flex;justify-content:space-between;gap:8px;margin:12px 0';make('span',label,row);make('strong',price(c),row);};
-      if(receipt){line('Subtotal',receipt.subtotal_cents);line('Shipping',receipt.shipping_cents);line('Taxes',receipt.tax_cents);if(receipt.discount_cents>0)line('Discounts',-receipt.discount_cents);}
+      if(receipt){line('Subtotal',receipt.subtotal_cents);line('Shipping',receipt.shipping_cents);line('Taxes',receipt.tax_cents);if(receipt.discount_cents>0)line('Discounts included',-receipt.discount_cents);}
       line('Total paid',result.amount_cents);
       const back=make('a','Continue shopping',root);back.href='/';back.style.cssText='display:inline-block;background:#155a91;color:white;padding:13px 22px;border-radius:7px;text-decoration:none';
       make('p','Payment securely processed by Whop.',root);
