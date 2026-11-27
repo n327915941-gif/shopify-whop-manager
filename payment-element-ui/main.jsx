@@ -7,7 +7,9 @@ const params=new URLSearchParams(location.search);
 const fromUrl=String(params.get('account')||'');
 const starting=/^biz_[A-Za-z0-9]{3,160}$/.test(fromUrl)?fromUrl:'';
 const initialAmount=Number(params.get('amount'));
-const embedded=params.get('embed')==='1';
+// Explicit standalone Production SDK rendering test; never attach parent payment messaging.
+const productionPreview=params.get('production_preview')==='1';
+const embedded=!productionPreview&&params.get('embed')==='1';
 // Isolated visual QA only until the new field arrangement passes browser acceptance.
 const separateFields=params.get('card_layout')==='separate';
 const officialTilePreview=params.get('card_layout')==='official';
@@ -15,6 +17,7 @@ if(embedded)document.body.dataset.embed='true';
 // The parent origin is supplied server-side from the bound Shopify store.
 // Never accept buyer details from unrelated windows or persist them in a URL.
 const allowedParentOrigin=(()=>{
+  if(productionPreview)return null;
   try{
     const url=new URL(params.get('parent_origin')||'');
     return url.protocol==='https:'&&
@@ -113,6 +116,17 @@ function App(){
   const amount=Number.isSafeInteger(initialAmount)&&initialAmount>=100&&
     initialAmount<=10000000?initialAmount:5699;
   const valid=/^biz_[A-Za-z0-9]{3,160}$/.test(account);
+  if(productionPreview)return <main>
+    <header><span>Shopify × Whop</span><span className="tag">PRODUCTION · DISPLAY ONLY</span></header>
+    <section className="checkout">
+      <h1>Whop secure card fields</h1>
+      <p role="status">Production SDK rendering test only. Do not enter real card details. Payment and Shopify orders are disabled.</p>
+      {valid?<PaymentElementPilot accountId={account} estimatedAmountCents={amount}
+        environment="production" separateFields={separateFields} disabledByParent={true}
+        onProviderState={()=>setStatus('Provider field event received; payment disabled.')}/>:<p>Verified merchant account ID required.</p>}
+      <p className="status">{status}</p>
+    </section>
+  </main>;
   // Isolated display mode; never attach the confirmation-token callback.
   if(officialTilePreview&&valid)return <section className="embedded">
     <OfficialCardTilePreview accountId={account} amount={amount}/>
