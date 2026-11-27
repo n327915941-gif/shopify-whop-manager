@@ -289,5 +289,6 @@ console.log('PASS Shopify email/name/shipping reused as billing without exposing
 
 await import('../tests/payment-element-confirmation-gate.mjs');
 await import('../tests/sandbox-payment-element-charge.mjs');
+await import('../tests/sandbox-payment-token-proxy.mjs');
 
 await import('../tests/whop-billing-from-shopify.mjs');
