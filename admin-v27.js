@@ -1348,6 +1348,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
              line('当前绑定环境',account?.environment||'未验证');
              line('Shopify API',state(account?.shopify_connected));
              line('Whop 商品 API',state(account?.whop_product_access));
+             line('Whop Payment API 读取权限',state(account?.whop_payment_read_verified)+' · HTTP '+(account?.whop_payment_read_http_status??'—')+' · '+(account?.whop_payment_read_status||'未检查'));
+             line('Whop Payment API 扣款执行','尚未通过真实交易核验');
              line('Whop 商户归属',account?.whop_ownership_status||'未验证');
              line('Shopify 权限缺失',Array.isArray(account?.missing_shopify_scopes)?account.missing_shopify_scopes.join(', ')||'无':'未验证');
              line('正式账户技术预检',state(account?.technical_preflight_passed));
