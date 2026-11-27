@@ -2,7 +2,7 @@
 // A submission is disabled unless the Shopify server has authenticated
 // the exact final amount and supplied a protected confirmation callback.
 import React,{useState} from 'react';
-import {WhopElements,Payments,PaymentElement,EmailElement,
+import {WhopElements,Payments,CardElement,
   BrandingElement,usePayments} from '@whop/elements-react';
 import {loadWhop} from '@whop/elements';
 
@@ -29,8 +29,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount}){
     }finally{setBusy(false);}
   }
   return <>
-    <EmailElement/>
-    <PaymentElement onChange={event=>{
+    <CardElement onChange={event=>{
       const valid=event?.complete===true;
       setComplete(valid);
       onProviderState({complete:valid,payable:finalVerified});
