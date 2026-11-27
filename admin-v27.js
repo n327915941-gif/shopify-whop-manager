@@ -593,7 +593,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const r=await fetch('/admin/auth/'+(recovery?'recover':'change'),{method:'POST',cache:'no-store',redirect:'error',
          headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},
          body:JSON.stringify({proof:value,new_password:password.value})});
-       const result=await r.json();
+       let result;
+       try{result=await r.json();}catch{feedback.textContent='密码接口返回异常（HTTP '+r.status+'），保存结果未确认，请先核对新密码。';return;}
        if(r.ok&&result.accepted===true){
          feedback.textContent='Cloudflare 已接受密码更新，尚需部署生效。可使用新密码登录；原 ADMIN_TOKEN 仍可用于紧急恢复。';
          proof.value='';password.value='';confirm.value='';show.checked=false;for(const input of [proof,password,confirm])input.type='password';
