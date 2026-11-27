@@ -1268,7 +1268,36 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                for(const candidate of plan.candidate_plans||[]){
                  line('可选 Plan',candidate.id+' · '+String(candidate.billing_type||'未知')+' · '+String(candidate.initial_price??'未知')+' '+String(candidate.currency||''));
                }
-               if(plan.candidate_plans?.length)line('保存方式','账户密钥 → Shopify 店铺 → 对应店铺 → whop_embed_test_plan_id。选择与实际商品匹配的 Plan，再重新检测。');
+               const candidates=(plan.candidate_plans||[]).filter(p=>/^plan_[A-Za-z0-9]{1,100}$/.test(p.id||'')&&p.billing_type==='one_time'&&String(p.currency||'').toLowerCase()==='usd');
+               if(candidates.length){
+                 const label=document.createElement('label');label.textContent='选择正式 Whop Plan';
+                 const pick=document.createElement('select');pick.setAttribute('aria-label','选择正式 Whop Plan');
+                 for(const candidate of candidates){
+                   const option=document.createElement('option');option.value=candidate.id;
+                   option.textContent=candidate.id+' · USD '+String(candidate.initial_price??'未知');pick.append(option);
+                 }
+                 if(candidates.length>1){const prompt=document.createElement('option');prompt.value='';prompt.textContent='请选择实际对应商品的 Plan';pick.prepend(prompt);pick.value='';}
+                 const bind=document.createElement('button');bind.type='button';bind.textContent='验证并绑定 Plan';
+                 const feedback=document.createElement('p');feedback.setAttribute('role','status');
+                 bind.disabled=!pick.value;pick.addEventListener('change',()=>{bind.disabled=!pick.value;});
+                 bind.addEventListener('click',async()=>{
+                   if(!pick.value||credentialSyncActive||getToken()!==adminToken||$('accounts').hidden)return;
+                   const selected=pick.value;
+                   if(!window.confirm('确认绑定 '+store.id+' 的 '+selected+'？仅保存 Plan，不开启付款或订单同步。'))return;
+                   credentialSyncActive=true;bind.disabled=true;pick.disabled=true;feedback.textContent='正在验证 Plan 归属并保存…';
+                   try{
+                     const response=await fetch('/admin/production-plan-bind',{method:'POST',cache:'no-store',redirect:'error',
+                       headers:{Authorization:'Bearer '+adminToken,'Content-Type':'application/json'},
+                       body:JSON.stringify({store_id:store.id,plan_id:selected,confirm:store.id})});
+                     const result=await response.json();
+                     if(response.ok&&result.success===true){
+                       await syncCredentialViews('shopify',store.id,result,message=>{feedback.textContent=message;});
+                     }else feedback.textContent=String(result.error||'绑定失败');
+                   }catch{feedback.textContent='保存状态未知，请刷新核对，勿重复提交。';}
+                   finally{credentialSyncActive=false;pick.disabled=false;bind.disabled=!pick.value;}
+                 });
+                 label.append(pick);panel.append(label,bind,feedback);
+               }else line('Plan 绑定','暂无可选的美元单次付款 Plan；请核查商品或手动提供正确的 Plan ID。');
              }
              if(plan?.configured===true&&plan?.connected===true){
                line('Plan 商户 / 商品归属',state(plan.account_match)+' / '+state(plan.product_match));
