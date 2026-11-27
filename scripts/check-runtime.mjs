@@ -58,3 +58,4 @@ if(!whop.includes("billing_type:'one_time'") || !whop.includes("currency:'usd'")
 console.log('PASS protected Sandbox checkout structure');
 
 await import('../tests/sandbox-variant-preview.mjs');
+await import('../tests/sandbox-variant-create.mjs');
