@@ -3134,6 +3134,33 @@ export default {
         storefront_access_denied:pages.some(p=>p.http_status===403),admin_theme_check:themeCheck,
         dynamic_quick_view_verified:false,pages,theme_modified:false,payment_attempted:false});
     }
+    // Read-only preflight for the currently linked account. Distinguish real API
+    // access evidence from formal payment approval, which no GET can establish.
+    if(u.pathname==='/admin/production-preflight'&&req.method==='GET'){
+      const storeId=u.searchParams.get('id');
+      const store=own(c.stores,storeId)?c.stores[storeId]:null;
+      const profile=store&&c.whops[store.whop_profile];
+      if(!store?.enabled||!profile?.enabled)return reply({error:'Store or account unavailable'},404);
+      const environment=profile.sandbox===true?'sandbox':profile.sandbox===false?'production':'unclassified';
+      const [shopify,whop]=await Promise.all([test('shopify',store),test('whop',profile)]);
+      const required=['read_products','read_orders','write_orders','write_draft_orders'];
+      const scopes=typeof shopify.scope==='string'?shopify.scope.split(',').map(x=>x.trim()):null;
+      const missing=scopes?required.filter(x=>!scopes.includes(x)):null;
+      const blockers=[];
+      if(environment!=='production')blockers.push('EXPLICIT_PRODUCTION_PROFILE_REQUIRED');
+      if(!shopify.connected)blockers.push('SHOPIFY_CONNECTION_UNVERIFIED');
+      if(missing===null)blockers.push('SHOPIFY_SCOPE_EVIDENCE_UNAVAILABLE');
+      else if(missing.length)blockers.push('SHOPIFY_SCOPES_MISSING');
+      if(!whop.connected)blockers.push('WHOP_PRODUCT_ACCESS_UNVERIFIED');
+      if(!whop.account_ownership_verified)blockers.push('WHOP_PRODUCT_OWNERSHIP_UNVERIFIED');
+      return reply({store_id:storeId,whop_profile:store.whop_profile,environment,
+        read_only:true,shopify_connected:shopify.connected,shopify_http_status:shopify.http_status??null,
+        required_shopify_scopes:required,missing_shopify_scopes:missing,
+        whop_product_access:whop.connected,whop_http_status:whop.http_status??null,
+        whop_ownership_status:whop.ownership_status??'unknown',technical_preflight_passed:blockers.length===0,
+        technical_blockers:blockers,formal_payment_authorization:'not_verified',
+        production_checkout_enabled:false,payment_attempted:false,order_created:false});
+    }
     // Merchant-facing order/payment integration status: no tokens returned.
     if (u.pathname === '/admin/payment-sync/status') {
       const armed=env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true';
