@@ -137,12 +137,27 @@ async function signedUrl(path,valid=true){
    assert.doesNotMatch(layout.checkout_html,/id="shopify-early-provider-card"/);
    const r=await (await send({...data,form})).json();
    assert.equal(r.ok,true);assert.equal(r.address_mapping_verified,true);
+   assert.deepEqual(r.address_checks,{email:true,shipping:true,billing:true});
+   assert.match(r.checkout_html,/Estimated total/);
+   assert.match(r.checkout_html,/Taxes<\/span><span>Not calculated/);
    assert.equal(r.quote.shipping_complete,false);
    assert.equal(r.quote.payment_reconciliation_ready,false);
    assert.equal(r.payment_attempted,false);assert.equal(r.order_created,false);
    assert.equal(r.whop_address_sent,false);assert.equal(r.customer_persisted,false);
    assert.doesNotMatch(JSON.stringify(r),/test@example.com|123 Test Road/);
    assert.equal(calls,5);
+   const separate={...form,billingSameAsShipping:false,billingName:'Different Payer',
+     billingAddress1:'88 Billing Lane',billingAddress2:'Suite 12',billingCity:'Cleveland',
+     billingProvinceCode:'OH',billingZip:'44101'};
+   const distinct=await (await send({...data,form:separate})).json();
+   assert.equal(distinct.address_mapping_verified,true);
+   assert.deepEqual(distinct.address_checks,{email:true,shipping:true,billing:true});
+   assert.doesNotMatch(JSON.stringify(distinct),/88 Billing Lane|Different Payer/);
+   const invalid=await (await send({...data,form:{...separate,billingZip:'invalid'}})).json();
+   assert.equal(invalid.address_mapping_verified,false);
+   assert.equal(invalid.payment_attempted,false);
+   assert.equal(invalid.order_created,false);
+   assert.equal(calls,11);
  }finally{globalThis.fetch=before;}
 }
 // Token-payment route is staged but must be inert until both explicit opt-ins
