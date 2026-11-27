@@ -54,6 +54,7 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
           method:'POST',cache:'no-store',credentials:'same-origin',
           headers:{'Content-Type':'application/json'},
           body:JSON.stringify({intent_id:d.intent_id,
+            quote_proof:d.quote_proof||'',
             buyer:{...d.buyer,shippingHandles:d.shippingHandles}})
         });
         const result=await response.json();
