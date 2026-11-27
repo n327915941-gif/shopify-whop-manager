@@ -156,6 +156,44 @@
     goToPreview();
   }, true);
   }
+  // Explicit browser-local QA opt-in. No customer-facing payment replacement.
+  // The fragment is not sent to Shopify or used as a payment authorization.
+  let productionQaInstalled=false;
+  function installProductionCartQa(){
+    if(productionQaInstalled)return;
+    productionQaInstalled=true;
+    const banner=document.createElement('div');
+    banner.setAttribute('role','status');
+    banner.style.cssText='padding:12px;background:#fff4d9;color:#5b4214;text-align:center;font:14px system-ui';
+    banner.textContent='Merchant checkout QA: clicking Check out opens a read-only test. No payment. Remove #production-checkout-qa from the cart URL and reload to exit.';
+    document.body.prepend(banner);
+    const active=()=>location.hash==='#production-checkout-qa'&&/^\/cart\/?$/.test(location.pathname);
+    async function navigate(){
+      if(redirecting)return;
+      redirecting=true;
+      try{
+        const r=await fetch('/cart.js',{credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+        if(!r.ok)throw Error('Cart unavailable');
+        const c=await r.json();
+        if(!Array.isArray(c.items)||!c.items.length||c.items.length>20)throw Error('Cart must contain 1–20 items');
+        const data=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({currency:c.currency,totalCents:c.total_price,items:c.items.map(i=>({variant_id:String(i.variant_id),quantity:i.quantity}))}))));
+        window.location.assign('/a/checkouts/proxy/checkout?production_qa=1&data='+encodeURIComponent(data));
+      }catch{
+        redirecting=false;banner.textContent='Checkout QA could not read the cart. No payment or order was attempted. Retry or remove the QA fragment and reload.';
+      }
+    }
+    document.addEventListener('click',event=>{
+      if(!active())return;
+      const button=event.target?.closest?.('button,input[type="submit"],a');
+      if(!checkoutButton(button)||!inCart(button))return;
+      event.preventDefault();event.stopImmediatePropagation();void navigate();
+    },true);
+    document.addEventListener('submit',event=>{
+      if(!active()||!(event.target instanceof HTMLFormElement)||!inCart(event.target))return;
+      if(!checkoutButton(event.submitter)&&!/\/checkout(?:[?#]|$)/.test(event.target.action||''))return;
+      event.preventDefault();event.stopImmediatePropagation();void navigate();
+    },true);
+  }
   async function initialize() {
   for (const element of document.querySelectorAll('[data-storefront-manager]')) {
     if (element.dataset.initialized === 'true') continue;
@@ -200,6 +238,9 @@
         throw new Error('Proxy verification failed: ' +
           String(result.error || result.reason || 'shop/signature mismatch'));
       }
+      if(location.hash==='#production-checkout-qa'&&/^\/cart\/?$/.test(location.pathname)&&
+         result.checkout_environment==='production'&&result.production_checkout_enabled===false)
+        installProductionCartQa();
       Object.assign(config, {
         connection: 'verified',
         workerVersion: result.version,
