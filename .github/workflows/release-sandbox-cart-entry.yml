@@ -1,0 +1,74 @@
+name: Release verified sandbox cart entry
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-sandbox-cart-entry.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: shopify-extension-deployment
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
+      SHOPIFY_CLI_NO_ANALYTICS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate theme entry and complete Worker regressions
+        run: |
+          node --check extensions/storefront-extension/assets/storefront.js
+          node tests/storefront-sandbox-entry.mjs
+          node tests/v98-cart-wallet-visibility.mjs
+          npm run check
+      - name: Confirm existing sandbox store is ready on deployed Worker
+        run: |
+          node --input-type=module <<'JS'
+          const r=await fetch('https://jxm0cd-e8.myshopify.com/a/checkouts/proxy/diagnostic',{cache:'no-store'});
+          const j=await r.json();
+          if(!r.ok||j.proxy_verified!==true||j.shop!=='jxm0cd-e8.myshopify.com'||j.sandbox_checkout_ready!==true)throw Error('Signed sandbox entry not ready; refusing release');
+          console.log('signed_sandbox_entry_ready: true');
+          JS
+      - name: Build existing Shopify theme extension
+        run: |
+          if [ -z "$SHOPIFY_SERVICE_ACCOUNT_TOKEN" ]; then
+            echo "Shopify service account token missing"
+            exit 1
+          fi
+          npm install --no-audit --no-fund
+          grep -Fq 'client_id = "d5953d88bbd19de108cdc22d1ca37810"' shopify.app.toml
+          npx shopify organization list
+          npm run shopify:build
+      - name: Release existing app extension with sandbox-only entry
+        run: npx shopify app deploy --force
+      - name: Verify live cart theme and released JavaScript version
+        run: |
+          node --input-type=module <<'JS'
+          const host='https://jxm0cd-e8.myshopify.com';
+          let verified=false;
+          for(let attempt=0;attempt<12;attempt++){
+            const r=await fetch(host+'/cart?entry_qa='+Date.now(),{cache:'no-store'});
+            const html=await r.text();
+            if(!r.ok)throw Error('Live cart unavailable');
+            if(!html.includes('data-storefront-manager')||!html.includes('data-checkout-preview="true"'))throw Error('Merchant sandbox app embed not enabled');
+            const sources=[...html.matchAll(/<script[^>]+src="([^"]*storefront\.js[^"]*)"/gi)].map(x=>x[1].replaceAll('&amp;','&'));
+            for(const src of sources){
+              const u=new URL(src,host);
+              if(u.protocol!=='https:'||!(u.hostname.endsWith('.shopify.com')||u.hostname.endsWith('.shopifycdn.com')||u.hostname.endsWith('.myshopify.com')))continue;
+              const js=await (await fetch(u,{cache:'no-store'})).text();
+              if(js.includes("const VERSION = '26.3.0'")&&js.includes('sandboxReadiness')&&js.includes('sandbox_checkout_ready')){
+                verified=true;break;
+              }
+            }
+            if(verified)break;
+            await new Promise(r=>setTimeout(r,5000));
+          }
+          if(!verified)throw Error('Live asset release not yet independently verified');
+          console.log('actual_live_sandbox_cart_entry_version: 26.3.0');
+          JS
