@@ -266,6 +266,62 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     let verifiedTokenPlan=null;
     let tokenAttempted=false;
     let tokenInFlight=false;
+    // UI only. The existing verified token and settlement gates remain unchanged.
+    const progress=document.createElement('div');
+    progress.id='whop-payment-progress';
+    progress.setAttribute('role','status');
+    progress.setAttribute('aria-live','polite');
+    progress.style.cssText='position:fixed;inset:0;z-index:2147483000;display:none;place-items:center;padding:20px;background:#172b3e44;pointer-events:none;box-sizing:border-box';
+    progress.innerHTML='<div style="box-sizing:border-box;background:white;color:#172b3e;border-radius:16px;padding:28px;width:min(100%,360px);text-align:center;box-shadow:0 12px 48px #172b3e33;font:14px/1.5 system-ui,sans-serif"><div class="whop-progress-spinner" aria-hidden="true"></div><h2 style="font-size:20px;margin:16px 0 8px">Processing your payment</h2><p data-stage style="font-weight:600;color:#155a91"></p><p>Please keep this page open. Do not refresh or submit another payment.</p><small>Secure payment powered by Whop</small></div>';
+    const style=document.createElement('style');
+    style.textContent='.whop-progress-spinner{width:42px;height:42px;border:4px solid #e4ebf3;border-top-color:#155a91;border-radius:50%;margin:auto;animation:whop-progress-spin .9s linear infinite}@keyframes whop-progress-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.whop-progress-spinner{animation:none}}';
+    document.head.append(style);document.body.append(progress);
+    const showProgress=stage=>{progress.querySelector('[data-stage]').textContent=stage;progress.style.display='grid';};
+    const hideProgress=()=>{progress.style.display='none';};
+    // Render verified buyer-scoped data using textContent, never raw HTML.
+    const showReceipt=result=>{
+      if(result.shopify_order_created!==true||result.payment_verified!==true||
+         !/^\d{1,20}$/.test(String(result.order_reference||'')))return;
+      const shell=q('.shell');
+      if(!shell)return;
+      const receipt=result.receipt;
+      const make=(tag,value,parent)=>{
+        const node=document.createElement(tag);
+        if(value!==null&&value!==undefined)node.textContent=String(value);
+        if(parent)parent.append(node);return node;
+      };
+      const price=c=>Number.isSafeInteger(c)?'USD $'+(c/100).toFixed(2):'Not available';
+      const root=make('main');root.id='whop-order-confirmation';root.tabIndex=-1;
+      root.style.cssText='max-width:1040px;margin:32px auto;padding:0 22px 48px;color:#172b3e;font:14px/1.55 system-ui,sans-serif';
+      const heading=make('h1','Thank you for your order!',root);heading.style.fontSize='26px';
+      make('p','Order '+(receipt?.order_name||result.order_reference),root);
+      make('p','Your payment is verified and your order is confirmed.',root);
+      make('p','Sandbox test order — no real charge or fulfillment.',root);
+      const grid=make('div',null,root);grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px;margin:24px 0';
+      const panel=title=>{const el=make('section',null,grid);el.style.cssText='border:1px solid #d9e2ea;border-radius:12px;padding:20px;min-width:0';make('h2',title,el).style.fontSize='18px';return el;};
+      const details=panel('Order details');
+      const address=(title,a)=>{make('h3',title,details);if(!a){make('p','Not available',details);return;}[a.name,a.address1,a.address2,[a.city,a.province,a.zip].filter(Boolean).join(', '),a.country].filter(Boolean).forEach(line=>make('div',line,details));};
+      if(receipt){
+        make('h3','Contact information',details);make('p',receipt.email||'Not available',details);
+        address('Shipping address',receipt.shipping_address);address('Billing address',receipt.billing_address);
+        make('h3','Shipping method',details);make('p',receipt.shipping_methods?.join(', ')||'Not available',details);
+      }else make('p','Additional order details are currently unavailable. Your order is confirmed.',details);
+      make('h3','Payment method',details);
+      const card=receipt?.card;
+      make('p','Credit card'+(card?.brand?' · '+String(card.brand).toUpperCase():'')+(/^\d{4}$/.test(card?.last4||'')?' •••• '+card.last4:''),details);
+      const summary=panel('Order summary');
+      if(Array.isArray(receipt?.items))for(const item of receipt.items){
+        const row=make('div',null,summary);row.style.cssText='display:flex;gap:12px;align-items:center;border-bottom:1px solid #e5e7eb;padding:12px 0';
+        if(typeof item.image==='string'&&item.image.startsWith('https://cdn.shopify.com/')){const img=make('img',null,row);img.src=item.image;img.alt='';img.width=56;img.height=56;img.style.objectFit='contain';}
+        const info=make('div',null,row);info.style.flex='1';make('strong',item.title,info);make('div',item.variant,info);make('small','Quantity: '+(item.quantity??'—'),info);make('span',price(item.total_cents),row);
+      }
+      const line=(label,c)=>{const row=make('div',null,summary);row.style.cssText='display:flex;justify-content:space-between;gap:8px;margin:12px 0';make('span',label,row);make('strong',price(c),row);};
+      if(receipt){line('Subtotal',receipt.subtotal_cents);line('Shipping',receipt.shipping_cents);line('Taxes',receipt.tax_cents);if(receipt.discount_cents>0)line('Discounts',-receipt.discount_cents);}
+      line('Total paid',result.amount_cents);
+      const back=make('a','Continue shopping',root);back.href='/';back.style.cssText='display:inline-block;background:#155a91;color:white;padding:13px 22px;border-radius:7px;text-decoration:none';
+      make('p','Payment securely processed by Whop.',root);
+      shell.replaceWith(root);root.focus();
+    };
     // Status polling is read-only and never retries a payment POST.
     const pollSettlement=async plan=>{
       const deadline=Date.now()+90000;
@@ -283,11 +339,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
              result.amount_cents===plan.amount){
             messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,
               state:result.state,amount_cents:result.amount_cents,order_reference:result.order_reference||null});
-            if(result.state==='order_created'||result.state==='review_required')return;
+            if(result.state==='order_created'||result.state==='review_required'){hideProgress();if(result.state==='order_created')showReceipt(result);return;}
+            if(result.state==='payment_verified')showProgress('Payment verified. Confirming your order…');
           }else if(response.status===401)break;
         }catch{}
         await new Promise(resolve=>setTimeout(resolve,3000));
       }
+      hideProgress();
       messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'pending_timeout'});
     };
     const messageFrame=data=>whopFrame.contentWindow?.postMessage(data,whopFrameOrigin);
@@ -333,6 +391,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
          !/^ctok_[A-Za-z0-9]{1,160}$/.test(token)||
          tokenAttempted||tokenInFlight)return;
       tokenAttempted=true;tokenInFlight=true;
+      showProgress('Submitting your payment…');
       // Freeze the submitted customer and shipping form; its immutable ledger owns the receipt.
       document.querySelectorAll('.shell .left input,.shell .left select,.shell .discount input,.shell .discount button').forEach(el=>{el.disabled=true;});
       // Token is ephemeral and used once. Do not log, store, or retry it.
@@ -358,7 +417,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
             intent_id:plan.intent,ok:result?.ok===true,
             reason:result?.reason||null,
             payment_id:result?.ok===true?result.payment_id||null:null});
-          if(result?.ok===true)void pollSettlement(plan);
+          if(result?.ok===true){showProgress('Verifying your payment…');void pollSettlement(plan);}
+          else hideProgress();
         }
       })();
     });
