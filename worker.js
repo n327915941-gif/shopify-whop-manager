@@ -1,6 +1,7 @@
 import {enhanceAdminHtml} from './admin-v27.js';
 import {v26ParseCart,v26CartSnapshot} from './shopify-cart-readonly.js';
 import {managerAuth,verifyManagerSession} from './manager-auth.js';
+import {issueMerchantPreviewTicket,verifyMerchantPreviewTicket} from './merchant-preview-ticket.js';
 import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {verifyWhopWebhookSignature} from './whop-webhook-signature.js';
 import {checkoutEnvironment,checkoutReleaseState,whopApiBase} from './checkout-environment.js';
@@ -32,6 +33,22 @@ import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
 const VERSION = 'V26.2.2';
+const MERCHANT_PREVIEW_CLIENT='<script>'+String.raw`
+(()=>{const q=s=>document.querySelector(s),val=s=>q(s)?.value?.trim()||'',money=n=>Number.isSafeInteger(n)?'USD '+(n/100).toFixed(2):'Not calculated';
+const ship=q('#v26-shipping'),status=document.createElement('p');status.setAttribute('role','status');ship.after(status);
+let timer,rev=0,handles=[];
+function form(){return {email:val('input[placeholder="Email"]'),firstName:val('input[placeholder="First name"]'),lastName:val('input[placeholder="Last name"]'),address1:val('input[placeholder="Address"]'),address2:val('input[placeholder="Apartment, suite, etc."]'),city:val('input[placeholder="City"]'),provinceCode:val('select[aria-label="State"]'),zip:val('input[placeholder="ZIP code"]'),shippingHandles:handles,discountCode:''};}
+async function quote(){const f=form(),r=++rev;if(!f.email.includes('@')||!f.lastName||!f.address1||!f.city||!f.provinceCode||!f.zip)return;
+status.textContent='Calculating with Shopify…';
+try{const res=await fetch(location.pathname+location.search,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)});const d=await res.json();if(r!==rev)return;if(!res.ok)throw Error(d.error||'Quote unavailable');
+ship.replaceChildren();const picks=[];for(const group of d.shipping_groups||[]){const select=document.createElement('select');select.setAttribute('aria-label','Shipping method');const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select shipping method';select.append(placeholder);for(const option of group.options){const el=document.createElement('option');el.value=option.handle;el.textContent=option.title+' · '+money(option.price_cents);select.append(el);}select.value=group.selected_handle||'';picks.push(select);ship.append(select);select.addEventListener('change',()=>{if(picks.every(x=>x.value)){handles=picks.map(x=>x.value);quote();}});}
+const rows=[...document.querySelectorAll('.totalrow')];for(const [label,amount] of [['Subtotal',d.subtotal_cents],['Shipping',d.shipping_cents],['Estimated taxes',d.tax_cents]]){const row=rows.find(x=>x.textContent.trim().startsWith(label));if(row)row.lastElementChild.textContent=money(amount);}
+const total=q('.grand span:last-child');if(total)total.textContent=money(d.total_cents)+(d.total_estimated?' (estimated)':'');
+status.textContent=d.quote_verified?'Shopify quote reconciled. Payment disabled.':'Quote not verified: '+(d.quote_blockers||[]).join(', ');
+}catch(e){if(r===rev)status.textContent='Quote unavailable. Payment disabled.';}}
+for(const input of document.querySelectorAll('.left input,.left select'))input.addEventListener('change',()=>{handles=[];rev++;clearTimeout(timer);timer=setTimeout(quote,500);});
+const head=q('header.top');if(head){head.style.visibility='visible';head.removeAttribute('aria-hidden');}
+})();`+'</script>';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -2445,6 +2462,61 @@ export default {
         storeId:verified.store,store,profile,intentId,paymentId
       });
       return reply(result,result.status);
+    }
+    // Merchant QA capability is independent of production checkout release.
+    if(u.pathname==='/admin/merchant-preview-ticket'&&req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      try{
+        const input=await req.json(),cfg=config(env);
+        const store=own(cfg.stores,input.store_id)?cfg.stores[input.store_id]:null;
+        const profile=store&&cfg.whops[store.whop_profile];
+        if(!store?.enabled||!profile?.enabled||checkoutEnvironment(profile)!=='production')
+          return reply({error:'Production binding required'},409);
+        const ticket=await issueMerchantPreviewTicket(env,input.store_id,store.domain);
+        return reply({ok:true,launch_url:'https://'+store.domain+'/cart#merchant-preview='+ticket,
+          expires_in:900,payment_enabled:false,order_creation_enabled:false});
+      }catch{return reply({error:'Preview unavailable'},400);}
+    }
+    if(u.pathname==='/proxy/merchant-preview'&&['GET','POST'].includes(req.method)){
+      const verified=await proxyCheck(u,env);
+      if(!verified.ok)return verified;
+      const meta=await verified.json(),cfg=config(env),store=cfg.stores[meta.store],profile=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||!profile?.enabled||checkoutEnvironment(profile)!=='production'||
+        !await verifyMerchantPreviewTicket(env,meta.store,store.domain,u.searchParams.get('preview_ticket')))
+        return reply({error:'Merchant preview expired or unavailable'},403);
+      if(!u.searchParams.has('data'))return reply({ok:true,merchant_preview_ready:true,payment_enabled:false});
+      try{
+        const cart=v26ParseCart(u.searchParams.get('data'));
+        if(req.method==='POST'){
+          const raw=await req.text();if(raw.length>8192)throw Error('size');
+          const input=JSON.parse(raw);
+          if(input.prepare_intent===true||input.confirmation_token||input.payment_id)
+            return reply({error:'Payment and intent creation disabled in merchant preview'},409);
+          const form={...input,discountCode:''};
+          let q=await v26ShopifyQuote(store,cart,form);
+          if(q.shipping_complete&&(q.total_estimated||q.requires_admin_tax_calculation)){
+            try{q=await v103DraftQuote(store,cart,form,q);}
+            catch(e){q.quote_blockers=[...(q.quote_blockers||[]),/^DRAFT_[A-Z0-9_]+$/.test(e.message)?e.message:'DRAFT_CALCULATION_UNAVAILABLE'];}
+          }
+          return reply({shipping_groups:q.shipping_groups,shipping_cents:q.shipping_cents,tax_cents:q.tax_cents,
+            subtotal_cents:q.subtotal_cents,total_cents:q.total_cents,total_estimated:q.total_estimated,
+            quote_verified:q.payment_reconciliation_ready,quote_blockers:q.quote_blockers,payment_enabled:false});
+        }
+        const snapshot=await v26CartSnapshot(store,cart);
+        const proof=await test('whop',profile);
+        if(!proof.connected||!proof.account_ownership_verified)return reply({error:'Production Whop account not verified'},409);
+        const frame=new URL('https://whop-payment-element-preview.n327915941.workers.dev/');
+        frame.searchParams.set('account',profile.account_id);
+        frame.searchParams.set('production_preview','1');
+        frame.searchParams.set('amount',String(Math.max(100,snapshot.total)));
+        let html=v26RenderCartPreview(snapshot,null,null,{name:store.name,domain:store.domain,liveCheckoutUnavailable:true});
+        html=html.replace(/<header class="top checkout-theme-pending"[^>]*><\/header>/,'<header class="top" style="height:auto;padding:16px;background:#fff5df">Merchant acceptance preview — no payment or orders. Use test contact details only.</header>');
+        html=html.replace('<div role="alert" data-live-checkout-unavailable="true"','<iframe title="Whop Production official component — display only" referrerpolicy="no-referrer" src="'+v26Escape(frame.href)+'" style="width:100%;height:520px;border:0"></iframe><div role="alert" data-live-checkout-unavailable="true"');
+        html=html.replace('</body>',()=>MERCHANT_PREVIEW_CLIENT+'</body>');
+        return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+          'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
+          'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; img-src https: data:; frame-src https://whop-payment-element-preview.n327915941.workers.dev; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+      }catch{return reply({error:'Merchant preview unavailable',payment_enabled:false},400);}
     }
     // Merchant-only acceptance of real Shopify catalog and quote, with no Whop
     // payment calls, no persisted customer snapshot and no checkout activation.
