@@ -79,6 +79,16 @@ if(!client.includes("state:result.state||'quoted'")||
  throw Error('Shopify intent result does not reach the payment placeholder');
 console.log('PASS existing cart plan is recognized once and stale test checkout is hidden');
 
+if(worker.includes('v26RenderCartPreview(verified,whopEmbed,whopStartStatus')||
+   !worker.includes('v26RenderCartPreview(verified,null,null,')||
+   !client.includes('No matching saved Sandbox Plan for this exact ci_')||
+   !client.includes('const planReady=result.state===')||
+   !client.includes('const originalEmbed=')||
+   !dynamic.includes("d.variant_amount_cents===d.amount_cents"))
+ throw Error('Buyer checkout must suppress standalone plan and bind only exact saved intent');
+console.log('PASS no standalone $1 Checkout and exact ci_ plan status');
+
+
 
 if(!whop.includes("billing_type:'one_time'") || !whop.includes("currency:'usd'"))
  throw Error('Sandbox checkout billing contract changed');
