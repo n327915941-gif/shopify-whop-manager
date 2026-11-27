@@ -435,6 +435,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           detail:{
             intent_id:result.intent_id,state:result.state||'quoted',
             buyer:fieldData(),shippingHandles:[...shippingHandles],
+            quote_proof:result.quote_proof||null,
             sandbox_variant_id:result.sandbox_variant_id||null,
             variant_amount_cents:result.variant_amount_cents??null,
             checkout_id:result.checkout_id||null,
