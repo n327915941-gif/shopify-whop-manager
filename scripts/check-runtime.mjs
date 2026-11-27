@@ -265,5 +265,6 @@ if(!whopBuyerClient.includes("event.origin!==allowedParentOrigin")||
 console.log('PASS Shopify email/name/shipping reused as billing without exposing it via URL or logs');
 
 await import('../tests/payment-element-confirmation-gate.mjs');
+await import('../tests/sandbox-payment-element-charge.mjs');
 
 await import('../tests/whop-billing-from-shopify.mjs');
