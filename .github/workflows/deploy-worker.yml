@@ -21,6 +21,8 @@ on:
       - 'sandbox-variant-preview.js'
       - 'sandbox-variant-create.js'
       - 'sandbox-variant-payment-readonly.js'
+      - 'sandbox-variant-receipt-ledger.js'
+      - 'tests/sandbox-variant-receipt-ledger.mjs'
       - 'whop-webhook-signature.js'
       - 'whop-order-webhook-gate.js'
       - 'tests/whop-order-webhook-gate.mjs'
