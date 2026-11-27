@@ -328,3 +328,6 @@ await import('../tests/checkout-environment.mjs');
 check('checkout-payment-request.js');
 check('checkout-order-payload.js');
 await import('../tests/checkout-shared-payloads.mjs');
+
+check('checkout-variant-payment-evidence.js');
+await import('../tests/checkout-production-evidence.mjs');
