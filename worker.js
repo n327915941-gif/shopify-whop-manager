@@ -3510,16 +3510,6 @@ function v26RenderCartPreview(cart, whop = null, whopStartStatus = null, storeBr
     // Download the official Whop SDK as soon as the signed checkout HTML loads.
     // Do not execute it or create a payable plan until the final amount is verified.
     .replace('</head>', '<link rel="preconnect" href="https://cdn.whop.com"><link rel="preload" as="script" href="https://cdn.whop.com/elements/amber/elements.js"><link rel="preload" as="script" href="https://js.whop.com/static/checkout/loader.js"></head>')
-    .replace('<div class="payment-slot">',`<div class="payment-slot">
-<div id="shopify-card-preview" aria-label="Credit or debit card payment">
-  <div class="card-preview-header"><strong>Credit or debit card</strong><span>VISA · Mastercard · AMEX</span></div>
-  <div class="card-preview-field"><span>Card number</span><div class="card-preview-shimmer" aria-hidden="true"></div></div>
-  <div class="card-preview-pair">
-    <div class="card-preview-field"><span>Expiration date</span><div class="card-preview-shimmer" aria-hidden="true"></div></div>
-    <div class="card-preview-field"><span>Security code</span><div class="card-preview-shimmer" aria-hidden="true"></div></div>
-  </div>
-  <p>Card fields are loading. Whop activates its secure form when Shopify confirms the payable total.</p>
-</div>`)
     .replace('<title>Checkout UI demonstration — no payments</title>',
       '<title>Secure Shopify × Whop Checkout</title>')
     .replace('<div class="brand">Your store</div>',
@@ -3529,17 +3519,6 @@ function v26RenderCartPreview(cart, whop = null, whopStartStatus = null, storeBr
 .v27-steps{display:flex;justify-content:center;gap:28px;padding:12px 16px;border-bottom:1px solid #e5ebf2;background:#fff;color:#536579;font-size:12px;font-weight:600}
 .v27-steps span:first-child{color:#1476b8}
 .shell .payment-choice,.shell .secondary-choice,.shell button.pay,.shell .express{display:none!important}
-#shopify-card-preview{display:block;border:1px solid #d5dfe9;border-radius:10px;background:#fff;padding:15px 16px;margin:0 0 12px;color:#24384e}
-#shopify-card-preview .card-preview-header{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:14px;margin-bottom:15px}
-#shopify-card-preview .card-preview-header span{font-size:11px;color:#6a7789}
-#shopify-card-preview .card-preview-field{margin-bottom:12px;font-size:12px;color:#64748b}
-#shopify-card-preview .card-preview-shimmer{margin-top:5px;background:#f3f6fa;border:1px solid #e3e9f0;border-radius:6px;height:41px}
-#shopify-card-preview .card-preview-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-#shopify-card-preview p{font-size:11px;color:#64748b;line-height:1.5;margin:4px 0 0}
-
-.live-status{display:block;width:100%;max-width:1040px;margin:0 auto;padding:13px 24px;background:#f1f6fb;color:#36536e;border:1px solid #e0e8f0;border-radius:8px;font-size:12px;line-height:1.6;text-align:center;overflow-wrap:anywhere}
-.shell .embed{border-radius:8px;min-height:180px;height:auto;padding:26px 20px;background:#f6f9fc}
-.shell .payment-slot{border-color:#dce4ed}
 .shell .field input:focus,.shell .field select:focus{box-shadow:0 0 0 3px #8ac6ec55;border-color:#1875b4}
 .shell .left{padding-top:30px}
 .shell .right{background:#f7f9fc}
