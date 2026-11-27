@@ -967,6 +967,56 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
   '<button type="button" id="v29checkSync">刷新付款接入状态</button>'+
   '<div id="v29syncOutput" role="status" aria-live="polite"></div>';
  $('accounts').insertBefore(syncSection,$('v27secrets'));
+
+ const themeSection=document.createElement('section');
+ themeSection.id='themeCompatibilityPanel';
+ themeSection.innerHTML='<h2>Shopify 主题兼容检测</h2>'+
+   '<p>按店铺检查当前发布主题的 App Embed、原生页眉及购物车标记。仅检测，不修改主题或付款设置。</p>'+
+   '<label for="themeCompatibilityStore">选择 Shopify 店铺</label> '+
+   '<select id="themeCompatibilityStore"><option value="">请选择店铺</option></select> '+
+   '<button type="button" id="themeCompatibilityLoad">刷新店铺</button> '+
+   '<button type="button" id="themeCompatibilityCheck">检测主题兼容性</button>'+
+   '<div id="themeCompatibilityResult" role="status" aria-live="polite"></div>';
+ $('accounts').insertBefore(themeSection,syncSection);
+ const themeSelect=$('themeCompatibilityStore'),themeOutput=$('themeCompatibilityResult');
+ async function loadThemeStores(){
+   if($('accounts').hidden)return;
+   const selected=themeSelect.value;
+   try{
+     const r=await fetch('/admin/config',{cache:'no-store',headers:{Authorization:'Bearer '+getToken()}});
+     if(!r.ok)throw Error('读取失败');
+     const data=await r.json();
+     themeSelect.replaceChildren();
+     for(const store of (data.stores||[]).filter(x=>x.enabled)){
+       const option=document.createElement('option');option.value=store.id;option.textContent=store.name+' · '+store.domain;themeSelect.append(option);
+     }
+     if([...themeSelect.options].some(o=>o.value===selected))themeSelect.value=selected;
+   }catch{themeOutput.textContent='无法读取店铺，请重新登录或刷新店铺。';}
+ }
+ $('themeCompatibilityLoad').addEventListener('click',loadThemeStores);
+ $('themeCompatibilityCheck').addEventListener('click',async()=>{
+   if(!themeSelect.value){await loadThemeStores();if(!themeSelect.value){themeOutput.textContent='暂无启用的店铺';return;}}
+   const btn=$('themeCompatibilityCheck');btn.disabled=true;themeOutput.textContent='检测中…';
+   try{
+     const r=await fetch('/admin/theme-compatibility?id='+encodeURIComponent(themeSelect.value),{cache:'no-store',headers:{Authorization:'Bearer '+getToken()}});
+     const data=await r.json();if(!r.ok)throw Error('检测失败');
+     themeOutput.replaceChildren();
+     for(const page of data.pages||[]){
+       const p=document.createElement('p');
+       p.textContent=page.path+' · '+(!page.available?'无法读取（HTTP '+(page.http_status||'未知')+'）':
+         '应用嵌入 '+(page.app_embed_present?'发现':'未发现')+' · 主题检测嵌入 '+(page.compatibility_embed_present?'发现':'未发现')+
+         ' · 页眉标记 '+(page.native_header_markers?'发现':'未发现')+' · 购物车标记 '+(page.native_cart_markers?'发现':'未发现')+
+         ' · 动态结账标记 '+(page.accelerated_checkout_markers?'发现':'未发现'));
+       themeOutput.append(p);
+     }
+     const note=document.createElement('p');note.textContent='仅检查服务端 HTML 标记，不代表动态 Quick View 或付款功能已通过。主题检测 App Embed 需在各店铺当前主题中单独启用。';themeOutput.append(note);
+     if(professional){const pre=document.createElement('pre');pre.textContent=JSON.stringify(data,null,2);themeOutput.append(pre);}
+   }catch{themeOutput.textContent='主题检测失败，请检查店铺访问状态及管理员登录。';}
+   finally{btn.disabled=false;}
+ });
+ if(loginSection)new MutationObserver(()=>{if(!$('accounts').hidden)loadThemeStores();}).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
+ if(!$('accounts').hidden)loadThemeStores();
+
  $('v29checkSync').addEventListener('click',async()=>{
    const output=$('v29syncOutput');
    output.replaceChildren();
