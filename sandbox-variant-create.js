@@ -50,6 +50,10 @@ export async function createSandboxCartVariant({storeId,store,profile,intentId},
     if(!d.shop?.id||!metafield?.compareDigest||!metafield.value)
       return result(404,'SHOPIFY_INTENT_NOT_FOUND');
     const record=JSON.parse(metafield.value);
+    if(record.store!==storeId||record.profile!==store.whop_profile||
+       !/^([a-f0-9]{64})$/.test(String(record.quote_hash||''))||
+       intentId!=='ci_'+record.quote_hash.slice(0,56))
+      return result(409,'SHOPIFY_INTENT_STORE_OR_QUOTE_MISMATCH');
     if(record.state==='variant_created')
       return {ok:true,status:200,reused:true,variant_id:record.variant_id,
         amount_cents:record.total_cents,state:'variant_created',
