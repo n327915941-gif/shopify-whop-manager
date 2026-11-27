@@ -12,6 +12,7 @@ import {createSandboxCartVariant} from './sandbox-variant-create.js';
 import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.js';
 import {admitSandboxVariantReceipt} from './sandbox-variant-receipt-ledger.js';
 import {inspectSandboxShopifyOrderReadiness} from './sandbox-shopify-order-readiness.js';
+import {inspectSandboxBuyerPlanReadiness} from './sandbox-variant-buyer-ready.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
@@ -2060,6 +2061,62 @@ export default {
         },verified?200:409);
       }catch{return reply({verified:false,sandbox:true,
         reason:'WHOP_PAYMENT_VERIFICATION_UNAVAILABLE'},502);}
+    }
+    // Buyer-side signed App Proxy: no payment, only checks the exact buyer,
+    // cart, unexpired Shopify ci_ and freshly read Whop Sandbox Plan.
+    if(u.pathname==='/proxy/sandbox-variant-ready' && req.method==='POST'){
+      const checked=await proxyCheck(u,env);
+      if(!checked.ok)return checked;
+      const session=await checked.json();
+      if(session.proxy_verified!==true)return reply({error:'Proxy verification required'},401);
+      let body;
+      try{
+        const raw=await req.text();
+        if(raw.length>4500)throw Error('Too large');
+        body=JSON.parse(raw);
+      }catch{return reply({ok:false,reason:'BUYER_READINESS_INPUT_INVALID'},400);}
+      const configSet=config(env);
+      const store=configSet.stores[session.store];
+      const profile=configSet.whops[store?.whop_profile];
+      if(!store?.enabled||!store.whop_embed_test_enabled||
+         !profile?.enabled||profile.sandbox!==true)
+        return reply({ok:false,reason:'SANDBOX_PAYMENT_BINDING_DISABLED'},409);
+      let cart;
+      try{cart=v26ParseCart(u.searchParams.get('data'));}
+      catch{return reply({ok:false,reason:'SIGNED_CART_UNAVAILABLE'},400);}
+      const outcome=await inspectSandboxBuyerPlanReadiness({
+        env,storeId:session.store,store,profile,
+        intentId:String(body.intent_id||''),cart,form:body.buyer
+      });
+      return reply(outcome,outcome.ok?200:409);
+    }
+    // A Whop Elements completion callback is only a payment *claim*.
+    // Independently reread Whop payment/Plan and record it with Shopify CAS.
+    // Never create a Shopify order or issue a second charge here.
+    if(u.pathname==='/proxy/sandbox-variant-receipt' && req.method==='POST'){
+      const checked=await proxyCheck(u,env);
+      if(!checked.ok)return checked;
+      const session=await checked.json();
+      if(session.proxy_verified!==true)return reply({error:'Proxy verification required'},401);
+      let body;
+      try{
+        const raw=await req.text();
+        if(raw.length>500)throw Error('Too large');
+        body=JSON.parse(raw);
+      }catch{return reply({ok:false,reason:'RECEIPT_INPUT_INVALID'},400);}
+      const intentId=String(body.intent_id||''),paymentId=String(body.payment_id||'');
+      if(!/^ci_[a-f0-9]{56}$/.test(intentId)||
+         !/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId))
+        return reply({ok:false,reason:'RECEIPT_IDENTIFIERS_INVALID'},400);
+      const cfg=config(env),store=cfg.stores[session.store];
+      const profile=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||!store.whop_embed_test_enabled||
+         !profile?.enabled||profile.sandbox!==true)
+        return reply({ok:false,reason:'SANDBOX_RECEIPT_BINDING_DISABLED'},409);
+      const outcome=await admitSandboxVariantReceipt({
+        storeId:session.store,store,profile,intentId,paymentId
+      });
+      return reply(outcome,outcome.status);
     }
     // Browser receipt verification for a per-cart Sandbox dynamic checkout.
     // Signed App Proxy, exact Whop receipt lookup, Shopify ledger CAS. No order.
