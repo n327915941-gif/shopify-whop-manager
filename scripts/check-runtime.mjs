@@ -144,6 +144,12 @@ if(!dynamic.includes('const mountGeneration=readinessGeneration;')||
    !dynamic.includes('Payment event belongs to an earlier checkout'))
  throw Error('Whop card payment can mount after Shopify checkout quote invalidation');
 console.log('PASS stale async Whop Elements loads cannot mount after quote changes');
+if(!worker.includes('const order_claim_preview=planSandboxShopifyOrderClaim({')||
+   !worker.includes('redacted_order_evidence,\n          order_claim_preview')||
+   !worker.includes('orderEvidence:redacted_order_evidence,storeId'))
+ throw Error('Shopify order claim diagnostic not wired into payment inspection');
+console.log('PASS receipt inspection includes a read-only, fail-closed Shopify order claim preview');
+
 
 await import('../tests/sandbox-variant-buyer-ready.mjs');
 
