@@ -91,10 +91,10 @@ try{
   const blockStart=source.indexOf('    let verifiedTokenPlan=null;');
   const blockEnd=source.indexOf('\n  }\n\n  function showShipping',blockStart);
   if(blockStart<0||blockEnd<=blockStart)fail('PAYMENT_PROGRESS_CODE_MISSING');
-  await progressPage.evaluate(code=>{
+  const initializeProgress=async()=>progressPage.evaluate(code=>{
     const iframe=document.querySelector('iframe'),origin='https://provider.invalid';
     const pending=[];
-    const mockFetch=(url,options)=>new Promise(resolve=>pending.push({url,options,resolve}));
+    const mockFetch=(url,options)=>new Promise((resolve,reject)=>pending.push({url,options,resolve,reject}));
     const q=s=>document.querySelector(s),noop=()=>{};
     new Function('whopFrame','whopFrameOrigin','q','fetch','sendWhopBilling','setStatus','setPaymentHint',code)(iframe,origin,q,mockFetch,noop,noop,noop);
     const intent='ci_'+'a'.repeat(56);
@@ -102,10 +102,13 @@ try{
       ready:()=>window.dispatchEvent(new CustomEvent('shopify-whop-token-plan-ready',{detail:{intent_id:intent,amount_cents:6499,quote_proof:'1795780045.'+'b'.repeat(64)}})),
       send:(kind,state,wrong=false)=>window.dispatchEvent(new MessageEvent('message',{origin:wrong?'https://wrong.invalid':origin,source:iframe.contentWindow,data:{kind,intent_id:intent,state,confirmation_token:'ctok_FixtureOnly'}})),
       count:()=>pending.length,
+      paths:()=>pending.map(p=>new URL(p.url,location.origin).pathname),
+      reject:index=>pending[index].reject(new Error('Fixture connection lost')),
       reply:(index,value)=>pending[index].resolve({ok:true,status:200,json:async()=>value})
     };
     window.testProgress.ready();
   },source.slice(blockStart,blockEnd));
+  await initializeProgress();
   const overlay=progressPage.locator('#whop-payment-progress');
   const prep=()=>progressPage.evaluate(()=>window.testProgress.send('shopify-whop-payment-progress-v1','preparing'));
   await progressPage.evaluate(()=>window.testProgress.send('shopify-whop-payment-progress-v1','preparing',true));
@@ -128,8 +131,25 @@ try{
   await overlay.waitFor({state:'hidden'});
   await progressPage.locator('#whop-order-confirmation').waitFor();
   if(!await progressPage.locator('#whop-order-confirmation').innerText().then(t=>t.includes('4242')))fail('MASKED_CARD_NOT_DISPLAYED');
+  if(!await progressPage.locator('#whop-order-confirmation [aria-label="Order confirmed"]').isVisible())fail('CONFIRMED_ORDER_BANNER_MISSING');
+  await progressPage.reload({waitUntil:'domcontentloaded'});
+  await initializeProgress();
+  await prep();
+  await progressPage.evaluate(()=>window.testProgress.send('shopify-whop-confirmation-token-v1'));
+  await progressPage.waitForFunction(()=>window.testProgress.count()===1);
+  await progressPage.evaluate(()=>window.testProgress.reject(0));
+  await progressPage.waitForFunction(()=>window.testProgress.count()===2);
+  if(!await overlay.innerText().then(t=>t.includes('Checking your payment status')))fail('UNKNOWN_PAYMENT_RECOVERY_PROGRESS_MISSING');
+  await progressPage.evaluate(()=>window.testProgress.send('shopify-whop-confirmation-token-v1'));
+  const paths=await progressPage.evaluate(()=>window.testProgress.paths());
+  if(paths.filter(p=>p.endsWith('/sandbox-payment-token')).length!==1||!paths[1].endsWith('/sandbox-payment-status'))fail('UNKNOWN_PAYMENT_RETRIED_CHARGE');
+  await progressPage.evaluate(()=>window.testProgress.reply(1,{ok:true,intent_id:'ci_'+'a'.repeat(56),amount_cents:6499,state:'review_required'}));
+  await overlay.waitFor({state:'hidden'});
+  if(await progressPage.locator('#whop-order-confirmation').count())fail('UNKNOWN_PAYMENT_FALSE_SUCCESS');
+  if(!await progressPage.locator('.left input').isDisabled())fail('UNKNOWN_PAYMENT_UNLOCKED');
   await progressPage.close();
   console.log('isolated_payment_progress_and_duplicate_prevention_passed: true');
+  console.log('isolated_unknown_payment_read_only_recovery_passed: true');
   stage='cart';
   const page=await context.newPage();
   const products=await context.request.get(host+'/products.json?limit=12');
