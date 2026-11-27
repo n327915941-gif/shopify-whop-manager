@@ -429,8 +429,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           'Shopify checkout intent verified: '+result.intent_id+
           ' · '+money(result.amount_cents)+' USD · Sandbox Plan '+result.sandbox_variant_id+
           ' already linked. Payment is not enabled.' :
-          'Shopify checkout intent saved: '+result.intent_id+
-          ' · '+money(result.amount_cents)+' USD · No matching saved Sandbox Plan for this exact ci_. Do not use a Plan from a different checkout.';
+          'Shopify checkout intent verified: '+result.intent_id+
+          ' · '+money(result.amount_cents)+' USD · Preparing its own matching Whop Sandbox Plan automatically. No payment has been attempted.';
         window.dispatchEvent(new CustomEvent('shopify-dynamic-intent-ready',{
           detail:{
             intent_id:result.intent_id,state:result.state||'quoted',
