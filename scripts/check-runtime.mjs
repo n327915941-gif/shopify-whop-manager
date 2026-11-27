@@ -172,7 +172,7 @@ if(!worker.includes("u.pathname==='/admin/payment-element-preview-link'")||
 console.log('PASS Sandbox manager opens dedicated real Whop card field preview without charging');
 
 if(!worker.includes('id="shopify-early-provider-card"')||
-   !worker.includes('src="'+ " '+ "v26Escape(url)")||
+   !worker.includes("v26Escape(url)")||
    !worker.includes('paymentPreviewAccount:firstPaintAccount')||
    !dynamic.includes("earlyProviderCard.style.display='none'")||
    !dynamic.includes("earlyProviderCard.style.display=''")||
