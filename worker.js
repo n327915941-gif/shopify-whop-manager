@@ -1,7 +1,7 @@
 import {enhanceAdminHtml} from './admin-v27.js';
 import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {verifyWhopWebhookSignature} from './whop-webhook-signature.js';
-import {credentialWriteReady,updateCredential,deleteCredentialProfile} from './v27-secrets.js';
+import {credentialWriteReady,updateCredential,deleteCredentialProfile,credentialRecordRevision} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
@@ -3245,7 +3245,7 @@ export default {
               typeof value==='string'||typeof value==='boolean'?value:null};
           }
         }
-        return {id:recordId,name:data.name||recordId,fields:values};
+        return {id:recordId,name:data.name||recordId,fields:values,revision:await credentialRecordRevision(env,kind,recordId,data)};
       }
       const stores=await Promise.all(Object.entries(c.stores).map(
         ([id,data])=>snapshot('shopify',id,data)));
