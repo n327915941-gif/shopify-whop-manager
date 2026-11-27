@@ -8,7 +8,44 @@ const starting=/^biz_[A-Za-z0-9]{3,160}$/.test(fromUrl)?fromUrl:'';
 const initialAmount=Number(params.get('amount'));
 const embedded=params.get('embed')==='1';
 if(embedded)document.body.dataset.embed='true';
+// The parent origin is supplied server-side from the bound Shopify store.
+// Never accept buyer details from unrelated windows or persist them in a URL.
+const allowedParentOrigin=(()=>{
+  try{
+    const url=new URL(params.get('parent_origin')||'');
+    return url.protocol==='https:'&&
+      /^[a-z0-9-]+\.myshopify\.com$/i.test(url.hostname)&&
+      url.pathname==='/'&&url.search===''&&url.hash===''?
+      url.origin:null;
+  }catch{return null;}
+})();
 function App(){
+  const [buyerDetails,setBuyerDetails]=useState(null);
+  React.useEffect(()=>{
+    if(!embedded||!allowedParentOrigin||window.parent===window)return;
+    const receive=event=>{
+      if(event.origin!==allowedParentOrigin||
+         event.source!==window.parent||
+         event.data?.kind!=='shopify-whop-buyer-details-v1'||
+         event.data?.billingSameAsShipping!==true)return;
+      const raw=event.data.buyer;
+      if(!raw||typeof raw!=='object')return;
+      const read=value=>typeof value==='string'&&value.length<=250?
+        value.trim():'';
+      const address=raw.billingAddress;
+      if(!address||typeof address!=='object')return;
+      setBuyerDetails({
+        email:read(raw.email),name:read(raw.name),
+        billingAddress:{line1:read(address.line1),line2:read(address.line2),
+          city:read(address.city),state:read(address.state),
+          postalCode:read(address.postalCode),country:'US'},
+        phone:read(raw.phone)
+      });
+    };
+    window.addEventListener('message',receive);
+    window.parent.postMessage({kind:'whop-card-details-ready-v1'},allowedParentOrigin);
+    return ()=>window.removeEventListener('message',receive);
+  },[]);
   const [account,setAccount]=useState(starting);
   const [entry,setEntry]=useState(starting);
   const [status,setStatus]=useState('Initializing Whop hosted payment fields…');
@@ -19,6 +56,7 @@ function App(){
     return <section className="embedded">
       {valid?<PaymentElementPilot accountId={account}
         estimatedAmountCents={amount}
+        checkoutBuyer={buyerDetails}
         onProviderState={e=>setStatus(e.complete?
           'Whop card details are complete. Final Shopify total is not yet confirmed.':
           'Secure Whop card fields are ready for input.')}/>:
