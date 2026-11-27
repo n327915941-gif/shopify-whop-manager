@@ -32,7 +32,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.2.2';
+const VERSION = 'V26.2.3';
 const MERCHANT_PREVIEW_CLIENT='<script>'+String.raw`
 (()=>{
 const q=s=>document.querySelector(s),val=s=>q(s)?.value?.trim()||'',money=n=>Number.isSafeInteger(n)?'USD '+(n/100).toFixed(2):'Not calculated';
@@ -2658,7 +2658,9 @@ export default {
           }
           return reply({shipping_groups:q.shipping_groups,shipping_cents:q.shipping_cents,tax_cents:q.tax_cents,
             subtotal_cents:q.subtotal_cents,total_cents:q.total_cents,total_estimated:q.total_estimated,
-            quote_verified:q.payment_reconciliation_ready===true,quote_blockers:q.quote_blockers,
+            ready:q.ready===true,payment_reconciliation_ready:q.payment_reconciliation_ready===true,
+            tax_amount_verified:q.tax_amount_verified===true,discount_amount_verified:q.discount_amount_verified===true,
+            discount_cents:q.discount_cents,quote_verified:q.payment_reconciliation_ready===true,quote_blockers:q.quote_blockers,
             payment_enabled:false,automatic_order_sync:false});
         }
         let result=await v26ShopifyQuote(store,cart,body);
@@ -4668,6 +4670,7 @@ body{color:var(--checkout-ink)}
       .replace('<div class="payment-slot">','<div role="alert" data-live-checkout-unavailable="true" style="padding:14px;border:1px solid #dce5ee;border-radius:9px;background:#f5f7fa;color:#334155;font-size:13px;line-height:1.6;margin:12px 0"><strong>Payment is currently unavailable on this page.</strong><p style="margin:8px 0">No payment has been taken. Please return to your cart or try again later.</p><a href="/cart" style="color:#005bd3">Return to cart</a></div><div class="payment-slot" hidden>')
       .replace('<p class="terms">Payment is securely processed by Whop.</p>','<p class="terms">No payment has been processed.</p>');
   }
+  if(storeBrand?.productionQuoteOnly)rendered=rendered.replace('<html lang="en"','<html data-checkout-mode="production-quote-only" lang="en"');
   const nativeBridge=storeBrand?.nativeBody?'<script>(()=>{if(parent===window)return;const publish=()=>{const h=Math.ceil(document.body.getBoundingClientRect().height);if(h>=200&&h<=10000)parent.postMessage({kind:"native-checkout-height-v1",height:h},location.origin);};document.querySelectorAll("a[href^=\\\"/\\\"]").forEach(a=>a.target="_top");const observer=new ResizeObserver(publish);observer.observe(document.body);window.addEventListener("load",publish);publish();})();</script>':'';
-  return rendered.replace('</body>', () => (storeBrand?.liveCheckoutUnavailable?(storeBrand?.productionQuoteOnly?MERCHANT_PREVIEW_CLIENT:''):V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT)+nativeBridge+'</body>');
+  return rendered.replace('</body>', () => (storeBrand?.liveCheckoutUnavailable?(storeBrand?.productionQuoteOnly?V26_CLIENT_SCRIPT:''):V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT)+nativeBridge+'</body>');
 }
