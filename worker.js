@@ -3685,12 +3685,13 @@ function v26RenderCartPreview(cart, whop = null, whopStartStatus = null, storeBr
     .replace('</head>', '<link rel="preconnect" href="https://cdn.whop.com"><link rel="preload" as="script" href="https://cdn.whop.com/elements/amber/elements.js"><link rel="preload" as="script" href="https://js.whop.com/static/checkout/loader.js"></head>')
     .replace('<title>Checkout UI demonstration — no payments</title>',
       '<title>Secure Shopify × Whop Checkout</title>')
-    .replace('<div class="brand">Your store</div>',
-      '<div class="brand">'+v26Escape(String(storeBrand?.name||storeBrand?.domain||'Your store').slice(0,100))+
-      '<small style="font-size:12px;font-weight:400;color:#607080"> · Secure checkout</small></div>')
+    .replace('<header class="top"><div class="brand">Your store</div></header>',
+      '<header class="top checkout-theme-pending" aria-hidden="true"></header>')
     .replace('</style>',() => `
 .v27-steps{display:flex;justify-content:center;gap:28px;padding:12px 16px;border-bottom:1px solid #e5ebf2;background:#fff;color:#536579;font-size:12px;font-weight:600}
 .v27-steps span:first-child{color:#1476b8}
+header.top.checkout-theme-pending{height:94px;min-height:94px;border:0;visibility:hidden}
+@media(max-width:700px){header.top.checkout-theme-pending{height:90px;min-height:90px}}
 .shell .payment-choice,.shell .secondary-choice,.shell button.pay,.shell .express{display:none!important}
 .shell .field input:focus,.shell .field select:focus{box-shadow:0 0 0 3px #8ac6ec55;border-color:#1875b4}
 .shell .left{padding-top:30px}
@@ -3820,7 +3821,7 @@ body{color:var(--checkout-ink)}
 @media(max-width:520px){.shell .row-three{grid-template-columns:repeat(3,minmax(0,1fr))}.shell .row-three>.field:first-child{grid-column:auto}.shell .reference-card-heading{gap:8px!important}}
 @media(max-width:640px){.v27-steps{gap:12px;font-size:11px;justify-content:space-around}}
 </style>`)
-    .replace('<div class="preview">','<div class="v27-steps" aria-label="Checkout steps"><span>1 · Contact</span><span>2 · Delivery</span><span>3 · Payment</span></div><div class="preview">')
+
     .replace('Subtotal · 2 items','Subtotal · '+cart.items.reduce((n,x)=>n+x.quantity,0)+' items')
     .replaceAll('$59.98',money(cart.total))
     .replace(/<div class="preview">[\s\S]*?<\/div>/,'')
