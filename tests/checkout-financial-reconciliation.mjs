@@ -8,17 +8,17 @@ const user={email:'user@example.org',firstName:'Example',lastName:'Buyer',
  provinceCode:'CA',zip:'90001',phone:'',discountCode:'SAVE10',
  shippingHandles:['standard']};
 function mockShopify({tax='3.00',duty='0.00',discount='2.00',selected='standard',
- missingAllocations=false,total='16.00',estimated=false}={}){
+ missingAllocations=false,total='16.00',estimated=false,fixedCode=false,shippingDiscount=false}={}){
  return async(url,req)=>{
   const {query}=JSON.parse(req.body);
   const group={id:'gid://shopify/CartDeliveryGroup/123',
    deliveryOptions:[{handle:'standard',title:'Standard',deliveryMethodType:'SHIPPING',
     estimatedCost:{amount:'5.00',currencyCode:'USD'}}],
    selectedDeliveryOption:selected?{handle:selected}:null};
-  if(!missingAllocations)group.discountAllocations=[];
+  if(!missingAllocations)group.discountAllocations=shippingDiscount?[{discountedAmount:{amount:'1.00',currencyCode:'USD'}}]:[];
   const line={quantity:1,merchandise:{id:'gid://shopify/ProductVariant/123456789'}};
   if(!missingAllocations)line.discountAllocations=[
-    {discountedAmount:{amount:discount,currencyCode:'USD'}}];
+    {discountedAmount:{amount:discount,currencyCode:'USD'},...(fixedCode?{__typename:'CartCodeDiscountAllocation',code:'SAVE10',sourceDiscountApplication:{value:{amount:discount,currencyCode:'USD'}}}:{})}];
   const node={id:'gid://shopify/Cart/123',totalQuantity:1,
    discountCodes:[{code:'SAVE10',applicable:true}],
    cost:{subtotalAmount:{amount:'10.00',currencyCode:'USD'},
@@ -43,6 +43,12 @@ assert.equal(verified.duty_cents,0);
 assert.equal(verified.amount_equation_verified,true);
 assert.equal(verified.payment_reconciliation_ready,true);
 assert.deepEqual(verified.quote_blockers,[]);
+const fixed=await v26ShopifyQuote(store,cart,user,mockShopify({fixedCode:true}));
+assert.deepEqual(fixed.discount_snapshot,{source:'shopify_storefront_cart_code_allocation',
+ type:'one_fixed_item_discount',code:'SAVE10',amount_cents:200,variant_id:'123456789'});
+assert.equal(verified.discount_snapshot,null);
+const shippingPromo=await v26ShopifyQuote(store,cart,user,mockShopify({fixedCode:true,shippingDiscount:true,total:'15.00'}));
+assert.equal(shippingPromo.discount_snapshot,null);
 const estimateOnly=await v26ShopifyQuote(store,cart,user,mockShopify({estimated:true}));
 assert.equal(estimateOnly.total_estimated,true);
 assert.equal(estimateOnly.payment_reconciliation_ready,false);
