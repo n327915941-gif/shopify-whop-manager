@@ -1,4 +1,4 @@
-name: Retire isolated cart navigation QA
+name: Release managed cart navigation
 on:
   push:
     branches: [main]
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validate restored regular cart navigation
+      - name: Validate managed checkout navigation and payment safeguards
         run: |
           node --check extensions/storefront-extension/assets/storefront.js
           node tests/storefront-sandbox-entry.mjs
@@ -35,5 +35,32 @@ jobs:
           grep -Fq 'client_id = "d5953d88bbd19de108cdc22d1ca37810"' shopify.app.toml
           npx shopify organization list
           npm run shopify:build
-      - name: Release storefront with isolated QA retired
+      - name: Release tested storefront extension
         run: npx shopify app deploy --allow-updates
+      - name: Verify published storefront version and signed routing
+        run: |
+          node --input-type=module <<'JS'
+          const host='https://jxm0cd-e8.myshopify.com';
+          const response=await fetch(host+'/a/checkouts/proxy/diagnostic',{cache:'no-store'});
+          const d=await response.json();
+          if(!response.ok||d.proxy_verified!==true||d.shop!=='jxm0cd-e8.myshopify.com')throw Error('Live app proxy not verified');
+          console.log(JSON.stringify({environment:d.checkout_environment,entry:d.checkout_entry,production_navigation:d.production_checkout_navigation_ready,payment_enabled:d.payment_enabled}));
+          let verified=false;
+          for(let attempt=0;attempt<12;attempt++){
+            const r=await fetch(host+'/cart?entry_qa='+Date.now(),{cache:'no-store'});
+            const html=await r.text();
+            if(r.ok&&html.includes('data-storefront-manager')){
+              const sources=[...html.matchAll(/<script[^>]+src="([^"]*storefront\.js[^"]*)"/gi)].map(x=>x[1].replaceAll('&amp;','&'));
+              for(const src of sources){
+                const u=new URL(src,host);
+                if(u.protocol!=='https:'||!(u.hostname.endsWith('.shopify.com')||u.hostname.endsWith('.shopifycdn.com')||u.hostname.endsWith('.myshopify.com')))continue;
+                const asset=await fetch(u,{cache:'no-store'});
+                if(asset.ok&&(await asset.text()).includes("const VERSION = '26.3.3'")){verified=true;break;}
+              }
+            }
+            if(verified)break;
+            await new Promise(r=>setTimeout(r,5000));
+          }
+          if(!verified)throw Error('Published asset not verified: check active theme app embed and store access');
+          console.log('Live storefront 26.3.3 independently verified');
+          JS
