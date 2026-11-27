@@ -1,5 +1,40 @@
 // Read-only, store-secret HMAC-authenticated diagnostic for a single sandbox
 // checkout. Never exposes raw provider bodies, customer information or tokens.
+// Compare provider refund evidence with the exact Shopify test order.
+// No mutation, no refund instruction, and no assumption that missing data is zero.
+const refundCents=(money,expectedCurrency)=>{
+  if(String(money?.currency??money?.currencyCode??'').toUpperCase()!==expectedCurrency||
+     !/^\d{1,9}(?:\.\d{1,2})?$/.test(String(money?.amount??'')))return null;
+  const [whole,fraction='']=String(money.amount).split('.');
+  const n=Number(whole)*100+Number(fraction.padEnd(2,'0'));
+  return Number.isSafeInteger(n)?n:null;
+};
+export function inspectSandboxRefundAlignment({record,profile,payment,order}){
+  const unknown={verified:false,state:'review_required',read_only:true,automatic_refund:false};
+  if(profile?.sandbox!==true||record?.state!=='order_created'||record?.currency!=='USD'||
+     !Number.isSafeInteger(record.total_cents)||record.total_cents<=0||
+     payment?.id!==record.payment_id||
+     (payment?.account_id??payment?.company?.id??payment?.company_id)!==profile.account_id||
+     payment?.variant_id!==record.variant_id||order?.id!==record.shopify_order_id||
+     order?.test!==true||order?.metafield?.value!==record.payment_id||
+     refundCents(payment.presentment_total,'USD')!==record.total_cents)
+    return {...unknown,reason:'REFUND_IDENTITY_OR_AMOUNT_UNVERIFIED'};
+  const provider=refundCents(payment.presentment_refunded_amount,'USD');
+  const shopify=refundCents(order.totalRefundedSet?.presentmentMoney,'USD');
+  if(provider===null||shopify===null||provider>record.total_cents||shopify>record.total_cents||
+     typeof payment.auto_refunded!=='boolean'||!Object.hasOwn(payment,'refunded_at')||
+     !Object.hasOwn(order,'cancelledAt'))
+    return {...unknown,reason:'REFUND_EVIDENCE_INCOMPLETE'};
+  const cancelled=order.cancelledAt!==null;
+  const expectedStatus=shopify===0?'PAID':shopify===record.total_cents?'REFUNDED':'PARTIALLY_REFUNDED';
+  const matched=provider===shopify&&order.displayFinancialStatus===expectedStatus&&
+    !(provider===0&&(payment.refunded_at!==null||payment.auto_refunded))&&
+    !(provider===0&&(payment.status!=='paid'||payment.substatus!=='succeeded'));
+  return {verified:matched,read_only:true,automatic_refund:false,
+    provider_refunded_cents:provider,shopify_refunded_cents:shopify,cancelled,
+    state:!matched?'review_required':cancelled?'cancelled_review':provider===0?'paid_unrefunded':provider===record.total_cents?'fully_refunded':'partially_refunded',
+    reason:!matched?'REFUND_STATUS_MISMATCH':cancelled?'CANCELLATION_REQUIRES_MANUAL_REVIEW':null};
+}
 export async function auditSandboxPayment({storeId,store,profile,intentId},fetcher=fetch){
   const fail=(reason,extra={})=>({ok:false,reason,read_only:true,...extra});
   if(store?.enabled!==true||store.whop_embed_test_enabled!==true||
@@ -113,7 +148,7 @@ export async function auditSandboxPayment({storeId,store,profile,intentId},fetch
     }
     // For an already-created Sandbox order only, read the exact payment and
     // report the masked receipt data through this existing authenticated audit.
-    let card_receipt=null;
+    let card_receipt=null,refund_alignment={verified:false,state:'review_required',read_only:true,automatic_refund:false,reason:'REFUND_EVIDENCE_UNAVAILABLE'};
     if(r.state==='order_created'&&/^gid:\/\/shopify\/Order\/\d+$/.test(r.shopify_order_id||'')&&
        /^pay_[A-Za-z0-9]{1,100}$/.test(r.payment_id||'')&&
        r.payment_amount_cents===r.total_cents&&r.payment_variant_id===r.variant_id&&r.currency==='USD'){
@@ -124,6 +159,17 @@ export async function auditSandboxPayment({storeId,store,profile,intentId},fetch
         if(res.ok){
           const p=await res.json();
           const card=p.payment_instrument?.card;
+          try{
+            const orderRes=await fetcher('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
+              method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+              headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+              body:JSON.stringify({query:'query($id:ID!){order(id:$id){id test cancelledAt displayFinancialStatus totalRefundedSet{presentmentMoney{amount currencyCode}} metafield(namespace:"whop_sync",key:"payment_id"){value}}}',variables:{id:r.shopify_order_id}})});
+            if(orderRes.ok){
+              const o=await orderRes.json();
+              if(!o.errors?.length)refund_alignment=inspectSandboxRefundAlignment({record:r,profile,payment:p,order:o.data?.order});
+            }
+          }catch{}
+
           if(p.id===r.payment_id&&(p.account_id??p.company?.id??p.company_id)===profile.account_id&&
              p.variant_id===r.variant_id&&p.status==='paid'&&p.substatus==='succeeded'&&
              /^[a-z0-9_ -]{2,25}$/.test(String(card?.brand||''))&&/^\d{4}$/.test(String(card?.last4||''))){
@@ -132,7 +178,7 @@ export async function auditSandboxPayment({storeId,store,profile,intentId},fetch
         }
       }catch{}
     }
-    return {ok:true,...base,card_receipt,charge_permission:chargePermission,log_audit:logAudit,matched_count:rows.length,has_more:data.page_info?.has_next_page===true,
+    return {ok:true,...base,card_receipt,refund_alignment,charge_permission:chargePermission,log_audit:logAudit,matched_count:rows.length,has_more:data.page_info?.has_next_page===true,
       payments:rows.slice(0,10).map(p=>({id:p.id,status:code(p.status),substatus:code(p.substatus),
         amount:money(p.presentment_total),charged:money(p.amount_charged),
         intent_metadata_matches:p.metadata?.shopify_intent_id===intentId,
