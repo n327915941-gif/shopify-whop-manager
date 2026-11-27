@@ -2538,35 +2538,10 @@ export default {
         if (!s?.enabled) return reply({error:'Store unavailable'},404);
         const cart = v26ParseCart(u.searchParams.get('data'));
         const verified = await v26CartSnapshot(s,cart);
-        // Optional immediate Sandbox component, independent of delivery address.
-        // It is an explicitly labelled Whop-only payment test, NOT payment for
-        // the unverified Shopify cart. Never expose production plans here.
-        let whopEmbed=null;
-        const previewProfile=c.whops[s.whop_profile];
-        let whopStartStatus='WHOP_SANDBOX_READY';
-        if(s.whop_embed_test_enabled!==true) {
-          whopStartStatus='STORE_EMBED_TEST_DISABLED';
-        } else if(!previewProfile?.enabled) {
-          whopStartStatus='WHOP_ACCOUNT_DISABLED';
-        } else if(previewProfile.sandbox!==true) {
-          whopStartStatus='WHOP_SANDBOX_NOT_CONFIGURED';
-        } else if(!/^plan_[A-Za-z0-9]+$/.test(
-          String(s.whop_embed_test_plan_id||previewProfile.embed_test_plan_id||''))) {
-          whopStartStatus='WHOP_SANDBOX_PLAN_MISSING';
-        } else {
-          try {
-            whopEmbed=await v26VerifyWhopEmbedPlan(
-              previewProfile,null,s.whop_profile,s.whop_embed_test_plan_id);
-          } catch(error) {
-            const message=String(error?.message||'');
-            whopStartStatus=/^WHOP_SANDBOX_[A-Z_]+_HTTP_\d+$/.test(message)?
-              message:message==='Whop plan lookup failed'?
-              'WHOP_SANDBOX_PLAN_API_REJECTED':
-              message.includes('ownership, currency, billing or subtotal')?
-              'WHOP_SANDBOX_PLAN_MISMATCH':'WHOP_SANDBOX_PLAN_CHECK_FAILED';
-          }
-        }
-        return new Response(v26RenderCartPreview(verified,whopEmbed,whopStartStatus,{name:s.name,domain:s.domain}),{
+        // The buyer Checkout must never mount the legacy independent $1
+        // Sandbox test Plan. Only a Shopify-verified ci_ may identify its
+        // own saved per-cart plan; that flow stays non-payable for now.
+        return new Response(v26RenderCartPreview(verified,null,null,{name:s.name,domain:s.domain}),{
           headers:{
             'Content-Type':'text/html; charset=utf-8',
             'Cache-Control':'no-store',
