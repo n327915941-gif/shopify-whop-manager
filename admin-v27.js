@@ -1203,7 +1203,14 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  inspectStatus.setAttribute('role','status');
  inspectStatus.setAttribute('aria-live','polite');
  inspectStatus.style.cssText='padding:8px 0;white-space:pre-wrap;overflow-wrap:anywhere';
- checkPanel.append(inspectButton,inspectStatus);
+ const inspectDetails=document.createElement('details');
+ const inspectSummary=document.createElement('summary');
+ inspectSummary.textContent='查看完整只读诊断 JSON（已过滤密钥）';
+ const inspectJson=document.createElement('pre');
+ inspectJson.style.cssText='max-height:380px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:#eef3f8;border-radius:8px;font-size:12px';
+ inspectDetails.append(inspectSummary,inspectJson);
+ inspectDetails.hidden=true;
+ checkPanel.append(inspectButton,inspectStatus,inspectDetails);
  inspectButton.addEventListener('click',async()=>{
    const id=$('v118intent').value.trim(),store=$('v100store')?.value;
    if(!store||!/^ci_[a-f0-9]{56}$/.test(id)){
@@ -1213,10 +1220,18 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      {store_id:store,intent_id:id},inspectButton,inspectStatus);
    if(!result)return;
    const d=result.data;
+   // Diagnostics are server-sanitized and never contain credentials.
+   // Show the complete response rather than hiding nested variant probes.
+   inspectDetails.hidden=false;
+   inspectDetails.open=!result.response.ok||!d.ok;
+   inspectJson.textContent=JSON.stringify(d,null,2);
    if(!result.response.ok||!d.ok){
      v135FlowState.textContent='步骤 3：只读核查返回错误，仍需检查 Whop API Key 读取权限或账户绑定；不得解除旧 ci_ 锁定。';
+     const variant=d.variants_read_diagnostic;
      inspectStatus.textContent='只读核查失败 HTTP '+result.response.status+
        '：'+String(d.reason||d.error||'未知错误')+
+       (variant?'\\nVariants 独立检查：HTTP '+String(variant.http_status||'未知')+
+         '；'+String(variant.conclusion||'未知'):'')+
        '。当前 ci_ 保持锁定，不要重复创建。';return;
    }
    const lines=[
