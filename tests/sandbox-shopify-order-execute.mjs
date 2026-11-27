@@ -45,7 +45,9 @@ function fixture({recordOverride={},badReadback=false,failCreate=false,casConfli
       assert.equal(variables.options.sendReceipt,false);
       assert.equal(variables.order.transactions[0].amountSet.shopMoney.amount,(ledger.total_cents/100).toFixed(2));
       assert.equal(variables.order.shippingLines[0].priceSet.shopMoney.amount,'15.00');
-      if(ledger.tax_cents)assert.deepEqual(variables.order.taxLines,[{title:'Ohio sales tax',rate:0.05,priceSet:{shopMoney:{amount:'1.00',currencyCode:'USD'}}}]);
+      if(ledger.tax_cents)assert.deepEqual(variables.order.taxLines,[{title:'Ohio sales tax',rate:'0.05',priceSet:{shopMoney:{amount:'1.00',currencyCode:'USD'}}}]);
+      if(ledger.discount_cents)assert.deepEqual(variables.order.discountCode,{itemFixedDiscountCode:{
+        code:'SAVE5',amountSet:{shopMoney:{amount:'5.00',currencyCode:'USD'}}}});
       if(failCreate)return new Response('',{status:500});
       return Response.json({data:{orderCreate:{order:{id:orderId},userErrors:[]}}});
     }
@@ -86,6 +88,24 @@ const invalidTax=fixture({recordOverride:{tax_cents:100,total_cents:7299,
     {title:'Ohio sales tax',rate:'0.05',amount_cents:99}]}}});
 assert.equal((await run(args,invalidTax.fetcher)).ok,false);
 assert.equal(invalidTax.stats().creates,0);
+const discountRecord={discount_cents:500,total_cents:6699,
+  variant_amount_cents:6699,payment_amount_cents:6699};
+const fixed=fixture({recordOverride:{...discountRecord,discount_snapshot:{
+  source:'shopify_storefront_cart_code_allocation',type:'one_fixed_item_discount',
+  code:'SAVE5',amount_cents:500,variant_id:'123'}}});
+assert.equal((await run(args,fixed.fetcher)).ok,true);
+assert.equal(fixed.stats().creates,1);
+const unsupported=fixture({recordOverride:discountRecord});
+assert.equal((await run(args,unsupported.fetcher)).ok,false);
+assert.equal(unsupported.stats().creates,0);
+const both=fixture({recordOverride:{discount_cents:500,tax_cents:100,total_cents:6799,
+  variant_amount_cents:6799,payment_amount_cents:6799,
+  tax_line_snapshot:{source:'shopify_admin_draft_calculate',lines:[
+    {title:'Ohio sales tax',rate:'0.05',amount_cents:100}]},
+  discount_snapshot:{source:'shopify_storefront_cart_code_allocation',type:'one_fixed_item_discount',
+    code:'SAVE5',amount_cents:500,variant_id:'123'}}});
+assert.equal((await run(args,both.fetcher)).ok,true);
+assert.equal(both.stats().creates,1);
 const disabled=fixture();
 assert.equal((await run({...args,env:{}},disabled.fetcher)).ok,false);
 assert.equal(disabled.stats().calls,0);
