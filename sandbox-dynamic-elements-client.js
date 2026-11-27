@@ -47,7 +47,10 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
     shell.style.display='none';
     notice.textContent='';
   };
-  window.addEventListener('shopify-dynamic-quote-invalidated',clear);
+  window.addEventListener('shopify-dynamic-quote-invalidated',()=>{
+    clear();
+    window.dispatchEvent(new Event('shopify-whop-token-plan-invalidated'));
+  });
   window.addEventListener('shopify-dynamic-intent-ready',async event=>{
     const d=event.detail||{};
     clear();
@@ -131,6 +134,17 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
         }
         current={intent:result.intent_id,plan:result.plan_id,
           checkout:null,amount:result.amount_cents};
+        // The explicit opt-in token path reuses first-paint Whop-hosted card
+        // fields instead of mounting a competing second payable checkout.
+        if(earlyProviderCard?.dataset.sandboxTokenPayEnabled==='true'){
+          window.dispatchEvent(new CustomEvent('shopify-whop-token-plan-ready',{
+            detail:{intent_id:result.intent_id,amount_cents:result.amount_cents,
+              quote_proof:d.quote_proof}
+          }));
+          embed.style.display='none';
+          shell.style.display='none';
+          return;
+        }
         embed.style.display='';
         btn.style.display='block';
         btn.textContent='Load $'+(result.amount_cents/100).toFixed(2)+
