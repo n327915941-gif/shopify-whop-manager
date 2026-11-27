@@ -3904,7 +3904,7 @@ body{color:var(--checkout-ink)}
     const subtotal=cart.items.reduce((sum,item)=>sum+item.cents*item.quantity,0);
     const amount=Number.isSafeInteger(subtotal)&&subtotal>=100?subtotal:100;
     const url='https://whop-payment-element-preview.n327915941.workers.dev/?embed=1&account='+
-      encodeURIComponent(storeBrand.paymentPreviewAccount)+'&amount='+amount+'&parent_origin='+
+      encodeURIComponent(storeBrand.paymentPreviewAccount)+'&amount='+amount+'&card_layout=separate&parent_origin='+
       encodeURIComponent('https://'+storeBrand.domain);
     const frame='<div id="shopify-early-provider-card"'+
       (storeBrand?.tokenPayEnabled?' data-sandbox-token-pay-enabled="true"':'')+
