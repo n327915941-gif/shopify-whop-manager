@@ -214,22 +214,17 @@ async function test(kind, p) {
         expires_in: d.expires_in ?? null
       };
     }
-    const account =
-      d.account_id ||
-      d.company?.id ||
-      d.company_id ||
-      null;
+    // Current native API returns account.id; older responses may use company.
+    const owners=[d.account?.id,d.account_id,d.company?.id,d.company_id]
+      .filter(v=>typeof v==='string'&&/^biz_[A-Za-z0-9]+$/.test(v));
+    const ownershipStatus=owners.length===0?'not_returned':
+      owners.every(id=>id===p.account_id)?'matched':'mismatch';
     return {
       connected: d.id === p.product_id,
       http_status: r.status,
       product_verified: d.id === p.product_id,
-      account_ownership_verified:
-        account === p.account_id,
-      ownership_status: account
-        ? account === p.account_id
-          ? 'matched'
-          : 'mismatch'
-        : 'not_returned'
+      account_ownership_verified: d.id===p.product_id&&ownershipStatus==='matched',
+      ownership_status: ownershipStatus
     };
   } catch (e) {
     return {
