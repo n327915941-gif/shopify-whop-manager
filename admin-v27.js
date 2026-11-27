@@ -72,7 +72,7 @@ body[data-v27-mode="simple"] #accounts>p>small{font-size:12px}
 
 /* Management view stays concise; full diagnostics live in /manager only. */
 body[data-v27-mode="simple"] #v100sandboxLab,
-body[data-v27-mode="simple"] #accounts > section:not(#v109credentialWorkspace),
+body[data-v27-mode="simple"] #accounts > section:not(#v109credentialWorkspace):not(#productionReleasePanel),
 body[data-v27-mode="simple"] #accounts > h2,
 body[data-v27-mode="simple"] #accounts > p,
 body[data-v27-mode="simple"] #accounts > #summary,
@@ -82,6 +82,10 @@ body[data-v27-mode="simple"] #accounts > #batchOut,
 body[data-v27-mode="simple"] #accounts > #visualResults,
 body[data-v27-mode="simple"] #accounts > #stores,
 body[data-v27-mode="simple"] #accounts > #whops{display:none!important}
+/* Explicit exception to legacy simple-mode section hiding. */
+body[data-v27-mode="simple"] #accounts>section#productionReleasePanel{display:block!important}
+#productionReleasePanel input[type="checkbox"]{width:auto!important;min-width:18px;flex:0 0 auto;accent-color:#1e4774}
+#productionReleasePanel input[type="text"]{box-sizing:border-box;width:100%;max-width:560px}
 
 /* Professional diagnostics: concise, grouped, responsive; keep all DOM IDs. */
 body[data-v27-mode="professional"] main > h1,
@@ -1319,6 +1323,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        row.append(title);
        if(store.checkout_environment==='production'){
          row.append(makeProductionReleaseControl(store));
+         if(store.production_release_editable!==true){const p=document.createElement('p');p.textContent='当前服务器未配置可写的管理权限，开关仅显示状态。';row.append(p);}
        }else{
          const p=document.createElement('p');p.textContent='当前关联 '+(store.checkout_environment==='sandbox'?'Sandbox 测试账户':'未识别环境')+'，正式付款开关不可用。';row.append(p);
        }

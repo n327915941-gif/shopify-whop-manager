@@ -29,6 +29,13 @@ let browser;
 try{
  browser=await chromium.launch({headless:true});
  const page=await browser.newPage({viewport:{width:1280,height:900}});
+ // Isolated read-only release panel fixtures. Never submit any real configuration.
+ let releaseReads=0, releaseWrites=0;
+ await page.route('**/admin/production-release',route=>{releaseWrites++;return route.abort();});
+ await page.route('**/admin/payment-sync/status',route=>{
+   releaseReads++;
+   return route.fulfill({json:{stores:[{id:'store_01',shop:'test-store.myshopify.com',whop_profile:'whop_01',checkout_environment:'production',production_checkout_enabled:false,production_release_configured:false,production_release_editable:true}]}});
+ });
  await page.goto(base+'/dashboard',{waitUntil:'networkidle'});
  assert.equal(await page.locator('#v27-auth-section').isVisible(),true);
  assert.equal(await page.locator('#v27logout').isVisible(),false);
@@ -38,6 +45,16 @@ try{
  assert.equal(await page.locator('#v27-auth-section').isVisible(),false,'hide login when authorized');
  assert.equal(await page.locator('#v27logout').isVisible(),true);
  assert.equal(await page.locator('#accounts').isVisible(),true);
+ const releasePanel=page.locator('#productionReleasePanel');
+ await releasePanel.waitFor({state:'visible'});
+ const releaseSwitch=releasePanel.getByRole('switch',{name:'正式付款开关',exact:true});
+ await releaseSwitch.waitFor({state:'visible'});
+ assert.equal(await releaseSwitch.isChecked(),false);
+ assert.equal(await releaseSwitch.isEnabled(),true);
+ assert.equal(await page.locator('#accounts').evaluate(el=>el.firstElementChild.id),'productionReleasePanel');
+ assert.equal(releaseWrites,0);
+ assert.ok(releaseReads>0);
+ console.log('PASS simple dashboard: actual release switch visible at top after login, default closed, no write');
  assert.equal(await page.locator('#v108AccountRegistry').isVisible(),true);
  await page.getByRole('tab',{name:/密钥与备注/}).click();
  assert.equal(await page.locator('#v27secrets').isVisible(),true);
@@ -49,6 +66,11 @@ try{
  assert.equal(await page.locator('body').getAttribute('data-v27-mode'),'professional');
  assert.equal(await page.locator('#v27-auth-section').isVisible(),false);
  assert.equal(await page.locator('#simulationCheck').isVisible(),true);
+ await releasePanel.waitFor({state:'visible'});
+ await releaseSwitch.waitFor({state:'visible'});
+ assert.equal(await releaseSwitch.isChecked(),false);
+ assert.equal(releaseWrites,0);
+ console.log('PASS professional dashboard: release switch visible, no write');
  const productionShortcut=page.locator('#v125quickNav').getByRole('button',{name:'Production 结账测试',exact:true});
  assert.equal(await productionShortcut.count(),1,'final navigation retains Production QA shortcut');
  assert.equal(await productionShortcut.isVisible(),true);
@@ -94,6 +116,8 @@ try{
  await blankBox.waitFor({state:'hidden'});
  console.log('PASS dynamic JSON and multiline copy, exact whitespace, blank results and sensitive field exclusion');
  await page.locator('#v27logout').click();
+ assert.equal(await releasePanel.isVisible(),false);
+ assert.equal(releaseWrites,0);
  assert.equal(await page.locator('#v27-auth-section').isVisible(),true,'show login after logout');
  console.log('PASS: dashboard simple and professional views, login auto hidden, session preserved, logout, write disabled without separate token');
  // Emulate Cloudflare accepting a write before all Worker instances observe it.
