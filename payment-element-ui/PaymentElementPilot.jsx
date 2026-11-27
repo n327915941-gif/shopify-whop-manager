@@ -50,6 +50,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
     }finally{setBusy(false);}
   }
   return <>
+    <div className="card-panel">
     <CardElement onChange={event=>{
       const valid=event?.complete===true;
       setComplete(valid);
@@ -57,11 +58,10 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
       onProviderState({complete:valid,payable:finalVerified});
     }}/>
     <BrandingElement/>
+    </div>
     <button className="pay" type="button" disabled={!payEnabled}
       onClick={()=>void submit()}>
-      {busy?'Processing Sandbox payment…':
-        finalVerified?'Pay USD '+(amount/100).toFixed(2):
-        'Verify final Shopify amount before paying'}
+      {busy||disabledByParent?'Processing payment…':'Pay now'}
     </button>
     {error&&<p role="alert">{error}</p>}
   </>;
