@@ -4,6 +4,7 @@
   let previewInstalled = false;
   let redirecting = false;
   let sandboxReadiness = Promise.resolve(false);
+  let sandboxReady = null;
   const checkoutButton = el => {
   if (!el || el.hasAttribute?.('data-native-checkout-fallback')) return false;
   if (el.name === 'checkout' || el.getAttribute?.('name') === 'checkout') return true;
@@ -136,6 +137,7 @@
   if (previewInstalled) return;
   previewInstalled = true;
   document.addEventListener('click', event => {
+    if(sandboxReady===false)return;
     const button=event.target?.closest?.('button, input[type="submit"], a');
     if (!button || !checkoutButton(button) || !inCart(button)) return;
     event.preventDefault();
@@ -143,6 +145,7 @@
     if (!redirecting) void goToPreview();
   }, true);
   document.addEventListener('submit', event => {
+    if(sandboxReady===false)return;
     const form=event.target;
     const button=event.submitter;
     if (!(form instanceof HTMLFormElement)) return;
@@ -208,9 +211,11 @@
       config.connection = 'failed';
       config.error = error.message;
     }
-    resolveReadiness?.(config.connection === 'verified' && config.checkoutPreviewReady===true);
+    sandboxReady=config.connection==='verified'&&config.checkoutPreviewReady===true;
+    resolveReadiness?.(sandboxReady);
     window.StorefrontManager = Object.freeze({...config});
-    if (config.checkoutPreviewRequested) {
+    if (sandboxReady) {
+      document.querySelectorAll('style[data-sandbox-checkout-style]').forEach(style=>{style.media='all';});
       enableCartQuickpayHiding();
     }
     if (config.connection === 'verified' && config.checkoutPreviewReady) {
