@@ -27,7 +27,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.1.5';
+const VERSION = 'V26.1.6';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -3290,9 +3290,19 @@ export default {
         const peers=Object.values(c.stores).filter(x=>
           x?.enabled===true&&x.whop_profile===s.whop_profile).length;
         const storeEnabled=s.enabled===true&&account?.enabled===true;
-        const ready=storeEnabled&&armed&&queue&&peers===1&&
-          s.enable_order_import===true&&
-          s.enable_webhook_order_sync===true;
+        const environment=checkoutEnvironment(account);
+        const plan=String(s.whop_embed_test_plan_id||account?.embed_test_plan_id||'');
+        const planBound=/^plan_[A-Za-z0-9]+$/.test(plan);
+        const syncChecks={
+          store_and_account_enabled:storeEnabled,
+          explicit_production_environment:environment==='production',
+          global_auto_sync_enabled:armed,queue_configured:queue,
+          unique_whop_mapping:peers===1,enable_order_import:s.enable_order_import===true,
+          enable_webhook_order_sync:s.enable_webhook_order_sync===true,
+          whop_embed_plan_bound:planBound
+        };
+        const syncBlockers=Object.keys(syncChecks).filter(key=>!syncChecks[key]);
+        const ready=syncBlockers.length===0;
         return {id,shop:s.domain,whop_profile:s.whop_profile,
           account_connected_configured:storeEnabled,
           checkout_environment:checkoutEnvironment(account),
@@ -3308,8 +3318,13 @@ export default {
             'PRODUCTION_ORDER_READBACK_NOT_VERIFIED',
             'MERCHANT_LIVE_ACCEPTANCE_REQUIRED'
           ],
-          whop_embed_plan_bound:/^plan_[A-Za-z0-9]+$/.test(
-           String(s.whop_embed_test_plan_id||account?.embed_test_plan_id||'')),
+          whop_embed_plan_bound:planBound,
+          whop_embed_plan_id:planBound?plan:null,
+          whop_embed_plan_source:planBound?(s.whop_embed_test_plan_id?'store':'account_default'):null,
+          whop_embed_plan_ownership_verified:false,
+          webhook_order_sync_checks:syncChecks,
+          webhook_order_sync_blockers:syncBlockers,
+          actual_order_sync_verified:false,
           whop_embed_test_enabled:s.whop_embed_test_enabled===true,
           webhook_order_sync_armed:ready,
           unique_whop_mapping:peers===1,
@@ -3321,6 +3336,7 @@ export default {
         checkout_entry:'shopify_theme_cart_app_proxy',
         webhook_mode:'signed_whop_payment_succeeded',
         queue_configured:queue,global_auto_sync_enabled:armed,
+        global_auto_sync_variable:'WHOP_AUTO_ORDER_SYNC_ENABLED',
         stores:storeRows,credentials_exposed:false});
     }
     // Authorized safe inventory: never return plaintext credentials or
@@ -3411,8 +3427,30 @@ export default {
       const profile=c.whops[store.whop_profile];
       if(!profile?.enabled)return reply({error:'Whop account not enabled'},404);
       const plan=String(store.whop_embed_test_plan_id||profile.embed_test_plan_id||'');
-      if(!/^plan_[A-Za-z0-9]+$/.test(plan))
-        return reply({configured:false,store:id,profile:store.whop_profile,reason:'No Whop test plan configured'});
+      if(!/^plan_[A-Za-z0-9]+$/.test(plan)){
+        const environment=checkoutEnvironment(profile);
+        const result={configured:false,store:id,profile:store.whop_profile,environment,
+          reason:'NO_WHOP_PLAN_CONFIGURED',candidate_plans:[],candidates_check:'not_checked'};
+        if(environment==='unclassified')return reply(result);
+        try{
+          const url=whopApiBase(profile,environment)+'/variants?'+
+            new URLSearchParams({account_id:profile.account_id,product_ids:profile.product_id});
+          const response=await fetch(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(12000),
+            headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
+          result.candidates_check=response.ok?'listed':'http_'+response.status;
+          if(response.ok){
+            const listing=await response.json();
+            if(Array.isArray(listing?.data)){
+              result.candidate_plans=listing.data.filter(v=>
+                /^plan_[A-Za-z0-9]+$/.test(String(v?.id||''))&&
+                v?.account?.id===profile.account_id&&v?.product?.id===profile.product_id
+              ).slice(0,20).map(v=>({id:v.id,billing_type:v.billing_type||null,currency:v.currency||null,
+                initial_price:Number.isFinite(Number(v.initial_price))?Number(v.initial_price):null}));
+            }else result.candidates_check='unexpected_response';
+          }
+        }catch{result.candidates_check='network_error';}
+        return reply(result);
+      }
       try {
         const resp=await fetch((profile.sandbox===true?'https://sandbox-api.whop.com/api/v1/variants/':'https://api.whop.com/api/v1/variants/')+encodeURIComponent(plan),{
           method:'GET',redirect:'manual',signal:AbortSignal.timeout(12000),
