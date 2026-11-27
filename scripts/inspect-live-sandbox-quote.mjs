@@ -51,6 +51,33 @@ try{
   if(!final.payment_reconciliation_ready||!final.amount_equation_verified||
      (final.tax_cents>0&&!final.tax_line_snapshot))fail('FINAL_FINANCIAL_EVIDENCE_INCOMPLETE');
   console.log('actual_quote_smoke_test_passed: True');
+  // Optional additional QA: two real variants, more than one unit,
+  // and an alternative shipping option. No intent, Plan, payment or order write.
+  if(process.env.VERIFY_MULTI_CART==='true'){
+    stage='multi_cart_quote';
+    const available=[...new Map(products.data.products.nodes.flatMap(x=>x.variants?.nodes||[])
+      .filter(x=>x.availableForSale===true&&x.requiresShipping===true&&/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(x.id))
+      .map(x=>[x.id,x])).values()];
+    if(available.length<2)fail('SECOND_SHIPPABLE_VARIANT_UNAVAILABLE');
+    const multi={items:[{variantId:available[0].id.split('/').at(-1),quantity:2},
+      {variantId:available[1].id.split('/').at(-1),quantity:1}]};
+    const buyer={...form,shippingHandles:[]};
+    const initialMulti=await v26ShopifyQuote(store,multi,buyer);
+    if(!initialMulti.shipping_groups?.length||initialMulti.shipping_groups.some(g=>!g.options?.length))
+      fail('MULTI_CART_SHIPPING_UNAVAILABLE');
+    buyer.shippingHandles=initialMulti.shipping_groups.map(g=>g.options.at(-1).handle);
+    const quoted=await v26ShopifyQuote(store,multi,buyer);
+    const settled=await v103DraftQuote(store,multi,buyer,quoted);
+    const lines=settled.line_price_snapshot?.items;
+    if(!settled.shipping_complete||!settled.payment_reconciliation_ready||
+       !settled.amount_equation_verified||!Array.isArray(lines)||lines.length!==2||
+       !multi.items.every(x=>lines.some(y=>x.variantId===y.variantId&&x.quantity===y.quantity)))
+      fail('MULTI_CART_FINANCIAL_EVIDENCE_INCOMPLETE');
+    console.log('actual_two_variants_three_units_verified: True');
+    console.log('actual_multi_cart_shipping_verified: True');
+    console.log('actual_multi_cart_tax_cents:',settled.tax_cents);
+    console.log('actual_multi_cart_total_cents:',settled.total_cents);
+  }
   // Signed direct Worker smoke test uses precisely the configured sandbox
   // association and actual Shopify quote. Creates at most one test Plan/intent.
   // It never enters card data, creates a charge or writes a Shopify order.
