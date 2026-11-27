@@ -75,8 +75,15 @@ export async function admitSandboxVariantReceipt(
           safe_to_create_order:false}:
         denied(409,'DIFFERENT_OR_INVALID_PAYMENT_ALREADY_RECORDED');
     }
-    if(record.state!=='variant_created')
+    if(!['variant_created','payment_confirmation_submitted'].includes(record.state))
       return denied(409,'SHOPIFY_INTENT_LOCKED_OR_ALREADY_USED',{state:record.state});
+    // A confirmed token payment already recorded its provider reference.
+    // Do not allow a webhook or browser callback to substitute another pay_.
+    if(record.state==='payment_confirmation_submitted'&&
+       (record.payment_id!==paymentId||
+        record.payment_amount_cents!==record.total_cents||
+        record.payment_variant_id!==record.variant_id))
+      return denied(409,'SUBMITTED_PAYMENT_IDENTITY_MISMATCH');
     if(!/^plan_[A-Za-z0-9]+$/.test(String(record.variant_id||''))||
        record.variant_amount_cents!==record.total_cents)
       return denied(409,'SHOPIFY_VARIANT_AMOUNT_UNVERIFIED');
