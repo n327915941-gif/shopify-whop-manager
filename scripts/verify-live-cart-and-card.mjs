@@ -32,6 +32,18 @@ try{
   const preview=new URL(frameSrc);
   if(preview.hostname!=='whop-payment-element-preview.n327915941.workers.dev'||
      !/^biz_[A-Za-z0-9]+$/.test(preview.searchParams.get('account')||''))fail('EXPECTED_SANDBOX_CARD_FRAME_MISSING');
+  stage='storefront_theme_header';
+  await page.locator('header.top.checkout-theme-header .checkout-theme-brand').waitFor({timeout:20000});
+  if(await page.locator('.v27-steps').count())fail('CUSTOM_CHECKOUT_STEPS_NOT_REMOVED');
+  if(!await page.locator('.checkout-theme-header-row nav a').count())fail('THEME_NAVIGATION_NOT_AVAILABLE');
+  if(await page.locator('.checkout-theme-header-row a[href="/cart"]').count()!==1)fail('THEME_CART_LINK_NOT_AVAILABLE');
+  await page.screenshot({path:'checkout-theme-header-desktop.png'});
+  await page.setViewportSize({width:390,height:844});
+  if(!await page.locator('.checkout-theme-brand').isVisible())fail('MOBILE_THEME_BRAND_NOT_VISIBLE');
+  if(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+2))fail('MOBILE_CHECKOUT_HORIZONTAL_OVERFLOW');
+  await page.screenshot({path:'checkout-theme-header-mobile.png'});
+  await page.setViewportSize({width:1280,height:900});
+  console.log('actual_theme_header_desktop_mobile_verified: true');
   stage='official_card_header';
   const header=page.locator('#whop-card-brands .official-network-strip');
   await header.locator('img.official-network-icon').first().waitFor({timeout:30000});
