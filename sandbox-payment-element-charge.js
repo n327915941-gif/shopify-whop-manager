@@ -59,7 +59,7 @@ async function executeCheckoutPayment(environment,{
   if(environment==='production'&&!release.production_checkout_enabled)
     return fail(409,'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED',stageBase,{sandbox:false,payment_attempted:false});
   if(environment!==release.environment)
-    return fail(409,'CHECKOUT_ENVIRONMENT_MISMATCH',stageBase,{sandbox:environment==='sandbox'});
+    return fail(409,environment==='sandbox'?'SANDBOX_PAYMENT_BINDING_INVALID':'CHECKOUT_ENVIRONMENT_MISMATCH',stageBase);
   if(!/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
      !store?.enabled||(environment==='sandbox'&&store?.whop_embed_test_enabled!==true)||
      profile?.enabled!==true||
