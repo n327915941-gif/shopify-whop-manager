@@ -16,7 +16,7 @@ jobs:
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           python3 - <<'PY'
-          import os,json,re,urllib.request,urllib.error
+          import os,json,re,urllib.request,urllib.error,hmac,hashlib,time
           def call(url,headers,body=None):
               req=urllib.request.Request(url,headers=headers,data=json.dumps(body).encode() if body is not None else None)
               try:
@@ -45,5 +45,12 @@ jobs:
               if not p['pageInfo']['hasNextPage']: break
               cursor=p['pageInfo']['endCursor']
           print('matching_recent_ledger_rows:',json.dumps(sorted(rows,key=lambda x:x['updated_at'],reverse=True)[:8]))
+          locked=sorted([x for x in rows if x['state']=='payment_confirmation_preparing'],key=lambda x:x['updated_at'],reverse=True)
+          if locked:
+              intent=locked[0]['intent_id']
+              stamp=str(int(time.time()))
+              signature=hmac.new(s['client_secret'].encode(),('sandbox-payment-audit-v1\n'+sid+'\n'+intent+'\n'+stamp).encode(),hashlib.sha256).hexdigest()
+              audit=call('https://whop-to-shopify.n327915941.workers.dev/internal/sandbox-payment-audit',{'Content-Type':'application/json','x-audit-timestamp':stamp,'x-audit-signature':signature},{'store_id':sid,'intent_id':intent})
+              print('actual_whop_payment_audit:',json.dumps(audit))
           print('read_only: True')
           PY
