@@ -334,6 +334,97 @@ body[data-v27-mode="simple"] #accounts .v136-copy-box:has(>pre){display:none!imp
 #accounts .v136-copy-actions>button:focus-visible{outline:2px solid #3677ae;outline-offset:1px}
 #accounts .v136-copy-box>pre[hidden],#accounts .v136-copy-box>textarea[hidden]{display:none!important}
 #accounts:has(#template[data-v136-copy]) #copyTemplate{display:none!important}
+
+/* Blue-white workspace refresh: presentation only. Existing controls and IDs stay intact. */
+body[data-v27-mode]{--ui-blue:#0865d9;--ui-ink:#172c49;--ui-muted:#62758d;--ui-border:#dae5f1;--ui-surface:#f3f7fc;background:#f2f6fb;color:var(--ui-ink);font:14px/1.55 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+body[data-v27-mode] main{max-width:1520px!important;margin:0 auto!important;padding:24px 28px 40px!important;min-width:0}
+body[data-v27-mode] #v27top{border:1px solid #dce7f4;border-radius:14px;padding:20px 24px;box-shadow:0 4px 20px #153f7410;background:linear-gradient(110deg,#fff 56%,#eef6ff);margin:0 0 18px}
+#v27top h2{color:#173253;font-size:23px;font-weight:750;letter-spacing:-.035em}
+#v27top p{color:var(--ui-muted)}
+#v27modebadge{margin-top:8px;border-radius:7px;padding:4px 8px;background:#e5efff;color:#0756b6}
+#v27links a{border-color:#d7e4f3;color:#37516f;background:#fff;border-radius:8px;padding:9px 12px}
+#v27links a[aria-current="page"]{background:#0965da;border-color:#0965da;color:#fff}
+#v27pill{padding:6px 8px;font-weight:600}
+body[data-v27-mode] #accounts{background:transparent;border:0;box-shadow:none;padding:0;margin:0;min-width:0}
+body[data-v27-mode] #accounts[hidden]{display:none!important}
+body[data-v27-mode] #accounts>section:not([hidden]),body[data-v27-mode] #accounts>#v109credentialWorkspace{border-color:var(--ui-border)!important;border-radius:13px!important;box-shadow:0 3px 15px #20477209;margin-bottom:16px!important}
+body[data-v27-mode] #accounts h2{color:#173253;font-weight:720;letter-spacing:-.015em}
+body[data-v27-mode] #accounts h3{color:#253c57}
+body[data-v27-mode] #accounts p{line-height:1.65}
+body[data-v27-mode] button{font-size:13px;border-radius:8px;transition:background .15s,border-color .15s;line-height:1.4}
+body[data-v27-mode] button:focus-visible,body[data-v27-mode] a:focus-visible,body[data-v27-mode] input:focus-visible,body[data-v27-mode] select:focus-visible{outline:2px solid #2577d7;outline-offset:2px}
+body[data-v27-mode] #accounts button:not(:disabled):hover{filter:brightness(.96)}
+body[data-v27-mode] #accounts input:not([type=checkbox]):not([type=radio]),body[data-v27-mode] #accounts select,body[data-v27-mode] #accounts textarea{max-width:100%;min-width:0;border-color:#cbd9e9;border-radius:8px;background:#fff;color:#1e334e}
+body[data-v27-mode] #accounts input[type=checkbox],body[data-v27-mode] #accounts input[type=radio]{width:auto;min-width:16px;accent-color:#0865d9}
+body[data-v27-mode] #accounts pre{background:#f4f8fd;border-color:#dce5ef;border-radius:9px}
+body[data-v27-mode] #v27-auth-section{max-width:530px;margin:42px auto;padding:28px;border:1px solid var(--ui-border);border-radius:16px;box-shadow:0 14px 45px #153c7010}
+#v27-auth-section #token{width:100%;margin-bottom:10px}
+#v27-auth-section #login{background:#0865d9;border-color:#0865d9}
+#managerUiSidebar{display:none}
+body[data-v27-logged-in="true"] #managerUiSidebar{display:flex;flex-direction:column}
+#managerUiSidebar{position:fixed;inset:0 auto 0 0;width:238px;z-index:25;background:linear-gradient(180deg,#f0f7ff 0,#fff 190px);border-right:1px solid #d8e4f2;padding:20px 14px;overflow-y:auto;gap:12px;box-shadow:4px 0 20px #18385f06}
+.manager-ui-brand{display:flex;align-items:center;gap:10px;padding:7px 7px 17px;border-bottom:1px solid #dce7f4}
+.manager-ui-mark{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;background:linear-gradient(150deg,#2985ef,#0758c8);color:white;box-shadow:0 3px 10px #0965da25}
+.manager-ui-brand strong{display:block;font-size:14px;white-space:nowrap;color:#163455}
+.manager-ui-brand small{font-size:11px;color:#6b7e95}
+.manager-ui-nav{display:grid;gap:4px}
+.manager-ui-caption{padding:7px 9px 3px;font-size:11px;font-weight:700;letter-spacing:.06em;color:#7589a2}
+#managerUiSidebar .manager-ui-link,#managerUiSidebar #v125quickNav button{display:flex;align-items:center;gap:10px;width:100%;min-height:39px;text-align:left;white-space:normal;border:1px solid transparent;border-radius:8px;background:transparent;color:#344f70;padding:9px 10px;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none;box-shadow:none}
+#managerUiSidebar .manager-ui-link:hover,#managerUiSidebar #v125quickNav button:hover{background:#edf5ff;color:#075ac2}
+#managerUiSidebar .manager-ui-link[aria-current="location"],#managerUiSidebar #v125quickNav button[aria-current="location"]{background:#dcecff;border-color:#cce2ff;color:#075ac2}
+.manager-ui-link svg,.manager-ui-mark svg{width:19px;height:19px;flex:none}
+#managerUiSidebar #v125quickNav{position:static!important;display:grid!important;gap:4px!important;padding:0!important;margin:0!important;backdrop-filter:none!important;background:transparent!important;border:0!important}
+.manager-ui-footer{margin-top:auto;padding:12px 9px 2px;color:#71849c;border-top:1px solid #e1eaf4;font-size:11px}
+body[data-v27-logged-in="true"]{padding-left:238px}
+#accounts [id]{scroll-margin-top:20px}
+#v109credentialWorkspace{padding:18px!important;border-color:var(--ui-border)!important}
+#v109credentialWorkspace [role=tablist]{gap:6px!important;background:#f1f6fd;border:1px solid #e0eaf5!important;padding:5px!important;border-radius:10px;margin-bottom:16px!important}
+#v109credentialWorkspace [role=tab]{border:1px solid transparent!important;border-radius:7px!important;padding:10px 14px!important}
+#v109credentialWorkspace [role=tab][aria-selected=true]{background:#0865d9!important;color:#fff!important;box-shadow:0 2px 6px #0865d921}
+#v109credentialWorkspace [role=tab][aria-selected=false]{background:transparent!important;color:#3c5775!important}
+#v108AccountRegistry,#v27secrets,#v28associations{padding:0!important;margin:0!important;border:0!important;box-shadow:none!important}
+#v108AccountRegistry>h2{font-size:20px;margin:8px 0 6px}
+#v113LayoutBuild{display:inline-block;background:#edf4ff;border-radius:5px;padding:2px 6px;margin-left:4px}
+#v108Reload{background:white;color:#1763ba;border:1px solid #bcd5f3}
+#v108AccountRegistry .v110columns{align-items:start;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#v108AccountRegistry .v110column{padding:0!important;background:#fff;border:1px solid #cfdff1;border-radius:11px;overflow:hidden;box-shadow:0 3px 12px #20477208;margin:0}
+.manager-ui-column-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:13px 12px;border-bottom:1px solid #d8e6f5;background:linear-gradient(135deg,#e4efff,#f6faff)}
+#v108AccountRegistry .manager-ui-column-head h3{margin:0;font-size:14px;font-weight:750;display:flex;align-items:center;gap:7px}
+.manager-ui-column-head h3 svg{width:18px;height:18px;color:#0b65d4}
+#v108AccountRegistry .manager-ui-add{background:#0865d9;color:#fff;border:1px solid #0865d9;font-size:12px;padding:7px 9px;min-height:32px;margin:0;white-space:nowrap}
+#v108AccountRegistry .v110stack{padding:11px;gap:9px;font-size:13px;color:#65788e}
+#v108AccountRegistry .v110stack>article{background:white!important;border:1px solid #dce7f3!important;padding:12px!important;border-radius:9px!important;box-shadow:0 1px 4px #173a6307}
+#v108AccountRegistry .v110stack>article>strong{display:block;color:#16395d;font-size:13px;font-weight:720;margin-bottom:7px;overflow-wrap:anywhere}
+#v108AccountRegistry .v110stack>article>div{color:#536b86!important}
+#v108AccountRegistry .v110stack article button{font-size:12px;padding:7px 9px;max-width:100%}
+#v108AccountRegistry .v110binding{gap:10px}
+#v108AccountRegistry .v110binding button{width:100%;margin:0}
+#v108AccountRegistry>details{background:#f7faff;border-color:#d7e5f4}
+#v108AccountRegistry>details>summary{color:#175ba7}
+#productionReleasePanel{background:#fff!important}
+#productionReleasePanel>h2{display:flex;align-items:center;gap:9px}
+#productionReleasePanel>h2:before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:#0865d9;box-shadow:0 0 0 5px #e1eeff;flex:none}
+#productionReleasePanel article{border-color:#dce7f3;padding:14px 0}
+#productionReleasePanel button,#v108Add,#v27save{background:#0865d9;border-color:#0865d9;color:#fff}
+#accounts .v136-copy-actions>button{background:white;color:#245481;border-color:#b7c8da}
+@media(max-width:1200px) and (min-width:901px){#v108AccountRegistry .v110columns{grid-template-columns:repeat(2,minmax(0,1fr))}#v108AccountRegistry .v110column:last-child{grid-column:1/-1}}
+@media(max-width:1050px){body[data-v27-mode] main{padding:16px!important}}
+@media(max-width:900px){
+ body[data-v27-logged-in="true"]{padding-left:0}
+ #managerUiSidebar{position:static;width:auto;inset:auto;padding:12px 14px;gap:8px;border-right:0;border-bottom:1px solid #dce7f4;box-shadow:none}
+ .manager-ui-brand{padding:0 0 9px}
+ .manager-ui-nav,#managerUiSidebar #v125quickNav{display:flex!important;flex-wrap:wrap;gap:4px!important}
+ .manager-ui-caption{flex:0 0 100%;padding:4px}
+ #managerUiSidebar .manager-ui-link,#managerUiSidebar #v125quickNav button{width:auto;min-height:34px;padding:7px 10px}
+ .manager-ui-footer{display:none}
+ body[data-v27-mode] #v27top{padding:16px}
+ body[data-v27-mode] #accounts>.v125-diagnostic-zone>.v125-diagnostic-grid{column-count:1!important}
+ #v108AccountRegistry .v110columns{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #v108AccountRegistry .v110column:last-child{grid-column:1/-1}
+}
+@media(max-width:580px){body[data-v27-mode] main{padding:10px!important}#v27top h2{font-size:19px}#v109credentialWorkspace{padding:12px!important}#v108AccountRegistry .v110columns{grid-template-columns:minmax(0,1fr)}#v108AccountRegistry .v110column:last-child{grid-column:auto}#managerUiSidebar .manager-ui-link,#managerUiSidebar #v125quickNav button{font-size:12px}}
+@media(prefers-reduced-motion:reduce){body[data-v27-mode] button{transition:none}}
+
 </style>`;
 const EXTRA_JS=String.raw`<script id="v27-admin">
 (() => {
@@ -2583,6 +2674,91 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        nav.append(b);
      }
    }
+ }
+
+
+ // UI-only workspace navigation. All targets are existing live nodes; no
+ // controls are cloned, removed or replaced and no API requests are added.
+ const sidebar=document.createElement('aside');sidebar.id='managerUiSidebar';
+ sidebar.setAttribute('aria-label','管理中心导航');
+ const glyphs={
+  home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-7h6v7"/>',
+  store:'<path d="M4 10v10h16V10M3 10l2-6h14l2 6M3 10c0 4 5 4 6 0 1 4 5 4 6 0 1 4 6 4 6 0M9 20v-6h6v6"/>',
+  whop:'<path d="m3 8 4 4 4-4m-4 8 8-8 4-4M13 16l8-8"/>',
+  link:'<path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/>',
+  key:'<circle cx="8" cy="15" r="5"/><path d="m12 11 8-8 2 2-3 3 2 2-3 3-2-2"/>',
+  card:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/>',
+  settings:'<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="white"/><circle cx="16" cy="12" r="2" fill="white"/><circle cx="10" cy="18" r="2" fill="white"/>',
+  guide:'<path d="M4 3h13a3 3 0 0 1 3 3v15H6a2 2 0 0 1-2-2zM4 17h16M8 7h8M8 11h6"/>'
+ };
+ const glyph=name=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+glyphs[name]+'</svg>';
+ const brand=document.createElement('div');brand.className='manager-ui-brand';
+ brand.innerHTML='<span class="manager-ui-mark">'+glyph('link')+'</span><div><strong>Shopify × Whop</strong><small>管理中心 / Manager</small></div>';
+ sidebar.append(brand);
+ const menu=document.createElement('nav');menu.className='manager-ui-nav';menu.setAttribute('aria-label','账户与设置');
+ const caption=(parent,value)=>{const el=document.createElement('div');el.className='manager-ui-caption';el.textContent=value;parent.append(el);};
+ caption(menu,'工作空间');
+ const activate=button=>{
+   sidebar.querySelectorAll('[aria-current="location"]').forEach(el=>el.removeAttribute('aria-current'));
+   button.setAttribute('aria-current','location');
+ };
+ const goTo=(id,tab)=>{
+   if($('accounts').hidden)return;
+   if(tab)openCredentialTab(tab);
+   const target=$(id);
+   if(!target)return;
+   const details=target.closest('details');if(details)details.open=true;
+   target.scrollIntoView({behavior:'smooth',block:'start'});
+ };
+ const navItem=(label,icon,id,tab)=>{
+   const button=document.createElement('button');button.type='button';button.className='manager-ui-link';
+   button.dataset.managerTarget=id;button.innerHTML=glyph(icon);
+   const title=document.createElement('span');title.textContent=label;button.append(title);
+   button.addEventListener('click',()=>{activate(button);goTo(id,tab);});
+   menu.append(button);return button;
+ };
+ const first=navItem('首页 / 概览','home',professional?'v130-overview':'productionReleasePanel');
+ navItem('店铺管理 / Stores','store','v110Shopify','accounts');
+ navItem('Whop 配置 / Profiles','whop','v110Whop','accounts');
+ navItem('店铺关联','link','v110Associations','accounts');
+ navItem('密钥与备注','key','v27secrets','keys');
+ navItem('关联设置','settings','v28associations','binding');
+ navItem('正式付款开关','card','productionReleasePanel');
+ if(professional)navItem('安装与配置指引','guide','v130-aux-tools');
+ sidebar.append(menu);
+ const existingQuick=$('v125quickNav');
+ if(existingQuick){
+   caption(sidebar,'专业调试');
+   sidebar.append(existingQuick);
+   existingQuick.addEventListener('click',event=>{const button=event.target.closest('button');if(button)activate(button);});
+ }
+ const footer=document.createElement('div');footer.className='manager-ui-footer';footer.textContent=professional?'专业调试 · 完整功能与 JSON 结果':'精简管理 · 账户与关联设置';sidebar.append(footer);
+ main.before(sidebar);activate(first);
+
+ // Visually distinct account column headers and direct shortcuts to the
+ // original shared add form. Do not discard a partially entered draft.
+ const addDetails=accountsPanel.querySelector('details:has(#v108Kind)');
+ for(const [id,kind,icon,label] of [['v110Shopify','shopify','store','+ 添加店铺'],['v110Whop','whop','whop','+ 添加 Whop'],['v110Associations',null,'link',null]]){
+   const col=$(id)?.closest('.v110column'),heading=col?.querySelector('h3');
+   if(!col||!heading)continue;
+   const toolbar=document.createElement('div');toolbar.className='manager-ui-column-head';
+   heading.before(toolbar);toolbar.append(heading);heading.insertAdjacentHTML('afterbegin',glyph(icon));
+   if(!kind||!addDetails)continue;
+   const button=document.createElement('button');button.type='button';button.className='manager-ui-add';button.textContent=label;
+   button.addEventListener('click',()=>{
+     if($('accounts').hidden)return;
+     addDetails.open=true;
+     const select=$('v108Kind');
+     if(select.value!==kind){
+       const draft=[...addDetails.querySelectorAll('input')].some(el=>String(el.value||'').trim());
+       if(!draft||window.confirm('切换账户类型会清除当前类型的未保存字段。是否继续？')){
+         select.value=kind;select.dispatchEvent(new Event('change'));
+       }
+     }
+     addDetails.scrollIntoView({behavior:'smooth',block:'start'});
+     $('v108Id').focus({preventScroll:true});
+   });
+   toolbar.append(button);
  }
 
  // Shared copy controls, installed after layout construction in both modes.

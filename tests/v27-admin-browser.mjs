@@ -56,6 +56,29 @@ try{
  assert.ok(releaseReads>0);
  console.log('PASS simple dashboard: actual release switch visible at top after login, default closed, no write');
  assert.equal(await page.locator('#v108AccountRegistry').isVisible(),true);
+ const sidebar=page.locator('#managerUiSidebar');
+ assert.equal(await sidebar.isVisible(),true);
+ assert.equal(await page.locator('#v110columns .v110column').count(),3);
+ await sidebar.getByRole('button',{name:'店铺管理 / Stores',exact:true}).click();
+ assert.equal(await page.locator('#v109credentialWorkspace').getAttribute('data-active-tab'),'accounts');
+ await page.getByRole('button',{name:'+ 添加店铺',exact:true}).click();
+ assert.equal(await page.locator('#v108Kind').inputValue(),'shopify');
+ assert.equal(await page.locator('#v108Inputs input[data-field="domain"]').isVisible(),true);
+ await page.getByRole('button',{name:'+ 添加 Whop',exact:true}).click();
+ assert.equal(await page.locator('#v108Kind').inputValue(),'whop');
+ assert.equal(await page.locator('#v108Inputs input[data-field="account_id"]').isVisible(),true);
+ assert.equal(await page.locator('#v108Inputs input[data-field="api_key"]').getAttribute('type'),'password');
+ assert.equal(await page.locator('#v108Add').isDisabled(),true);
+ await sidebar.getByRole('button',{name:'密钥与备注',exact:true}).click();
+ assert.equal(await page.locator('#v27secrets').isVisible(),true);
+ for(const width of [1280,390]){
+   await page.setViewportSize({width,height:900});
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),'dashboard must fit viewport '+width);
+   assert.equal(await sidebar.isVisible(),true);
+   assert.equal(await releaseSwitch.isVisible(),true);
+ }
+ await page.setViewportSize({width:1280,height:900});
+ console.log('PASS responsive blue-white sidebar and existing add/credential controls; no configuration write');
  await page.getByRole('tab',{name:/密钥与备注/}).click();
  assert.equal(await page.locator('#v27secrets').isVisible(),true);
  assert.equal(await page.locator('#v27id').evaluate(el=>el.tagName),'SELECT');
@@ -66,6 +89,9 @@ try{
  assert.equal(await page.locator('body').getAttribute('data-v27-mode'),'professional');
  assert.equal(await page.locator('#v27-auth-section').isVisible(),false);
  assert.equal(await page.locator('#simulationCheck').isVisible(),true);
+ assert.equal(await sidebar.isVisible(),true);
+ assert.equal(await page.locator('#managerUiSidebar #v125quickNav').count(),1);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),'professional desktop width');
  await releasePanel.waitFor({state:'visible'});
  await releaseSwitch.waitFor({state:'visible'});
  assert.equal(await releaseSwitch.isChecked(),false);
@@ -117,6 +143,7 @@ try{
  console.log('PASS dynamic JSON and multiline copy, exact whitespace, blank results and sensitive field exclusion');
  await page.locator('#v27logout').click();
  assert.equal(await releasePanel.isVisible(),false);
+ assert.equal(await sidebar.isVisible(),false);
  assert.equal(releaseWrites,0);
  assert.equal(await page.locator('#v27-auth-section').isVisible(),true,'show login after logout');
  console.log('PASS: dashboard simple and professional views, login auto hidden, session preserved, logout, write disabled without separate token');
