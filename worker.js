@@ -11,21 +11,21 @@ import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {sealCheckoutCustomer} from './checkout-customer.js';
 import {whopBuyerFromShopifyIntent} from './whop-billing-from-shopify.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
-import {prepareSandboxCheckoutIntent} from './checkout-intents.js';
+import {prepareSandboxCheckoutIntent,prepareProductionCheckoutIntent} from './checkout-intents.js';
 import {buildSandboxCheckoutConfiguration} from './whop-dynamic-checkout.js';
 import {previewSandboxVariant} from './sandbox-variant-preview.js';
 import {createSandboxCartVariant} from './sandbox-variant-create.js';
 import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.js';
-import {admitSandboxVariantReceipt} from './sandbox-variant-receipt-ledger.js';
-import {createSandboxShopifyTestOrder} from './sandbox-shopify-order-execute.js';
+import {admitSandboxVariantReceipt,admitProductionVariantReceipt} from './sandbox-variant-receipt-ledger.js';
+import {createSandboxShopifyTestOrder,createProductionShopifyOrder} from './sandbox-shopify-order-execute.js';
 import {inspectSandboxShopifyOrderReadiness} from './sandbox-shopify-order-readiness.js';
 import {prepareSandboxPaidOrderEvidence} from './sandbox-paid-order-evidence.js';
 import {planSandboxShopifyOrderClaim} from './sandbox-shopify-order-claim-plan.js';
-import {inspectSandboxBuyerPlanReadiness} from './sandbox-variant-buyer-ready.js';
-import {ensureBuyerSandboxPlan} from './sandbox-variant-buyer-create.js';
-import {processSandboxVariantWebhookReceipt} from './sandbox-variant-webhook-receipt.js';
-import {createSandboxPaymentFromToken} from './sandbox-payment-element-charge.js';
-import {readSandboxPaymentStatus} from './sandbox-payment-status.js';
+import {inspectSandboxBuyerPlanReadiness,inspectProductionBuyerPlanReadiness} from './sandbox-variant-buyer-ready.js';
+import {ensureBuyerSandboxPlan,ensureBuyerProductionPlan} from './sandbox-variant-buyer-create.js';
+import {processSandboxVariantWebhookReceipt,processProductionVariantWebhookReceipt} from './sandbox-variant-webhook-receipt.js';
+import {createSandboxPaymentFromToken,createProductionPaymentFromToken} from './sandbox-payment-element-charge.js';
+import {readSandboxPaymentStatus,readProductionPaymentStatus} from './sandbox-payment-status.js';
 import {auditSandboxPayment,verifySandboxAuditSignature} from './sandbox-payment-audit.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
@@ -86,6 +86,11 @@ const valid = v =>
   typeof v === 'string' && /^[\x21-\x7e]+$/.test(v);
 // One source of truth for Sandbox storefront routing and configuration diagnostics.
 // This does not grant payment permission or enable production checkout.
+function productionPaymentReleaseReady(store,profile,env){
+  return checkoutReleaseState(profile,store,env).production_checkout_enabled===true&&
+    typeof profile?.webhook_secret==='string'&&profile.webhook_secret.length>0&&
+    typeof env.WHOP_ORDER_QUEUE?.send==='function';
+}
 function checkoutRouteReadiness(store,profile,env){
   const release=checkoutReleaseState(profile,store);
   const gate=(field,actual,location)=>({field,actual,expected:true,passed:actual===true,location});
@@ -1913,6 +1918,16 @@ async function webhookDiagnostic(req,env,id) {
         order_sync:'sandbox_receipt_queued',
         order_created:false,automatic_retry_allowed:false});
     }
+    if(c.whops[id].sandbox===false&&event.type==='payment.succeeded'&&
+       Object.values(c.stores).some(s=>s.whop_profile===id&&productionPaymentReleaseReady(s,c.whops[id],env))){
+      const paymentId=String(event.data?.id||''),accountId=event.account_id??event.company_id;
+      if(!/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId)||accountId!==c.whops[id].account_id)
+        return reply({success:true,verified:true,order_sync:'production_payment_identity_rejected',order_created:false});
+      try{await env.WHOP_ORDER_QUEUE.send({kind:'verified_whop_production_variant_v1',profile:id,
+        payment_id:paymentId,account_id:accountId,message_id:wid});}
+      catch{return reply({error:'production_receipt_queue_unavailable',verified:true,order_created:false},503);}
+      return reply({success:true,verified:true,order_sync:'production_receipt_queued',order_created:false});
+    }
     const route=routeWhopPaymentEvent(event,id,c,env);
     if(!route.eligible)return reply({
       success:true,verified:true,version:VERSION,profile:id,
@@ -2073,6 +2088,25 @@ export default {
     }
     for(const message of batch.messages){
       const payload=message.body;
+      if(payload?.kind==='verified_whop_production_variant_v1'){
+        let result={ok:false,reason:'PRODUCTION_SETTLEMENT_REVIEW_REQUIRED'};
+        try{
+          result=await processProductionVariantWebhookReceipt({config:cfg,env,profileId:payload.profile,paymentId:payload.payment_id,accountId:payload.account_id},fetch,admitProductionVariantReceipt);
+          if(result.ok&&result.receipt_recorded){
+            const store=cfg.stores[result.store_id],profile=cfg.whops[payload.profile];
+            if(productionPaymentReleaseReady(store,profile,env)){
+              const order=await createProductionShopifyOrder({env,storeId:result.store_id,store,profile,intentId:result.intent_id,paymentId:payload.payment_id});
+              result={...result,order_created:order.shopify_order_created===true,reason:order.reason||(order.ok?'PRODUCTION_ORDER_CREATED':'PRODUCTION_ORDER_REVIEW_REQUIRED')};
+            }
+          }
+        }catch{}
+        if(result.retry_receipt_read===true&&Number.isSafeInteger(message.attempts)&&message.attempts<5&&typeof message.retry==='function'){
+          message.retry({delaySeconds:15});continue;
+        }
+        message.ack();
+        console.log('[Whop Production receipt]',{result:result.reason,shopify_order_created:result.order_created===true});
+        continue;
+      }
       if(payload?.kind==='verified_whop_sandbox_variant_v1'){
         let result={reason:'SANDBOX_RECEIPT_REVIEW_REQUIRED',ok:false};
         try{
@@ -2345,6 +2379,38 @@ export default {
         quoteProof:String(body.quote_proof||'')
       });
       return reply(outcome,outcome.ok?200:409);
+    }
+    // Production entry points remain unavailable until the exact merchant release is configured.
+    // A signed browser request does not authorize a live release by itself.
+    if((u.pathname==='/proxy/production-payment-token'||u.pathname==='/proxy/production-payment-status')&&req.method==='POST'){
+      const checked=await proxyCheck(u,env);
+      if(!checked.ok)return checked;
+      const signed=await checked.json();
+      if(signed.proxy_verified!==true)return reply({ok:false,reason:'SHOPIFY_PROXY_SIGNATURE_REQUIRED'},401);
+      const cfg=config(env),store=cfg.stores[signed.store],profile=cfg.whops[store?.whop_profile];
+      const isStatus=u.pathname==='/proxy/production-payment-status';
+      if(!isStatus&&!productionPaymentReleaseReady(store,profile,env))
+        return reply({ok:false,reason:'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED',payment_attempted:false,shopify_order_created:false},409);
+      let body;
+      try{const raw=await req.text();if(raw.length>1200)throw Error('size');body=JSON.parse(raw);}
+      catch{return reply({ok:false,reason:'PAYMENT_REQUEST_INVALID'},400);}
+      const intentId=String(body?.intent_id||''),proof=String(body?.quote_proof||'');
+      if(!/^ci_[a-f0-9]{56}$/.test(intentId)||!/^\d{10,12}\.[a-f0-9]{64}$/.test(proof))
+        return reply({ok:false,reason:'PAYMENT_PROOF_INVALID',payment_attempted:false},400);
+      if(isStatus){
+        const out=await readProductionPaymentStatus({env,storeId:signed.store,store,profile,intentId,quoteProof:proof});
+        return reply(out,out.status);
+      }
+      const token=String(body?.confirmation_token||'');
+      if(!/^ctok_[A-Za-z0-9]{1,160}$/.test(token))return reply({ok:false,reason:'PAYMENT_TOKEN_INVALID',payment_attempted:false},400);
+      const out=await createProductionPaymentFromToken({env,storeId:signed.store,store,profile,intentId,quoteProof:proof,confirmationToken:token});
+      if(out.ok&&out.payment_status==='paid'){
+        try{await env.WHOP_ORDER_QUEUE.send({kind:'verified_whop_production_variant_v1',profile:store.whop_profile,
+          payment_id:out.payment_id,account_id:profile.account_id,message_id:'token:'+intentId});
+          out.receipt_reconciliation_queued=true;
+        }catch{out.receipt_reconciliation_queued=false;out.manual_reconciliation_required=true;}
+      }
+      return reply(out,out.status);
     }
     // Read-only status of the exact authenticated buyer checkout.
     if(u.pathname==='/proxy/sandbox-payment-status'&&req.method==='POST'){
@@ -2648,13 +2714,28 @@ export default {
         const cart=v26ParseCart(u.searchParams.get('data'));
         const boundProfile=cfg.whops[store.whop_profile];
         if(checkoutEnvironment(boundProfile)==='production'){
-          if(!boundProfile?.enabled||body.prepare_intent===true||body.confirmation_token||body.payment_id)
+          const liveReady=productionPaymentReleaseReady(store,boundProfile,env);
+          if(!boundProfile?.enabled||body.confirmation_token||body.payment_id||(body.prepare_intent===true&&!liveReady))
             return reply({error:'Payment and intent creation disabled',payment_enabled:false},409);
           const form={...body,discountCode:''};
           let q=await v26ShopifyQuote(store,cart,form);
           if(q.shipping_complete&&(q.total_estimated||q.requires_admin_tax_calculation||(q.tax_cents>0&&!q.tax_line_snapshot))){
             try{q=await v103DraftQuote(store,cart,form,q);}
             catch{q.quote_blockers=[...(q.quote_blockers||[]),'DRAFT_CALCULATION_UNAVAILABLE'];}
+          }
+          if(body.prepare_intent===true){
+            const prepared=await prepareProductionCheckoutIntent(env,{storeId:meta.store,store,profile:boundProfile,cart,quote:q,form});
+            if(!prepared.ok)return reply(prepared,prepared.status||409);
+            if(!['quoted','variant_created'].includes(prepared.state)||!prepared.quote_proof)
+              return reply({ok:false,reason:'EXISTING_PAYMENT_REQUIRES_RECONCILIATION',payment_attempted:false},409);
+            const args={env,storeId:meta.store,store,profile:boundProfile,intentId:prepared.intent_id,quoteProof:prepared.quote_proof};
+            const plan=await ensureBuyerProductionPlan(args);
+            if(!plan.ok)return reply(plan,plan.status||409);
+            const verified=await inspectProductionBuyerPlanReadiness({...args,cart,form});
+            if(!verified.ok||verified.plan_id!==plan.variant_id||verified.amount_cents!==prepared.amount_cents)
+              return reply({ok:false,reason:verified.reason||'PRODUCTION_PLAN_MISMATCH',payment_attempted:false},409);
+            return reply({ok:true,production_payment_ready:true,state:'variant_created',intent_id:prepared.intent_id,
+              amount_cents:verified.amount_cents,currency:'USD',quote_proof:prepared.quote_proof,payment_attempted:false,shopify_order_created:false});
           }
           return reply({shipping_groups:q.shipping_groups,shipping_cents:q.shipping_cents,tax_cents:q.tax_cents,
             subtotal_cents:q.subtotal_cents,total_cents:q.total_cents,total_estimated:q.total_estimated,
@@ -3313,11 +3394,13 @@ export default {
         // own saved per-cart plan; that flow stays non-payable for now.
         const sandboxProfile=c.whops[s.whop_profile];
         const release=checkoutReleaseState(sandboxProfile,s);
-        const firstPaintAccount=release.sandbox_ready?sandboxProfile.account_id:null;
+        const productionLive=productionPaymentReleaseReady(s,sandboxProfile,env);
+        const firstPaintAccount=release.sandbox_ready||productionLive?sandboxProfile.account_id:null;
         return new Response(v26RenderCartPreview(verified,null,null,{
           name:s.name,domain:s.domain,paymentPreviewAccount:firstPaintAccount,nativeBody,
-          liveCheckoutUnavailable:release.environment!=='sandbox',
-          productionQuoteOnly:release.environment==='production'&&sandboxProfile?.enabled===true,
+          liveCheckoutUnavailable:release.environment!=='sandbox'&&!productionLive,
+          productionLive,
+          productionQuoteOnly:release.environment==='production'&&sandboxProfile?.enabled===true&&!productionLive,
           productionPreviewAccount:release.environment==='production'&&sandboxProfile?.enabled===true?sandboxProfile.account_id:null,
           tokenPayEnabled:env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&
             s.whop_token_payment_enabled===true
@@ -4669,13 +4752,13 @@ body{color:var(--checkout-ink)}
   if(/^biz_[A-Za-z0-9]+$/.test(String(storeBrand?.paymentPreviewAccount||''))){
     const subtotal=cart.items.reduce((sum,item)=>sum+item.cents*item.quantity,0);
     const amount=Number.isSafeInteger(subtotal)&&subtotal>=100?subtotal:100;
-    const url='https://whop-payment-element-preview.n327915941.workers.dev/?embed=1&account='+
+    const url='https://whop-payment-element-preview.n327915941.workers.dev/?embed=1'+(storeBrand?.productionLive?'&production_payment=1':'')+'&account='+
       encodeURIComponent(storeBrand.paymentPreviewAccount)+'&amount='+amount+'&card_layout=combined&parent_origin='+
       encodeURIComponent('https://'+storeBrand.domain);
     const frame='<div id="shopify-early-provider-card"'+
-      (storeBrand?.tokenPayEnabled?' data-sandbox-token-pay-enabled="true"':'')+
+      (storeBrand?.productionLive?' data-production-token-pay-enabled="true"':storeBrand?.tokenPayEnabled?' data-sandbox-token-pay-enabled="true"':'')+
       ' style="margin:0 0 16px">'+
-      '<iframe title="Whop Sandbox secure credit-card fields" loading="eager"'+
+      '<iframe title="Whop '+(storeBrand?.productionLive?'Production':'Sandbox')+' secure credit-card fields" loading="eager"'+
       ' referrerpolicy="no-referrer" allow="payment *"'+
       ' src="'+v26Escape(url)+'" style="display:block;width:100%;height:420px;'+
       'border:0;overflow:auto;background:white;border-radius:8px"></iframe>'+
@@ -4722,6 +4805,7 @@ body{color:var(--checkout-ink)}
     }
   }
   if(storeBrand?.productionQuoteOnly)rendered=rendered.replace('<html lang="en"','<html data-checkout-mode="production-quote-only" lang="en"');
+  if(storeBrand?.productionLive)rendered=rendered.replace('<html lang="en"','<html data-checkout-mode="production-payment" lang="en"');
   const nativeBridge=storeBrand?.nativeBody?'<script>(()=>{if(parent===window)return;const publish=()=>{const h=Math.ceil(document.body.getBoundingClientRect().height);if(h>=200&&h<=10000)parent.postMessage({kind:"native-checkout-height-v1",height:h},location.origin);};document.querySelectorAll("a[href^=\\\"/\\\"]").forEach(a=>a.target="_top");const observer=new ResizeObserver(publish);observer.observe(document.body);window.addEventListener("load",publish);publish();})();</script>':'';
-  return rendered.replace('</body>', () => (storeBrand?.liveCheckoutUnavailable?(storeBrand?.productionQuoteOnly?V26_CLIENT_SCRIPT:''):V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT)+nativeBridge+'</body>');
+  return rendered.replace('</body>', () => (storeBrand?.liveCheckoutUnavailable?(storeBrand?.productionQuoteOnly?V26_CLIENT_SCRIPT:''):V26_CLIENT_SCRIPT+(storeBrand?.productionLive?'':(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT))+nativeBridge+'</body>');
 }

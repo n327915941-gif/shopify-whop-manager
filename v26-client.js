@@ -9,6 +9,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const shipping = q('#v26-shipping');
   if (!shipping) return;
   const quoteOnly=document.documentElement.dataset.checkoutMode==='production-quote-only';
+  const productionLive=document.documentElement.dataset.checkoutMode==='production-payment';
   const initialTotal=q('.grand span:last-child')?.textContent;
   // Read the published storefront header without importing arbitrary theme JS or CSS
   // into the payment document. Rebuild only approved navigation and branding nodes.
@@ -342,8 +343,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   // Optional explicit Sandbox token-payment channel. Only enabled by the
   // Worker after global + exact-store opt-in; no browser flag can enable
   // the server charge by itself.
-  if(!quoteOnly && whopFrame && q('#shopify-early-provider-card')?.dataset.sandboxTokenPayEnabled==='true'){
+  if(!quoteOnly && whopFrame && (q('#shopify-early-provider-card')?.dataset.sandboxTokenPayEnabled==='true'||q('#shopify-early-provider-card')?.dataset.productionTokenPayEnabled==='true')){
     let verifiedTokenPlan=null;
+    const productionToken=q('#shopify-early-provider-card')?.dataset.productionTokenPayEnabled==='true';
     let tokenAttempted=false;
     let tokenInFlight=false;
     // Reconcile only purchased storefront lines, after verified payment AND order.
@@ -481,7 +483,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       const reference=make('p','Order '+(receipt?.order_name||result.order_reference),headline);reference.style.cssText='font-size:13px;color:#39634a;margin:0 0 4px';
       const heading=make('h1','Thank you for your order!',headline);heading.style.cssText='font-size:clamp(21px,3vw,27px);line-height:1.25;margin:0 0 8px;color:#134c32';
       make('p','Your payment is verified and your order is confirmed.',headline).style.margin='0';
-      make('p','Sandbox test order — no real charge or fulfillment.',root).style.cssText='font-size:12px;color:#626262;margin:12px 0';
+      if(result.sandbox!==false)make('p','Sandbox test order — no real charge or fulfillment.',root).style.cssText='font-size:12px;color:#626262;margin:12px 0';
       if(result.cart_updated===false)make('p','Your order is confirmed. Your cart could not be updated automatically; please review it before ordering again.',root);
       const grid=make('div',null,root);grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));align-items:start;gap:20px;margin:24px 0';
       const panel=title=>{const el=make('section',null,grid);el.style.cssText='border:1px solid #d9e2ea;border-radius:12px;padding:20px;min-width:0';make('h2',title,el).style.fontSize='18px';return el;};
@@ -516,6 +518,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         try{
           const url=new URL(location.href);
           url.pathname='/a/checkouts/proxy/sandbox-payment-status';
+          if(productionToken)url.pathname='/a/checkouts/proxy/production-payment-status';
           const response=await fetch(url.pathname+url.search,{
             method:'POST',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(Math.max(1,Math.min(25000,deadline-Date.now()))),
             headers:{'Content-Type':'application/json'},
@@ -596,6 +599,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         try{
           const url=new URL(location.href);
           url.pathname='/a/checkouts/proxy/sandbox-payment-token';
+          if(productionToken)url.pathname='/a/checkouts/proxy/production-payment-token';
           const response=await fetch(url.pathname+url.search,{
             method:'POST',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(60000),
             headers:{'Content-Type':'application/json'},
@@ -678,7 +682,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       shipping.append(wrapper);
     }
   }
+  if(productionLive)window.addEventListener('shopify-dynamic-quote-invalidated',()=>window.dispatchEvent(new Event('shopify-whop-token-plan-invalidated')));
   function clearWhop() {
+    if(productionLive)return;
     // The independent $1 Sandbox Elements receipt test must survive Shopify address/quote changes.
     if (q('.embed[data-initial-sandbox-preview="true"] #whop-sandbox-elements')) return;
     whopLoadSequence++;
@@ -773,6 +779,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       q('#v27-verified-discount')?.remove();setStatus('');setPaymentHint('');return;
     }
     window.dispatchEvent(new Event('shopify-dynamic-quote-invalidated'));
+    if(productionLive){lastQuote=null;lastAutoPreparedQuoteKey=null;}
     prepare.disabled=true;
     prepareInfo.textContent='Updating Shopify final amount automatically; checkout intent temporarily unavailable.';
     quoteSequence++;
@@ -848,6 +855,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
 
     if(quoteOnly){
       setStatus(data.total_estimated?'Shopify total is estimated.':data.payment_reconciliation_ready?'':'Shopify quote is not fully verified.',data.payment_reconciliation_ready?'verified':'waiting');
+      return;
+    }
+    if(productionLive){
+      setStatus(data.payment_reconciliation_ready?'Preparing secure payment…':'Waiting for the verified Shopify final amount.');
       return;
     }
     status.dataset.state=data.payment_reconciliation_ready?'verified':'waiting';
@@ -958,7 +969,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       q('#billing-address-fields input:invalid')?.focus();return;
     }
     prepare.disabled=true;
-    const preparedBillingRevision=billingRevision;
+    const preparedBillingRevision=billingRevision,preparedQuoteSequence=quoteSequence;
     prepareInfo.textContent='Saving verified checkout intent in Shopify (no Whop payment)...';
     try {
       const body={...fieldData(),...billingSnapshot(),shippingHandles,
@@ -968,8 +979,14 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
       });
       const result=await resp.json();
-      if(preparedBillingRevision!==billingRevision){
+      if(preparedBillingRevision!==billingRevision||(productionLive&&preparedQuoteSequence!==quoteSequence)){
         prepareInfo.textContent='Billing address changed while preparing. The old checkout will not be used.';
+        return;
+      }
+      if(productionLive){
+        if(resp.ok&&result.ok===true&&result.production_payment_ready===true&&result.currency==='USD'&&result.amount_cents===lastQuote?.total_cents){
+          window.dispatchEvent(new CustomEvent('shopify-whop-token-plan-ready',{detail:{intent_id:result.intent_id,amount_cents:result.amount_cents,quote_proof:result.quote_proof}}));
+        }else setStatus('Secure payment not available for this quote. No payment has been attempted.','error');
         return;
       }
       if(resp.ok && result.ok===true && result.intent_id){

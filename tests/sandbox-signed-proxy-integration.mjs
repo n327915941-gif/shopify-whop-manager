@@ -120,6 +120,14 @@ async function signedUrl(path,valid=true,extra={}){
 // The navigation switch is independent of token and order write switches.
 {
  const before=apiCalls;
+ const live={...env,WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox:false}})};
+ const tokenBody=JSON.stringify({intent_id:intentId,quote_proof:quoteProof,confirmation_token:'ctok_FixtureOnly'});
+ const unsigned=await worker.fetch(new Request(await signedUrl('/proxy/production-payment-token',false),{method:'POST',body:tokenBody}),live);
+ assert.equal(unsigned.status,401);
+ const denied=await worker.fetch(new Request(await signedUrl('/proxy/production-payment-token'),{method:'POST',body:tokenBody}),live);
+ assert.equal(denied.status,409);
+ assert.equal((await denied.json()).payment_attempted,false);
+ assert.equal(apiCalls,before);
  for(const [sandbox,enabled,expected] of [[true,true,true],[true,false,false],[false,true,false],[false,false,false]]){
    const result=await worker.fetch(new Request(await signedUrl('/proxy/diagnostic')),{
      ...env,SHOPIFY_STORES:JSON.stringify({[storeId]:{...store,whop_embed_test_enabled:enabled}}),

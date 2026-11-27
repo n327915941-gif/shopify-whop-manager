@@ -111,14 +111,14 @@ export function PaymentElementPilot({
      !Number.isSafeInteger(amount)||amount<=0)
     return <p role="status">Payment methods are unavailable.</p>;
   // Production token submission is deliberately not connected to any public route.
-  const finalVerified=environment==='sandbox'&&verifiedAmountCents===amount;
+  const finalVerified=verifiedAmountCents===amount&&typeof onConfirmationToken==='function';
   return <CardRenderBoundary key={environment+':'+accountId+':'+amount}><WhopElements elements={elements} environment={environment}>
     <Payments key={environment+':'+accountId+':'+amount} accountId={accountId}
       currency="usd" amount={amount} appearance={referenceAppearance}>
       <Fields finalVerified={finalVerified} amount={amount} separateFields={separateFields}
         checkoutBuyer={checkoutBuyer} disabledByParent={disabledByParent}
         onProviderState={onProviderState} onPaymentPreparation={onPaymentPreparation}
-        onConfirmationToken={environment==='sandbox'?onConfirmationToken:null}/>
+        onConfirmationToken={onConfirmationToken}/>
     </Payments>
 
   </WhopElements></CardRenderBoundary>

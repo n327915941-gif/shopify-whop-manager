@@ -41,7 +41,7 @@ export const CARD_NETWORK_ART_CLIENT=String.raw`
       const url=new URL(frame.src);
       if(url.origin!=='https://whop-payment-element-preview.n327915941.workers.dev')return;
       account=url.searchParams.get('account');
-      production=url.searchParams.get('production_preview')==='1';
+      production=url.searchParams.get('production_preview')==='1'||url.searchParams.get('production_payment')==='1';
       if(!/^biz_[A-Za-z0-9]{3,160}$/.test(account||''))return;
     }catch{return;}
     const makeIcon=art=>{

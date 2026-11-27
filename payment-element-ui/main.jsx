@@ -11,6 +11,7 @@ const initialAmount=Number(params.get('amount'));
 // Explicit standalone Production SDK rendering test; never attach parent payment messaging.
 const productionPreview=params.get('production_preview')==='1';
 const embedded=!productionPreview&&params.get('embed')==='1';
+const productionPayment=embedded&&params.get('production_payment')==='1';
 const productionEmbedded=productionPreview&&params.get('embed')==='1';
 const billingAcceptance=productionPreview&&params.get('billing_acceptance')==='1';
 // Isolated visual QA only until the new field arrangement passes browser acceptance.
@@ -90,8 +91,8 @@ function App(){
       if(event.data?.kind==='shopify-whop-token-result-v1'){
         if(!submittedIntent.current||event.data.intent_id!==submittedIntent.current)return;
         setStatus(event.data.ok===true?
-          'Sandbox payment submitted. Waiting for independent receipt verification.':
-          'Sandbox payment outcome requires review. Do not retry this payment.');
+          (productionPayment?'Payment submitted. Waiting for independent receipt verification.':'Sandbox payment submitted. Waiting for independent receipt verification.'):
+          (productionPayment?'Payment outcome requires review. Do not retry this payment.':'Sandbox payment outcome requires review. Do not retry this payment.'));
         return;
       }
       if(event.data?.kind!=='shopify-whop-buyer-details-v1'||
@@ -161,8 +162,9 @@ function App(){
         <h2>Thank you! Your order is confirmed.</h2>
         <p>Your payment of USD {(settlement.amountCents/100).toFixed(2)} was successful.</p>
         <p>Order reference: {settlement.orderReference}</p>
-        <p className="test-notice">Sandbox test order — no real charge or fulfillment.</p>
+        {!productionPayment&&<p className="test-notice">Sandbox test order — no real charge or fulfillment.</p>}
       </div>:valid?<PaymentElementPilot accountId={account}
+        environment={productionPayment?'production':'sandbox'}
         estimatedAmountCents={amount}
         verifiedAmountCents={verifiedAmountCents}
         separateFields={separateFields}
