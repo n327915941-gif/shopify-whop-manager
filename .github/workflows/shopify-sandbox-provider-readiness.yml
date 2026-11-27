@@ -92,6 +92,7 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           VERIFY_SIGNED_SANDBOX: 'true'
+          VERIFY_MULTI_CART: 'true'
           VERIFY_SANDBOX_ARMED: 'true'
           VERIFY_PAYMENT_UI_FIX: 'true'
         run: node scripts/inspect-live-sandbox-quote.mjs
