@@ -7,6 +7,7 @@ on:
     paths:
       - 'worker.js'
       - 'checkout-environment.js'
+      - 'shopify-cart-readonly.js'
       - 'manager-auth.js'
       - 'tests/checkout-environment.mjs'
       - 'wrangler.toml'
