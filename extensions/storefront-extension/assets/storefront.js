@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '26.3.1';
+  const VERSION = '26.3.2';
   let previewInstalled = false;
   let redirecting = false;
   let sandboxReadiness = Promise.resolve(false);
@@ -9,11 +9,18 @@
   let merchantReady=false;
   // A short-lived read-only capability is issued by the authenticated manager.
   // Store only this scoped ticket in the current tab, never manager credentials.
-  try{
-    const fragment=/^#merchant-preview=(mp1\.\d+\.[a-f0-9]{32}\.[a-f0-9]{64})$/.exec(location.hash||'');
-    if(fragment){sessionStorage.setItem('merchant-preview-ticket',fragment[1]);history.replaceState(null,'',location.pathname+location.search);}
-    merchantTicket=sessionStorage.getItem('merchant-preview-ticket')||'';
-  }catch{merchantTicket='';}
+  const fragment=/^#merchant-preview=(mp1\.\d+\.[a-f0-9]{32}\.[a-f0-9]{64})$/.exec(location.hash||'');
+  if(fragment){
+    merchantTicket=fragment[1];
+    try{sessionStorage.setItem('merchant-preview-ticket',merchantTicket);}catch{}
+    try{history.replaceState(null,'',location.pathname+location.search);}catch{}
+  }else{
+    try{merchantTicket=sessionStorage.getItem('merchant-preview-ticket')||'';}catch{}
+  }
+  // The browser back-forward cache restores the old navigation lock.
+  window.addEventListener?.('pageshow',event=>{
+    if(event.persisted)redirecting=false;
+  });
   const checkoutButton = el => {
   if (!el || el.hasAttribute?.('data-native-checkout-fallback')) return false;
   if (el.name === 'checkout' || el.getAttribute?.('name') === 'checkout') return true;
@@ -137,7 +144,7 @@
       document.body.append(notice);
     }
     notice.replaceChildren();
-    const message=document.createElement('p');message.textContent='Sandbox checkout could not be opened. Your cart is unchanged. Please try again.';
+    const message=document.createElement('p');message.textContent=merchantTicket?'Merchant checkout preview could not be opened. Your cart is unchanged. Open a fresh preview from the manager and try again.':'Sandbox checkout could not be opened. Your cart is unchanged. Please try again.';
     const native=document.createElement('a');native.href='/checkout';native.setAttribute('data-native-checkout-fallback','true');native.textContent='Use standard Shopify checkout instead';
     native.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();window.location.assign('/checkout');});
     notice.append(message,native);
@@ -220,9 +227,11 @@
       Object.assign(config, {
         connection: 'verified',
         workerVersion: result.version,
+        checkoutEnvironment: result.checkout_environment,
+        merchantPreviewReady: merchantReady,
         bindingEnabled: result.whop_binding_enabled === true,
         paymentEnabled: false,
-        checkoutPreviewReady: config.checkoutPreviewRequested === true && (result.sandbox_checkout_ready === true || merchantReady)
+        checkoutPreviewReady: config.checkoutPreviewRequested === true && (result.checkout_environment==='production'?merchantReady:result.checkout_environment==='sandbox'&&result.sandbox_checkout_ready===true)
       });
     } catch (error) {
       config.connection = 'failed';
