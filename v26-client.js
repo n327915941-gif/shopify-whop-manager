@@ -114,7 +114,6 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     phone:val('input[aria-label="Phone number (United States +1)"]')
   });
   // Default to reusing delivery details; show distinct billing fields only on opt-out.
-  const paymentSection=payment?.closest('section');
   const billingPanel=document.createElement('div');
   billingPanel.id='checkout-billing-address';
   billingPanel.style.cssText='margin:18px 0 12px';
@@ -133,7 +132,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     '<label class="field"><span>State</span><select id="billing-state" aria-label="Billing state" autocomplete="billing address-level1"></select></label>'+
     '<label class="field"><span>ZIP code</span><input id="billing-zip" autocomplete="billing postal-code" placeholder="Billing ZIP code"></label>'+
     '</div></div>';
-  paymentSection?.append(billingPanel);
+  payment?.after(billingPanel);
   const sameBilling=q('#billing-same-as-shipping');
   const billingFields=q('#billing-address-fields');
   const billingState=q('#billing-state');
