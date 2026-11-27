@@ -92,6 +92,15 @@ try{
     if(readiness.sandbox!==true||readiness.whop_variant_readback_verified!==true||
        readiness.amount_cents!==final.total_cents||readiness.payment_attempted!==false)
       fail('ACTUAL_WHOP_SANDBOX_READINESS_MISMATCH');
+    if(process.env.VERIFY_SANDBOX_ARMED==='true'){
+      stage='signed_checkout_card_surface';
+      const page=await fetch(signed('/proxy/checkout'),{redirect:'manual'});
+      const html=await page.text();
+      if(!page.ok||!html.includes('data-sandbox-token-pay-enabled="true"')||
+         !html.includes('id="shopify-early-provider-card"'))
+        fail('ACTUAL_HOSTED_CARD_OR_TOKEN_CHECKOUT_NOT_ENABLED');
+      console.log('actual_hosted_card_surface_and_token_gate_verified: True');
+    }
     console.log('actual_signed_shopify_intent_verified: True');
     console.log('actual_whop_sandbox_plan_verified: True');
     console.log('actual_payment_attempted: False');
