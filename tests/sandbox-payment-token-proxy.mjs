@@ -99,4 +99,33 @@ assert.equal(replay.status,409);
 assert.equal(replayBody.reason,'PAYMENT_INTENT_NOT_READY_OR_LOCKED');
 assert.equal(paymentPosts,1);
 assert.equal(writes,2);
+// Enable the isolated test-order pipeline. Stale intent lacking financial
+// evidence must fail before any provider payment POST.
+const orderStore={...store,whop_sandbox_order_write_enabled:true};
+const orderEnv={...env,WHOP_SANDBOX_ORDER_WRITE_ENABLED:'true',
+  SHOPIFY_STORES:JSON.stringify({[storeId]:orderStore})};
+const saved={...ledger,state:'variant_created'};
+ledger=saved;digest='d1';writes=0;paymentPosts=0;
+const withoutQueue=await worker.fetch(request(),orderEnv);
+assert.equal((await withoutQueue.json()).reason,'SANDBOX_ORDER_QUEUE_NOT_CONFIGURED');
+assert.equal(paymentPosts,0);
+const queued=[];
+const readyEnv={...orderEnv,WHOP_ORDER_QUEUE:{send:async message=>queued.push(message)}};
+const stale=await worker.fetch(request(),readyEnv);
+assert.equal(stale.status,409);
+assert.equal(paymentPosts,0);
+ledger={...saved,subtotal_cents:5699,shipping_cents:1500,tax_cents:0,discount_cents:0,
+  items:[{variantId:'123',quantity:1}],
+  selected_shipping:[{title:'Express',price_cents:1500}],
+  line_price_snapshot:{source:'shopify_storefront_cart_line_cost',subtotal_cents:5699,
+    items:[{variantId:'123',quantity:1,unit_price_cents:5699,subtotal_cents:5699}]}};
+const ordered=await worker.fetch(request(),readyEnv);
+const orderedBody=await ordered.json();
+assert.equal(ordered.status,200,JSON.stringify(orderedBody));
+assert.equal(orderedBody.receipt_reconciliation_queued,true);
+assert.equal(queued.length,1);
+assert.equal(queued[0].kind,'verified_whop_sandbox_variant_v1');
+assert.equal(queued[0].payment_id,'pay_Test');
+assert.equal(paymentPosts,1);
+assert.equal(writes,2);
 console.log('PASS signed Shopify token payment route: explicit opt-in, sealed distinct billing, CAS before Whop payment, no replay');
