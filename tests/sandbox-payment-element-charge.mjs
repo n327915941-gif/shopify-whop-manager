@@ -160,3 +160,14 @@ assert.equal(denied.ledger.state,'payment_confirmation_preparing');
 assert.equal(denied.ledger.payment_provider_http_status,403);
 assert.equal(denied.paymentPosts,1);
 console.log('PASS simulated Whop payment: decimal total, billing separation, CAS-before-charge, no replay and no secret leakage');
+
+ // A live or ambiguous profile must be rejected before any network request.
+ for(const mode of [false,undefined]){
+   let calls=0;
+   const result=await createSandboxPaymentFromToken({...a.request,profile:{...profile,sandbox:mode}},
+     async()=>{calls++;throw Error('unexpected request');},now);
+   assert.equal(result.ok,false);
+   assert.equal(result.reason,'SANDBOX_PAYMENT_BINDING_INVALID');
+   assert.equal(calls,0);
+ }
+ console.log('PASS sandbox payment rejects production and unclassified account bindings without network calls');
