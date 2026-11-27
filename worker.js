@@ -32,7 +32,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.2.3';
+const VERSION = 'V26.2.4';
 const MERCHANT_PREVIEW_CLIENT='<script>'+String.raw`
 (()=>{
 const q=s=>document.querySelector(s),val=s=>q(s)?.value?.trim()||'',money=n=>Number.isSafeInteger(n)?'USD '+(n/100).toFixed(2):'Not calculated';
@@ -3318,6 +3318,7 @@ export default {
           name:s.name,domain:s.domain,paymentPreviewAccount:firstPaintAccount,nativeBody,
           liveCheckoutUnavailable:release.environment!=='sandbox',
           productionQuoteOnly:release.environment==='production'&&sandboxProfile?.enabled===true,
+          productionPreviewAccount:release.environment==='production'&&sandboxProfile?.enabled===true?sandboxProfile.account_id:null,
           tokenPayEnabled:env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&
             s.whop_token_payment_enabled===true
         }),{
@@ -4669,6 +4670,21 @@ body{color:var(--checkout-ink)}
     rendered=rendered
       .replace('<div class="payment-slot">','<div role="alert" data-live-checkout-unavailable="true" style="padding:14px;border:1px solid #dce5ee;border-radius:9px;background:#f5f7fa;color:#334155;font-size:13px;line-height:1.6;margin:12px 0"><strong>Payment is currently unavailable on this page.</strong><p style="margin:8px 0">No payment has been taken. Please return to your cart or try again later.</p><a href="/cart" style="color:#005bd3">Return to cart</a></div><div class="payment-slot" hidden>')
       .replace('<p class="terms">Payment is securely processed by Whop.</p>','<p class="terms">No payment has been processed.</p>');
+  }
+  if(storeBrand?.productionQuoteOnly&&/^biz_[A-Za-z0-9]+$/.test(String(storeBrand.productionPreviewAccount||''))){
+    const amount=cart.total;
+    if(Number.isSafeInteger(amount)&&amount>=100&&amount<=10000000){
+      const url=new URL('https://whop-payment-element-preview.n327915941.workers.dev/');
+      url.searchParams.set('production_preview','1');
+      url.searchParams.set('embed','1');
+      url.searchParams.set('account',storeBrand.productionPreviewAccount);
+      url.searchParams.set('amount',String(amount));
+      url.searchParams.set('card_layout','combined');
+      const frame='<div id="shopify-production-provider-card" style="margin:0 0 16px">'+
+        '<iframe title="Whop Production secure card fields — preview only" loading="eager" inert tabindex="-1"'+
+        ' referrerpolicy="no-referrer" src="'+v26Escape(url.href)+'" style="display:block;width:100%;height:300px;border:0;pointer-events:none"></iframe></div>';
+      rendered=rendered.replace('<div role="alert" data-live-checkout-unavailable="true"',frame+'<div role="alert" data-live-checkout-unavailable="true"');
+    }
   }
   if(storeBrand?.productionQuoteOnly)rendered=rendered.replace('<html lang="en"','<html data-checkout-mode="production-quote-only" lang="en"');
   const nativeBridge=storeBrand?.nativeBody?'<script>(()=>{if(parent===window)return;const publish=()=>{const h=Math.ceil(document.body.getBoundingClientRect().height);if(h>=200&&h<=10000)parent.postMessage({kind:"native-checkout-height-v1",height:h},location.origin);};document.querySelectorAll("a[href^=\\\"/\\\"]").forEach(a=>a.target="_top");const observer=new ResizeObserver(publish);observer.observe(document.body);window.addEventListener("load",publish);publish();})();</script>':'';

@@ -173,6 +173,9 @@ async function signedUrl(path,valid=true,extra={}){
    assert.match(publicHtml,/checkout-billing-address/);
    assert.match(publicHtml,/if\(quoteOnly \|\| prepare\.disabled/);
    assert.match(publicHtml,/data-live-checkout-unavailable="true"/);
+   assert.match(publicHtml,/id="shopify-production-provider-card"/);
+   assert.match(publicHtml,/production_preview=1/);
+   assert.match(publicHtml,/inert tabindex="-1"/);
    assert.doesNotMatch(publicHtml,/id="shopify-early-provider-card"|data-sandbox-token-pay-enabled="true"/);
    const publicQuote=(payload)=>worker.fetch(new Request(checkoutUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),liveEnv);
    const quoted=await publicQuote(form);

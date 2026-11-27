@@ -214,7 +214,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     '<label class="field"><span>State</span><select id="billing-state" aria-label="Billing state" autocomplete="billing address-level1"></select></label>'+
     '<label class="field"><span>ZIP code</span><input id="billing-zip" autocomplete="billing postal-code" placeholder="Billing ZIP code"></label>'+
     '</div></div>';
-  const firstPaymentSurface=q('#shopify-early-provider-card')||payment;
+  const firstPaymentSurface=q('#shopify-early-provider-card')||q('#shopify-production-provider-card')||payment;
   firstPaymentSurface?.before(billingPanel);
   // Compact card-network indicators; informational only, not payment controls.
   // Real availability and card acceptance remain owned by Whop.
@@ -229,7 +229,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   brandStrip.className='official-network-strip';
   brandStrip.setAttribute('aria-label','Whop card brands');
   cardBrands.append(cardLabel,brandStrip);
-  if(firstPaymentSurface?.id==='shopify-early-provider-card'){
+  if(firstPaymentSurface?.id==='shopify-early-provider-card'||firstPaymentSurface?.id==='shopify-production-provider-card'){
     cardBrands.classList.add('reference-card-heading');
     const dot=document.createElement('span');
     dot.className='reference-selected-dot';dot.setAttribute('aria-hidden','true');

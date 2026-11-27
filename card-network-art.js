@@ -36,11 +36,12 @@ export const CARD_NETWORK_ART_CLIENT=String.raw`
     if(!frame)return;
     const row=header.querySelector('.official-network-strip');
     if(!row)return;
-    let account;
+    let account,production=false;
     try{
       const url=new URL(frame.src);
       if(url.origin!=='https://whop-payment-element-preview.n327915941.workers.dev')return;
       account=url.searchParams.get('account');
+      production=url.searchParams.get('production_preview')==='1';
       if(!/^biz_[A-Za-z0-9]{3,160}$/.test(account||''))return;
     }catch{return;}
     const makeIcon=art=>{
@@ -53,7 +54,7 @@ export const CARD_NETWORK_ART_CLIENT=String.raw`
     };
     try{
       // Public catalog endpoint confirmed in the actual Sandbox SDK browser trace.
-      const url=new URL('https://sandbox-api.whop.com/api/v1/payment_method_types/card');
+      const url=new URL(production?'https://api.whop.com/api/v1/payment_method_types/card':'https://sandbox-api.whop.com/api/v1/payment_method_types/card');
       url.searchParams.set('account_id',account);
       const response=await fetch(url,{method:'GET',credentials:'omit',redirect:'error',
         referrerPolicy:'no-referrer',signal:AbortSignal.timeout(10000)});
@@ -63,7 +64,7 @@ export const CARD_NETWORK_ART_CLIENT=String.raw`
       if(!art.length)return;
       row.replaceChildren(...art.slice(0,4).map(makeIcon));
       row.dataset.networkCount=String(art.length);
-      row.dataset.artSource='whop_sandbox_catalog';
+      row.dataset.artSource=production?'whop_production_catalog':'whop_sandbox_catalog';
       if(art.length<=4)return;
       const wrapper=document.createElement('span');wrapper.className='official-network-more-wrap';
       const more=document.createElement('button');more.type='button';
