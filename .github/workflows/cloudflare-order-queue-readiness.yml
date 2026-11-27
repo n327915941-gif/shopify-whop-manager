@@ -1,4 +1,4 @@
-name: Inspect Cloudflare order queue readiness
+name: Provision dedicated Cloudflare order queue safely
 on:
   push:
     branches: [main]
@@ -10,7 +10,7 @@ jobs:
   inspect:
     runs-on: ubuntu-latest
     steps:
-      - name: Read redacted Cloudflare Worker and queue configuration
+      - name: Verify production is disabled and provision dedicated queue if needed
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -57,4 +57,25 @@ jobs:
           print('queue_list_access:',queues.get('success') is True)
           matches=[q for q in queues.get('result',[]) if q.get('queue_name')=='whop-to-shopify-orders']
           print('dedicated_order_queue_exists:',len(matches)==1)
+          if settings.get('success') is not True or queues.get('success') is not True:
+              raise SystemExit('Cloudflare configuration cannot be independently verified')
+          if flag_state('WHOP_AUTO_ORDER_SYNC_ENABLED') not in ('absent','disabled'):
+              raise SystemExit('Production sync is armed or unknown; refusing queue changes')
+          if target and (len(target)!=1 or target[0].get('type')!='queue' or target[0].get('queue_name')!='whop-to-shopify-orders'):
+              raise SystemExit('Unexpected existing queue binding; refusing to replace it')
+          if len(matches)>1:
+              raise SystemExit('Ambiguous queue name')
+          if not matches:
+              req=urllib.request.Request(base+'/queues',data=json.dumps({'queue_name':'whop-to-shopify-orders'}).encode(),headers={'Authorization':'Bearer '+os.environ['CF_API_TOKEN'],'Content-Type':'application/json'},method='POST')
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as res: created=json.load(res)
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit('Queue creation rejected, HTTP '+str(exc.code))
+              if created.get('success') is not True:
+                  raise SystemExit('Queue creation not confirmed')
+          check=get('/queues')
+          matched=[q for q in check.get('result',[]) if q.get('queue_name')=='whop-to-shopify-orders']
+          if check.get('success') is not True or len(matched)!=1:
+              raise SystemExit('Queue existence could not be verified')
+          print('dedicated_order_queue_verified: True')
           PY
