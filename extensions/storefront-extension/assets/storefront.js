@@ -22,7 +22,7 @@
     if(event.persisted)redirecting=false;
   });
   const checkoutButton = el => {
-  if (!el || el.hasAttribute?.('data-native-checkout-fallback')) return false;
+  if (!el) return false;
   if (el.name === 'checkout' || el.getAttribute?.('name') === 'checkout') return true;
   if (el instanceof HTMLAnchorElement && /^\/checkout(?:[?#]|$)/.test(el.getAttribute('href') || '')) return true;
   return /^(checkout|check out)$/i.test((el.textContent || el.value || '').replace(/\s+/g,' ').trim());
@@ -237,7 +237,7 @@
     sandboxReady=config.connection==='verified'&&config.checkoutPreviewReady===true;
     resolveReadiness?.(sandboxReady);
     window.StorefrontManager = Object.freeze({...config});
-    if (sandboxReady&&!merchantReady&&config.checkoutEnvironment==='sandbox') {
+    if (!merchantReady&&(sandboxReady||config.checkoutEnvironment==='production')) {
       document.querySelectorAll('style[data-sandbox-checkout-style]').forEach(style=>{style.media='all';});
       enableCartQuickpayHiding();
     }
