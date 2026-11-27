@@ -37,6 +37,22 @@ jobs:
           # No account identifiers, credential values or raw API response are printed.
           if len(target)==1 and target[0].get('type')=='queue':
               print('bound_queue_name:',target[0].get('queue_name','unavailable'))
+          flags={b.get('name'):b for b in bindings}
+          def flag_state(name):
+              b=flags.get(name)
+              if b is None: return 'absent'
+              if b.get('type')!='plain_text': return 'unknown'
+              return 'enabled' if b.get('text')=='true' else 'disabled'
+          print('production_global_sync:',flag_state('WHOP_AUTO_ORDER_SYNC_ENABLED'))
+          print('sandbox_global_order_write:',flag_state('WHOP_SANDBOX_ORDER_WRITE_ENABLED'))
+          print('sandbox_global_token_payment:',flag_state('WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED'))
+          b=flags.get('SHOPIFY_STORES',{})
+          if b.get('type')=='plain_text':
+              try:
+                  stores=json.loads(b.get('text','{}'))
+                  print('enabled_sandbox_test_store_candidates:',sum(1 for x in stores.values() if x.get('enabled') is True and x.get('whop_embed_test_enabled') is True))
+                  print('production_order_armed_store_count:',sum(1 for x in stores.values() if x.get('enabled') is True and x.get('enable_order_import') is True and x.get('enable_webhook_order_sync') is True))
+              except Exception: print('store_configuration_status: unknown')
           queues=get('/queues')
           print('queue_list_access:',queues.get('success') is True)
           matches=[q for q in queues.get('result',[]) if q.get('queue_name')=='whop-to-shopify-orders']
