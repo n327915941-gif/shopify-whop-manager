@@ -131,6 +131,10 @@ function App(){
         separateFields={separateFields}
         checkoutBuyer={buyerDetails}
         disabledByParent={tokenSubmitted}
+        onPaymentPreparation={state=>{
+          if(!verifiedIntent||!allowedParentOrigin||window.parent===window)return;
+          window.parent.postMessage({kind:'shopify-whop-payment-progress-v1',intent_id:verifiedIntent,state},allowedParentOrigin);
+        }}
         onConfirmationToken={verifiedIntent?async token=>{
           if(tokenSubmitted)throw Error('Sandbox payment already submitted');
           submittedIntent.current=verifiedIntent;
