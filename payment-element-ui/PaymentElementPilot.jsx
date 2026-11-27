@@ -19,7 +19,7 @@ export function PaymentElementPilot({
     return <p role="status">Payment methods are unavailable.</p>;
   const finalVerified=verifiedAmountCents===amount;
   return (
-    <WhopElements elements={elements}>
+    <WhopElements elements={elements} environment="sandbox">
       <Payments accountId={accountId} currency="usd" amount={amount}>
         <PaymentElement onChange={(event)=>onProviderState({
           complete:event?.complete===true,
