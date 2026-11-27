@@ -1,0 +1,45 @@
+// Read-only builder for Whop Sandbox Variant creation (POST /api/v1/variants).
+// No requests or writes here. Existing checkout-config creation stays disabled
+// for locked intents; a variant alone is NOT proof of a payment/cart binding.
+const validId=(prefix,v)=>new RegExp('^'+prefix+'_[A-Za-z0-9]+$').test(String(v||''));
+export function previewSandboxVariant({storeId,store,profile,intentId,record}){
+  if(!/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
+     !validId('biz',profile?.account_id)||!validId('prod',profile?.product_id)||
+     profile?.sandbox!==true||profile?.enabled!==true||
+     !store?.enabled||store?.whop_profile!==record?.profile||
+     record?.store!==storeId||record?.v!==2||
+     record?.state!=='quoted'||
+     !/^([a-f0-9]{64})$/.test(String(record?.quote_hash||''))||
+     intentId!=='ci_'+record.quote_hash.slice(0,56))
+    return {ok:false,reason:'SANDBOX_VARIANT_IDENTITY_OR_STATE_INVALID'};
+  const x=record;
+  const values=[x.subtotal_cents,x.shipping_cents,x.tax_cents,
+    x.discount_cents,x.total_cents,x.duty_cents];
+  if(x.currency!=='USD'||values.some(n=>!Number.isSafeInteger(n)||n<0)||
+     x.duty_cents!==0||x.total_cents<1||x.total_cents>100000000||
+     x.subtotal_cents+x.shipping_cents+x.tax_cents-x.discount_cents!==x.total_cents||
+     !Array.isArray(x.items)||!x.items.length)
+    return {ok:false,reason:'SANDBOX_VARIANT_QUOTE_INVALID'};
+  if(Number(x.expires_at)<=Date.now()/1000)
+    return {ok:false,reason:'SANDBOX_VARIANT_INTENT_EXPIRED'};
+  const metadata={
+    shopify_intent_id:intentId,shopify_store_id:storeId,
+    shopify_quote_digest:x.quote_hash,
+    shopify_total_cents:String(x.total_cents),shopify_currency:'USD'
+  };
+  const payload={
+    account_id:profile.account_id,product_id:profile.product_id,
+    billing_type:'one_time',release_method:'buy_now',
+    currency:'usd',initial_price:x.total_cents/100,renewal_price:0,
+    visibility:'hidden',allow_multiple_quantity:false,
+    title:'Shopify Sandbox Checkout',
+    metadata
+  };
+  return {ok:true,read_only:true,endpoint:'/api/v1/variants',
+    request_method:'POST',request_not_sent:true,amount_cents:x.total_cents,
+    currency:'USD',payload,
+    blockers:['VARIANT_CREATE_NOT_EXECUTED',
+      'PAYMENT_RECEIPT_BINDING_TO_INTENT_NOT_YET_VERIFIED',
+      'OLD_CHECKOUT_CONFIGURATION_LOCKS_REQUIRE_MANUAL_RECONCILIATION'],
+    safe_to_charge:false,shopify_order_created:false};
+}
