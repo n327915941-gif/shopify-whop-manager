@@ -1,3 +1,4 @@
+import {checkoutReleaseState} from './checkout-environment.js';
 import {sealCheckoutCustomer} from './checkout-customer.js';
 import {issueSandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
 // No D1: Shopify shop metafields are the durable checkout-intent ledger.
@@ -155,8 +156,17 @@ export async function previewProductionCheckoutIntent(env,args){
     payment_attempted:false,shopify_order_created:false,checkout_created:false};
 }
 export async function prepareSandboxCheckoutIntent(env,args,fetcher=fetch){
-  const {storeId,store}=args;
-  const built=await buildCheckoutIntentRecord(env,args,'sandbox');
+  return persistCheckoutIntent(env,args,fetcher,'sandbox');
+}
+export async function prepareProductionCheckoutIntent(env,args,fetcher=fetch){
+  if(!checkoutReleaseState(args.profile,args.store,env).production_checkout_enabled)
+    return respond(409,'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED');
+  return persistCheckoutIntent(env,args,fetcher,'production');
+}
+async function persistCheckoutIntent(env,args,fetcher,environment){
+  const {storeId,store,profile}=args;
+  const production=environment==='production';
+  const built=await buildCheckoutIntentRecord(env,args,environment);
   if(!built.ok)return built;
   const {key,record,orderWrite,taxEvidence,discountEvidence,now}=built;
   const {quote_hash:quoteHash,total_cents:total,tax_cents:tax,discount_cents:discount}=record;
@@ -168,7 +178,9 @@ export async function prepareSandboxCheckoutIntent(env,args,fetcher=fetch){
     if(shop.metafield){
       let existing;
       try{existing=JSON.parse(shop.metafield.value)}catch{}
-      if(existing?.v===2&&existing?.quote_hash===quoteHash&&existing?.store===storeId){
+      if(existing?.v===2&&existing?.quote_hash===quoteHash&&existing?.store===storeId&&
+         existing.profile===store.whop_profile&&
+         (production?(existing.environment==='production'&&existing.account_id===profile.account_id&&existing.product_id===profile.product_id):(existing.environment==null||existing.environment==='sandbox'))){
         // Refresh only an expired, never-used quoted intent. All checkout,
         // claimed, paid and ambiguous states remain immutable/review-only.
         if(existing.state==='quoted'&&Number(existing.expires_at)<now){
@@ -187,7 +199,7 @@ export async function prepareSandboxCheckoutIntent(env,args,fetcher=fetch){
             quote_proof:await issueSandboxBuyerQuoteProof(env,storeId,quoteHash,now),
             expires_at:record.expires_at,checkout_created:false,
             payment_attempted:false,shopify_order_created:false,
-            next_requirement:'SANDBOX_DYNAMIC_CONFIGURATION_CAN_BE_CREATED_IN_PRO_MODE'};
+            next_requirement:production?'PRODUCTION_VARIANT_REQUIRED':'SANDBOX_DYNAMIC_CONFIGURATION_CAN_BE_CREATED_IN_PRO_MODE'};
         }
         if(orderWrite&&(!existing.line_price_snapshot||
           (tax>0&&JSON.stringify(existing.tax_line_snapshot)!==JSON.stringify(taxEvidence))||
@@ -200,7 +212,8 @@ export async function prepareSandboxCheckoutIntent(env,args,fetcher=fetch){
           state:existing.state,expires_at:existing.expires_at,
           quote_proof:freshQuoteProof,
           checkout_id:existing.state==='checkout_created'?existing.checkout_id:null,
-          sandbox_variant_id:['checkout_created','variant_created'].includes(existing.state)?
+          ...(production?{production_variant_id:existing.state==='variant_created'?existing.variant_id:null}:{}),
+          sandbox_variant_id:!production&&['checkout_created','variant_created'].includes(existing.state)?
             existing.variant_id:null,
           variant_amount_cents:existing.state==='variant_created'?existing.variant_amount_cents:null,
           checkout_amount_cents:existing.state==='checkout_created'?existing.checkout_amount_cents:null,

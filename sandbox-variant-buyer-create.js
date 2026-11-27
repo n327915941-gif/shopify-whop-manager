@@ -2,18 +2,26 @@
 // server-issued Shopify quote proof. The real creator performs an irreversible
 // Shopify compareDigest claim before POST to Whop; do not retry uncertain states.
 import {verifySandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
-import {createSandboxCartVariant} from './sandbox-variant-create.js';
+import {createSandboxCartVariant,createProductionCartVariant} from './sandbox-variant-create.js';
+import {checkoutReleaseState} from './checkout-environment.js';
 
 const deny=(status,reason)=>({ok:false,status,reason,
   sandbox:true,payment_attempted:false,shopify_order_created:false,
   automatic_retry_allowed:false});
-export async function ensureBuyerSandboxPlan({
-  env,storeId,store,profile,intentId,quoteProof
-},fetcher=fetch,nowSeconds=Math.floor(Date.now()/1000)){
+export async function ensureBuyerSandboxPlan(args,fetcher=fetch,nowSeconds=Math.floor(Date.now()/1000)){
+  return ensureBuyerPlan(args,fetcher,nowSeconds,'sandbox');
+}
+export async function ensureBuyerProductionPlan(args,fetcher=fetch,nowSeconds=Math.floor(Date.now()/1000)){
+  if(!checkoutReleaseState(args.profile,args.store,args.env).production_checkout_enabled)
+    return {...deny(409,'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED'),sandbox:false};
+  return ensureBuyerPlan(args,fetcher,nowSeconds,'production');
+}
+async function ensureBuyerPlan({env,storeId,store,profile,intentId,quoteProof},fetcher,nowSeconds,environment){
+  const production=environment==='production';
   if(!/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
      !/^[A-Za-z0-9_-]{1,64}$/.test(String(storeId||''))||
-     !store?.enabled||store.whop_embed_test_enabled!==true||
-     !profile?.enabled||profile.sandbox!==true||
+     !store?.enabled||(!production&&store.whop_embed_test_enabled!==true)||
+     !profile?.enabled||profile.sandbox!==!production||
      store.whop_profile==null)
     return deny(409,'BUYER_SANDBOX_BINDING_INVALID');
   let stage='read_ledger';
@@ -39,6 +47,7 @@ export async function ensureBuyerSandboxPlan({
     const record=JSON.parse(data.data?.shop?.metafield?.value||'null');
     if(record?.v!==2||record.store!==storeId||
        record.profile!==store.whop_profile||
+       (production?(record.environment!=='production'||record.account_id!==profile.account_id||record.product_id!==profile.product_id):(record.environment!=null&&record.environment!=='sandbox'))||
        !/^[a-f0-9]{64}$/.test(String(record.quote_hash||''))||
        intentId!=='ci_'+record.quote_hash.slice(0,56)||
        !Number.isSafeInteger(record.total_cents)||record.total_cents<1||
@@ -65,8 +74,8 @@ export async function ensureBuyerSandboxPlan({
     if(!Number.isSafeInteger(record.expires_at)||record.expires_at<nowSeconds)
       return deny(409,'BUYER_QUOTED_INTENT_EXPIRED');
     stage='variant_create';
-    const out=await createSandboxCartVariant({
-      storeId,store,profile,intentId
+    const out=await (production?createProductionCartVariant:createSandboxCartVariant)({
+      env,storeId,store,profile,intentId
     },fetcher);
     if(!out.ok)return out;
     return {ok:true,status:out.status,reused:out.reused===true,
