@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {inspectSandboxBuyerPlanReadiness} from '../sandbox-variant-buyer-ready.js';
+import {issueSandboxBuyerQuoteProof} from '../sandbox-buyer-quote-proof.js';
 const env={ADMIN_TOKEN:'verylong-test-admin-token-0123456789'};
 const storeId='store_01';
 const store={enabled:true,whop_embed_test_enabled:true,whop_profile:'sandbox',
@@ -27,6 +28,7 @@ const quoteHash=await sha({buyerFingerprint,cartHash,subtotal:5699,
   shipping:1500,tax:0,discount:0,total:7199,handles:['Express'],
   postal:'78701',province:'TX',country:'US'});
 const intentId='ci_'+quoteHash.slice(0,56),now=1700000000;
+const quoteProof=await issueSandboxBuyerQuoteProof(env,storeId,quoteHash,now);
 const record={v:2,store:storeId,profile:'sandbox',state:'variant_created',
   cart_hash:cartHash,quote_hash:quoteHash,subtotal_cents:5699,
   shipping_cents:1500,tax_cents:0,discount_cents:0,total_cents:7199,
@@ -40,7 +42,7 @@ const variant={id:'plan_Test',account:{id:profile.account_id},
   initial_price:71.99,release_method:'buy_now',visibility:'hidden',
   allow_multiple_quantity:false,active:true,available:true,
   unlimited_stock:false,stock:1,metadata};
-const request={env,storeId,store,profile,intentId,cart,form};
+const request={env,storeId,store,profile,intentId,cart,form,quoteProof};
 let providerCalls=0;
 const makeFetch=(stored=record,plan=variant)=>async(url,opts)=>{
   if(url.endsWith('/admin/oauth/access_token'))return Response.json({access_token:'shopToken'});
@@ -68,7 +70,16 @@ assert.equal(shippingMismatch.ok,false);
 assert.equal(providerCalls,0);
 const expired=await inspectSandboxBuyerPlanReadiness(request,
   makeFetch({...record,expires_at:now-1}),now);
-assert.equal(expired.reason,'SHOPIFY_QUOTE_EXPIRED_NEW_INTENT_REQUIRED');
+assert.equal(expired.ok,true,
+  'a previously created Plan may be reused after a fresh verified quote');
+const missingProof=await inspectSandboxBuyerPlanReadiness({
+  ...request,quoteProof:null
+},makeFetch(),now);
+assert.equal(missingProof.reason,'FRESH_SHOPIFY_QUOTE_PROOF_REQUIRED');
+const staleProof=await inspectSandboxBuyerPlanReadiness({
+  ...request,quoteProof:await issueSandboxBuyerQuoteProof(env,storeId,quoteHash,now-301)
+},makeFetch(),now);
+assert.equal(staleProof.reason,'FRESH_SHOPIFY_QUOTE_PROOF_REQUIRED');
 const wrongPlan=await inspectSandboxBuyerPlanReadiness(request,makeFetch(record,{
   ...variant,initial_price:72.00}),now);
 assert.equal(wrongPlan.ok,false);
