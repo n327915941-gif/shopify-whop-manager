@@ -92,8 +92,8 @@ const readyUrl=await signedUrl('/proxy/sandbox-variant-ready');
 const ready=await worker.fetch(new Request(readyUrl,{
   method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({intent_id:intentId,buyer,quote_proof:quoteProof})}),env);
-assert.equal(ready.status,200);
 const read=await ready.json();
+assert.equal(ready.status,200,'Buyer readiness returned '+JSON.stringify(read));
 assert.equal(read.ok,true);
 assert.equal(read.plan_id,plan.id);
 assert.equal(read.amount_cents,7199);
