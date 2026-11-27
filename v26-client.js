@@ -246,6 +246,70 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     });
   }
 
+
+  // Optional explicit Sandbox token-payment channel. Only enabled by the
+  // Worker after global + exact-store opt-in; no browser flag can enable
+  // the server charge by itself.
+  if(whopFrame && q('#shopify-early-provider-card')?.dataset.sandboxTokenPayEnabled==='true'){
+    let verifiedTokenPlan=null;
+    let tokenAttempted=false;
+    let tokenInFlight=false;
+    const messageFrame=data=>whopFrame.contentWindow?.postMessage(data,whopFrameOrigin);
+    window.addEventListener('shopify-whop-token-plan-invalidated',()=>{
+      verifiedTokenPlan=null;
+      messageFrame({kind:'shopify-whop-verified-amount-reset-v1'});
+    });
+    window.addEventListener('shopify-whop-token-plan-ready',event=>{
+      const d=event.detail||{};
+      if(!/^ci_[a-f0-9]{56}$/.test(String(d.intent_id||''))||
+         !Number.isSafeInteger(d.amount_cents)||d.amount_cents<=0||
+         !/^\d{10,12}\.[a-f0-9]{64}$/.test(String(d.quote_proof||'')))
+        return;
+      verifiedTokenPlan={intent:d.intent_id,amount:d.amount_cents,
+        proof:d.quote_proof};
+      tokenAttempted=false;
+      messageFrame({kind:'shopify-whop-verified-amount-v1',
+        intent_id:d.intent_id,amount_cents:d.amount_cents});
+      sendWhopBilling();
+    });
+    window.addEventListener('message',event=>{
+      if(event.origin!==whopFrameOrigin||
+         event.source!==whopFrame.contentWindow||
+         event.data?.kind!=='shopify-whop-confirmation-token-v1')return;
+      const plan=verifiedTokenPlan;
+      const token=String(event.data.confirmation_token||'');
+      if(!plan||event.data.intent_id!==plan.intent||
+         !/^ctok_[A-Za-z0-9]{1,160}$/.test(token)||
+         tokenAttempted||tokenInFlight)return;
+      tokenAttempted=true;tokenInFlight=true;
+      // Token is ephemeral and used once. Do not log, store, or retry it.
+      void (async()=>{
+        let result;
+        try{
+          const url=new URL(location.href);
+          url.pathname='/a/checkouts/proxy/sandbox-payment-token';
+          const response=await fetch(url.pathname+url.search,{
+            method:'POST',credentials:'same-origin',cache:'no-store',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({intent_id:plan.intent,
+              quote_proof:plan.proof,confirmation_token:token})
+          });
+          result=await response.json();
+          if(!response.ok||result.ok!==true)
+            result={ok:false,reason:String(result.reason||'PAYMENT_OUTCOME_REQUIRES_REVIEW')};
+        }catch{
+          result={ok:false,reason:'PAYMENT_OUTCOME_UNKNOWN_DO_NOT_RETRY'};
+        }finally{
+          tokenInFlight=false;
+          messageFrame({kind:'shopify-whop-token-result-v1',
+            intent_id:plan.intent,ok:result?.ok===true,
+            reason:result?.reason||null,
+            payment_id:result?.ok===true?result.payment_id||null:null});
+        }
+      })();
+    });
+  }
+
   function showShipping(groups) {
     shipping.replaceChildren();
     if (!groups.length) {
