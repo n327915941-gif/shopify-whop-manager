@@ -16,22 +16,26 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
   notice.id='sandbox-dynamic-cart-status';
   notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
   notice.style.cssText='font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere';
-  notice.textContent='The independent $1 Whop test is not payment for Shopify items.';
+  notice.textContent='';
   shell.append(btn,notice);
+  shell.style.display='none';
   payment.insertBefore(shell,embed);
+  embed.style.display='none';
   let current=null,mounted=false,readinessGeneration=0;
   const clear=()=>{
     readinessGeneration++;
     current=null;mounted=false;btn.disabled=false;btn.style.display='none';
     const active=embed.querySelector('#shopify-cart-dynamic-whop-elements');
     if(active)embed.replaceChildren();
-    embed.style.display='';
-    notice.textContent='Shopify details changed. Reverify final price and checkout intent.';
+    embed.style.display='none';
+    shell.style.display='none';
+    notice.textContent='';
   };
   window.addEventListener('shopify-dynamic-quote-invalidated',clear);
   window.addEventListener('shopify-dynamic-intent-ready',async event=>{
     const d=event.detail||{};
     clear();
+    shell.style.display='block';
     if(d.state==='quoted'){
       // New address means new Shopify ci_. Use only its signed fresh quote.
       const valid=/^ci_[a-f0-9]{56}$/.test(d.intent_id||'')&&
