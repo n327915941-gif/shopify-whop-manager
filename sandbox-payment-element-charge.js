@@ -1,5 +1,5 @@
 import {buildCheckoutPaymentRequest} from './checkout-payment-request.js';
-import {whopApiBase,usdPresentmentCents} from './checkout-environment.js';
+import {checkoutReleaseState,whopApiBase,usdPresentmentCents} from './checkout-environment.js';
 import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-snapshot.js';
 // Sandbox PaymentElement ctok -> Whop payment. This function executes a
 // charge ONLY when explicitly called by the signed buyer pay action.
@@ -10,7 +10,7 @@ import {inspectPaymentElementConfirmation} from './payment-element-confirmation-
 import {whopBuyerFromShopifyIntent} from './whop-billing-from-shopify.js';
 const QUERY='query($key:String!){shop{id metafield(namespace:"whop_checkout",key:$key){value compareDigest}}}';
 const WRITE='mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){metafields{id compareDigest}userErrors{code message}}}';
-const fail=(status,reason,stage,extra={})=>({ok:false,status,reason,stage,
+const paymentFailure=(status,reason,stage,extra={})=>({ok:false,status,reason,stage,
   sandbox:true,shopify_order_created:false,automatic_retry_allowed:false,...extra});
 async function gql(store,query,variables,fetcher){
   const tokenResponse=await fetcher('https://'+store.domain+'/admin/oauth/access_token',{
@@ -50,13 +50,19 @@ function planPriceCents(value){
   const [whole,fraction='']=raw.split('.');
   return Number(whole)*100+Number(fraction.padEnd(2,'0'));
 }
-export async function createSandboxPaymentFromToken({
+async function executeCheckoutPayment(environment,{
   env,storeId,store,profile,intentId,quoteProof,confirmationToken
 },fetcher=fetch,now=Math.floor(Date.now()/1000)){
+  const fail=(status,reason,stage,extra={})=>paymentFailure(status,reason,stage,{sandbox:environment==='sandbox',...extra});
   const stageBase='preflight';
+  const release=checkoutReleaseState(profile,store);
+  if(environment==='production'&&!release.production_checkout_enabled)
+    return fail(409,'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED',stageBase,{sandbox:false,payment_attempted:false});
+  if(environment!==release.environment)
+    return fail(409,'CHECKOUT_ENVIRONMENT_MISMATCH',stageBase,{sandbox:environment==='sandbox'});
   if(!/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
-     !store?.enabled||store?.whop_embed_test_enabled!==true||
-     profile?.sandbox!==true||profile?.enabled!==true||
+     !store?.enabled||(environment==='sandbox'&&store?.whop_embed_test_enabled!==true)||
+     profile?.enabled!==true||
      !/^biz_[A-Za-z0-9]+$/.test(String(profile?.account_id||'')))
     return fail(409,'SANDBOX_PAYMENT_BINDING_INVALID',stageBase);
   let stage='shopify_read',claimed=false;
@@ -71,7 +77,9 @@ export async function createSandboxPaymentFromToken({
        !/^plan_[A-Za-z0-9]+$/.test(String(record.variant_id||''))||
        record.variant_amount_cents!==record.total_cents)
       return fail(409,'PAYMENT_INTENT_NOT_READY_OR_LOCKED',stage);
-    if(env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&store.whop_sandbox_order_write_enabled===true){
+    if(environment==='production'&&(record.environment!=='production'||record.account_id!==profile.account_id||record.product_id!==profile.product_id))
+      return fail(409,'PRODUCTION_LEDGER_BINDING_INVALID',stage,{sandbox:false});
+    if(environment==='production'||(env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&store.whop_sandbox_order_write_enabled===true)){
       const financial=validateSandboxOrderFinancialSnapshot(record);
       if(!financial.ok)return fail(409,financial.reason,stage);
     }
@@ -92,7 +100,7 @@ export async function createSandboxPaymentFromToken({
     catch{return fail(409,'SHOPIFY_BUYER_BILLING_UNAVAILABLE',stage);}
     stage='whop_variant_read';
     const variantResponse=await fetcher(
-      whopApiBase(profile,'sandbox')+'/variants/'+encodeURIComponent(record.variant_id),{
+      whopApiBase(profile,environment)+'/variants/'+encodeURIComponent(record.variant_id),{
         method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
         headers:{Authorization:'Bearer '+profile.api_key,
           Accept:'application/json','Api-Version-Date':'2026-11-25'}
@@ -111,6 +119,8 @@ export async function createSandboxPaymentFromToken({
        variant.billing_type!=='one_time'||
        planPriceCents(variant.initial_price)!==record.total_cents)
       return fail(409,'WHOP_VARIANT_NOT_SAME_ORDER_OR_AMOUNT',stage);
+    if(environment==='production'&&variant.metadata?.shopify_checkout_environment!=='production')
+      return fail(409,'PRODUCTION_VARIANT_ENVIRONMENT_INVALID',stage,{sandbox:false});
     stage='shopify_cas_claim';
     const preparing={...record,state:'payment_confirmation_preparing',
       payment_attempt_started_at:now,updated_at:now};
@@ -118,7 +128,7 @@ export async function createSandboxPaymentFromToken({
       preparing,field.compareDigest,fetcher);
     claimed=true;
     stage='whop_payment_create';
-    const request=buildCheckoutPaymentRequest({environment:'sandbox',profile,record,confirmationToken,whopBuyer,intentId,storeId});
+    const request=buildCheckoutPaymentRequest({environment,profile,record,confirmationToken,whopBuyer,intentId,storeId});
     const response=await fetcher(request.url,{
       method:'POST',redirect:'manual',signal:AbortSignal.timeout(20000),
       headers:{Authorization:'Bearer '+profile.api_key,
@@ -164,11 +174,19 @@ export async function createSandboxPaymentFromToken({
     try{await cas(store,d.shop.id,intentId,submitted,digest,fetcher);}
     catch{return fail(503,'PAYMENT_SENT_LEDGER_RECORD_UNCERTAIN',stage,
       {locked_for_review:true});}
-    return {ok:true,status:200,sandbox:true,
+    return {ok:true,status:200,sandbox:environment==='sandbox',
       state:'payment_confirmation_submitted',payment_id:payment.id,
       intent_id:intentId,amount_cents:record.total_cents,
       payment_status:payment.status,confirmation_pending:true,
       shopify_order_created:false,automatic_retry_allowed:false};
   }catch{return fail(503,'SANDBOX_PAYMENT_ACTION_UNAVAILABLE',stage,
     {locked_for_review:claimed});}
+}
+
+// Both modes use the same CAS-protected executor; no caller can override the release gate.
+export async function createSandboxPaymentFromToken(args,fetcher=fetch,now=Math.floor(Date.now()/1000)){
+  return executeCheckoutPayment('sandbox',args,fetcher,now);
+}
+export async function createProductionPaymentFromToken(args,fetcher=fetch,now=Math.floor(Date.now()/1000)){
+  return executeCheckoutPayment('production',args,fetcher,now);
 }
