@@ -17,6 +17,18 @@ assert.equal(good.shopify_order_created,false);
 assert.equal(good.total_cents,7199);
 assert.equal(good.verified.includes('shopify_total_equation'),true);
 assert.equal(good.blockers.includes('VERIFIED_UNIT_PRICE_SNAPSHOT_REQUIRED'),true);
+const withPrices={...data,line_price_snapshot:{
+  source:'shopify_storefront_cart_line_cost',subtotal_cents:5699,
+  items:[{variantId:'987654321',quantity:1,
+    unit_price_cents:5699,subtotal_cents:5699}]
+}};
+assert.equal(check(withPrices).blockers.includes('VERIFIED_UNIT_PRICE_SNAPSHOT_REQUIRED'),false);
+assert.equal(check(withPrices).verified.includes('shopify_line_unit_price_snapshot'),true);
+assert.equal(check({...withPrices,line_price_snapshot:{
+  ...withPrices.line_price_snapshot,
+  items:[{...withPrices.line_price_snapshot.items[0],unit_price_cents:5698}]
+}}).blockers.includes('VERIFIED_UNIT_PRICE_SNAPSHOT_REQUIRED'),true);
+
 assert.equal(good.blockers.includes('SHOPIFY_ORDER_CAS_IDEMPOTENCY_NOT_IMPLEMENTED'),true);
 assert.equal(good.blockers.includes('VERIFIED_TAX_RATE_LINE_BREAKDOWN_REQUIRED'),false);
 assert.equal(check({...data,tax_cents:50,total_cents:7249}).blockers
