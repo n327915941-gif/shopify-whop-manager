@@ -248,3 +248,57 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   return {ok:true,status:200,result:{success:true,secret:name,id,fields_updated:Object.keys(patch),expected_revision,
     note:'Cloudflare saved encrypted secret; refresh configuration after deployment'}};
 }
+
+
+// Merchant-controlled release configuration. This records the merchant's
+// attestation only; neither this endpoint nor Cloudflare verifies Shopify approval.
+// Updating settings inherits every unrelated binding. Never write a payment/order.
+export async function configureProductionRelease(env,{store,profile,body},requestFetch=fetch){
+  const deny=(status,error)=>({status,result:{ok:false,error,payment_attempted:false,order_created:false}});
+  if(!credentialWriteReady(env))return deny(503,'Secure configuration editing unavailable');
+  if(!body||typeof body.enabled!=='boolean'||body.confirm!==store?.domain||
+     Object.keys(body).some(k=>!['store_id','enabled','confirm','approval_reference','merchant_attestation'].includes(k)))
+    return deny(400,'Explicit store confirmation required');
+  if(!store||!profile||profile.sandbox!==false)return deny(409,'Explicit Production profile required');
+  if(body.enabled&&(!store.enabled||!profile.enabled||typeof env.WHOP_ORDER_QUEUE?.send!=='function'||
+     typeof profile.webhook_secret!=='string'||!profile.webhook_secret||
+     body.merchant_attestation!==true||typeof body.approval_reference!=='string'||
+     body.approval_reference.trim().length<8||body.approval_reference.trim().length>160||
+     /[\r\n]/.test(body.approval_reference)))
+    return deny(409,'Merchant release confirmation, approval reference and queue required');
+  let previous;
+  try{previous=JSON.parse(env.WHOP_PRODUCTION_RELEASE||'null');}catch{return deny(409,'Invalid existing release configuration');}
+  if(previous?.enabled===true&&(previous.shop!==store.domain||previous.profile!==store.whop_profile))
+    return deny(409,'Another store has an active release. Disable that release first.');
+  const next=body.enabled?{enabled:true,shop:store.domain,profile:store.whop_profile,
+    account_id:profile.account_id,product_id:profile.product_id,
+    approval_reference:body.approval_reference.trim(),merchant_attestation:true}: {enabled:false};
+  const desired={WHOP_PRODUCTION_RELEASE:JSON.stringify(next),WHOP_PRODUCTION_ORDER_WRITE_ENABLED:String(body.enabled)};
+  const url='https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/whop-to-shopify/settings';
+  const headers={Authorization:'Bearer '+env.CLOUDFLARE_MANAGEMENT_TOKEN};
+  let response,data;
+  try{response=await requestFetch(url,{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(15000)});data=await response.json();}
+  catch{return deny(502,'Cloudflare settings lookup failed');}
+  if(!response.ok||data?.success!==true)return {status:502,result:safeCloudflareFailure(response,data)};
+  const bindings=data.result?.bindings;
+  if(!Array.isArray(bindings)||!bindings.length||bindings.length>100||
+     bindings.some(b=>!b||typeof b.name!=='string'||!/^[A-Za-z_][A-Za-z0-9_]*$/.test(b.name))||
+     new Set(bindings.map(b=>b.name)).size!==bindings.length)return deny(409,'Binding inventory unavailable');
+  for(const name of Object.keys(desired)){
+    const live=bindings.find(b=>b.name===name);
+    if(live&&(live.type!=='plain_text'||typeof live.text!=='string'||live.text!==env[name]))
+      return deny(409,'Release binding changed or is not a plain-text setting; use Cloudflare settings');
+    if(!live&&typeof env[name]==='string'&&env[name]!=='')return deny(409,'Release binding snapshot is stale');
+  }
+  const changed=bindings.map(b=>Object.hasOwn(desired,b.name)?
+    {name:b.name,type:'plain_text',text:desired[b.name]}:{name:b.name,type:'inherit'});
+  for(const [name,value] of Object.entries(desired))if(!bindings.some(b=>b.name===name))changed.push({name,type:'plain_text',text:value});
+  const form=new FormData();
+  form.append('settings',new Blob([JSON.stringify({bindings:changed})],{type:'application/json'}),'settings.json');
+  try{response=await requestFetch(url,{method:'PATCH',headers,body:form,redirect:'error',signal:AbortSignal.timeout(15000)});data=await response.json();}
+  catch{return deny(502,'Release update outcome unavailable; refresh status before retrying');}
+  if(!response.ok||data?.success!==true)return {status:502,result:safeCloudflareFailure(response,data)};
+  return {status:200,result:{ok:true,configuration_update_accepted:true,requested_enabled:body.enabled,
+    formal_payment_authorization:'not_verified',merchant_attestation_recorded:body.enabled,
+    payment_attempted:false,order_created:false}};
+}

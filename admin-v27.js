@@ -1284,6 +1284,40 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          const li=document.createElement('li');li.textContent=labels[code]||code;list.append(li);
        }
        row.append(title,desc,envLine,gate,list);
+       if(store.checkout_environment==='production'){
+         const release=document.createElement('div');release.style.cssText='padding:12px;margin:10px 0;border:1px solid #dce3ed;border-radius:8px';
+         const heading=document.createElement('strong');heading.textContent='正式付款开关（商户控制）';release.append(heading);
+         const label=document.createElement('label');label.style.cssText='display:flex;align-items:center;gap:8px;margin:10px 0';
+         const sw=document.createElement('input');sw.type='checkbox';sw.setAttribute('role','switch');sw.setAttribute('aria-label','正式付款开关');
+         sw.checked=store.production_release_configured===true;sw.disabled=store.production_release_editable!==true;
+         label.append(sw,document.createTextNode(sw.checked?'已配置正式付款与建单':'正式付款关闭'));release.append(label);
+         const details=document.createElement('div');details.hidden=true;
+         const ref=document.createElement('input');ref.type='text';ref.maxLength=160;ref.placeholder='授权邮件或工单参考编号（勿填写密钥）';ref.setAttribute('aria-label','发布授权参考编号');
+         const confirm=document.createElement('label');confirm.style.cssText='display:flex;gap:8px;align-items:flex-start;margin:10px 0';
+         const att=document.createElement('input');att.type='checkbox';
+         confirm.append(att,document.createTextNode('我确认已取得本店铺正式付款和替代结账所需的权限，由我负责正式发布。'));
+         const save=document.createElement('button');save.type='button';save.textContent='保存正式发布配置';
+         const msg=document.createElement('p');msg.setAttribute('role','status');
+         details.append(ref,confirm,save);release.append(details,msg);
+         const note=document.createElement('p');note.textContent='开启后可能产生真实扣款与正式订单。系统只记录商户确认，不独立核实授权。关闭前请确认没有待处理的付款或建单。不会修改 Checkout 跳转。';release.append(note);
+         const original=sw.checked;
+         sw.addEventListener('change',()=>{details.hidden=false;ref.hidden=!sw.checked;confirm.hidden=!sw.checked;att.checked=false;ref.value='';msg.textContent='尚未保存，当前线上状态未改变。';});
+         save.addEventListener('click',async()=>{
+           const t=getToken(),enabled=sw.checked;if(!t||$('accounts').hidden)return;
+           if(enabled&&(!att.checked||ref.value.trim().length<8)){msg.textContent='请确认实际发布权限并填写参考编号。';return;}
+           if(!window.confirm((enabled?'启用正式付款和自动建单：':'关闭正式付款和自动建单：')+store.shop+'？'))return;
+           save.disabled=true;sw.disabled=true;
+           try{
+             const body={store_id:store.id,enabled,confirm:store.shop,...(enabled?{approval_reference:ref.value.trim(),merchant_attestation:true}:{})};
+             const r=await fetch('/admin/production-release',{method:'POST',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify(body)});
+             const data=await r.json();
+             if(!r.ok||data.configuration_update_accepted!==true)throw Error(data.error||'更新未确认');
+             msg.textContent='Cloudflare 已接受配置更新，请刷新付款与订单同步状态确认生效。未发起扣款或建单。';details.hidden=true;
+           }catch(error){sw.checked=original;msg.textContent='保存未确认：'+String(error.message||'请求失败')+'。请刷新状态后再操作。';}
+           finally{save.disabled=false;sw.disabled=false;}
+         });
+         row.append(release);
+       }
        const configDetails=document.createElement('details');configDetails.open=false;
        const configTitle=document.createElement('summary');configTitle.textContent='付款与订单同步配置明细';configDetails.append(configTitle);
        const configLabels={store_and_account_enabled:'店铺与账户启用',explicit_production_environment:'明确的正式账户',global_auto_sync_enabled:'Cloudflare 全局同步开关',queue_configured:'Cloudflare Queue',unique_whop_mapping:'唯一店铺关联',enable_order_import:'店铺订单导入开关',enable_webhook_order_sync:'店铺 Webhook 同步开关',whop_embed_plan_bound:'Plan ID 配置'};

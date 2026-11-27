@@ -5,7 +5,7 @@ import {issueMerchantPreviewTicket,verifyMerchantPreviewTicket} from './merchant
 import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {verifyWhopWebhookSignature} from './whop-webhook-signature.js';
 import {checkoutEnvironment,checkoutReleaseState,whopApiBase} from './checkout-environment.js';
-import {credentialWriteReady,updateCredential,deleteCredentialProfile,credentialRecordRevision} from './v27-secrets.js';
+import {credentialWriteReady,updateCredential,deleteCredentialProfile,credentialRecordRevision,configureProductionRelease} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {sealCheckoutCustomer} from './checkout-customer.js';
@@ -2803,6 +2803,17 @@ export default {
       const result=await deleteCredentialProfile(env,payload);
       return reply(result.result,result.status);
     }
+    // Merchant-owned release switch. No activation on page load, no payment request.
+    if(u.pathname==='/admin/production-release'&&req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
+      let body;try{const raw=await req.text();if(raw.length>1000)throw Error('size');body=JSON.parse(raw);}catch{return reply({error:'Invalid request'},400);}
+      const cfg=config(env),id=body?.store_id;
+      if(typeof id!=='string'||!own(cfg.stores,id))return reply({error:'Unknown store'},404);
+      const store=cfg.stores[id],profile=cfg.whops[store.whop_profile];
+      const outcome=await configureProductionRelease(env,{store,profile,body});
+      return reply(outcome.result,outcome.status);
+    }
     // Bind an existing provider-verified Plan without changing financial switches.
     if(u.pathname==='/admin/production-plan-bind'&&req.method==='POST'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
@@ -3751,6 +3762,8 @@ export default {
           sandbox_order_configured:storeEnabled&&account?.sandbox===true&&s.whop_embed_test_enabled===true&&queue&&
             env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&s.whop_sandbox_order_write_enabled===true,
           production_checkout_enabled:productionPaymentReleaseReady(s,account,env),
+          production_release_configured:checkoutReleaseState(account,s,env).production_release_configured===true,
+          production_release_editable:credentialWriteReady(env),
           production_checkout_blockers:[
             ...(account?.sandbox!==false?['PRODUCTION_PROFILE_REQUIRED']:[]),
             ...(!productionPaymentReleaseReady(s,account,env)?['PRODUCTION_PAYMENT_PATH_NOT_RELEASED']:[]),
