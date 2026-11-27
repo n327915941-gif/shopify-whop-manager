@@ -65,6 +65,37 @@ const another=await admitSandboxVariantReceipt({...input,paymentId:'pay_Other'},
 assert.equal(another.ok,false);
 assert.equal(another.status,409);
 assert.equal(mock.get().writes,1);
+// Confirmation-token payments reach this intermediate state before
+// provider settlement is independently verified by the receipt collector.
+const submitted=makeFetcher();
+submitted.setLedger({...record,state:'payment_confirmation_submitted',
+  payment_id:paymentId,payment_amount_cents:7199,
+  payment_variant_id:'plan_Test'});
+const submittedAdmitted=await admitSandboxVariantReceipt(input,submitted.fetcher);
+assert.equal(submittedAdmitted.ok,true);
+assert.equal(submittedAdmitted.state,'variant_payment_verified');
+assert.equal(submitted.get().writes,1);
+assert.equal(submitted.get().paymentsGet,1);
+const submittedReplay=await admitSandboxVariantReceipt(input,submitted.fetcher);
+assert.equal(submittedReplay.ok,true);
+assert.equal(submittedReplay.reused,true);
+assert.equal(submitted.get().writes,1);
+// A different pay_ reference must be rejected before reading provider data.
+const wrongSubmitted=makeFetcher();
+wrongSubmitted.setLedger({...record,state:'payment_confirmation_submitted',
+  payment_id:'pay_Other',payment_amount_cents:7199,
+  payment_variant_id:'plan_Test'});
+const rejectSubmitted=await admitSandboxVariantReceipt(input,wrongSubmitted.fetcher);
+assert.equal(rejectSubmitted.ok,false);
+assert.equal(rejectSubmitted.reason,'SUBMITTED_PAYMENT_IDENTITY_MISMATCH');
+assert.equal(wrongSubmitted.get().paymentsGet,0);
+assert.equal(wrongSubmitted.get().writes,0);
+// Unknown provider outcomes stay locked; no automatic reconciliation by guess.
+const uncertain=makeFetcher();
+uncertain.setLedger({...record,state:'payment_confirmation_preparing',
+  payment_amount_cents:7199,payment_variant_id:'plan_Test'});
+assert.equal((await admitSandboxVariantReceipt(input,uncertain.fetcher)).ok,false);
+assert.equal(uncertain.get().paymentsGet,0);
 const lock=makeFetcher();
 lock.setLedger({...record,state:'checkout_preparing'});
 assert.equal((await admitSandboxVariantReceipt(input,lock.fetcher)).status,409);
