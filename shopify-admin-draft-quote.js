@@ -7,6 +7,7 @@ const MUTATION = `mutation Quote($input:DraftOrderInput!) {
    presentmentCurrencyCode
    warnings { errorCode }
    taxesIncluded
+   discountCodes
    taxLines { title rate priceSet { presentmentMoney { amount currencyCode } } }
    lineItems { variant { id } quantity }
    totalLineItemsPriceSet { presentmentMoney { amount currencyCode } }
@@ -39,12 +40,19 @@ const sameLines=(actual,items)=>{
   return expected.size===observed.size && [...expected].every(([id,n])=>observed.get(id)===n);
 };
 export async function v103DraftQuote(store,cart,form,quote,requestFetch=fetch){
-  // The Admin draft calculation is NOT guaranteed to equal native checkout. Require
-  // a single selected shipping group, no cart discounts and exact line reconciliation.
+  // Require a single selected shipping group and exact line/amount reconciliation.
+  // For a final Storefront quote, require an independent exact match. Never
+  // substitute an estimated discounted amount for a confirmed native total.
+  const promo=quote.discount_snapshot;
+  const noDiscount=quote.discount?.status==='none'&&!form.discountCode&&quote.discount_cents===0;
+  const fixedDiscount=quote.total_estimated===false&&quote.discount?.status==='applied'&&
+    promo?.source==='shopify_storefront_cart_code_allocation'&&
+    promo.type==='one_fixed_item_discount'&&typeof promo.code==='string'&&
+    promo.code.toLowerCase()===String(form.discountCode||'').toLowerCase()&&
+    promo.amount_cents===quote.discount_cents&&promo.amount_cents>0;
   if(!quote.shipping_complete || quote.shipping_groups?.length!==1 ||
-     quote.discount?.status!=='none' || form.discountCode ||
-     !Array.isArray(cart.items)||!cart.items.length ||
-     quote.discount_cents!==0 || !quote.total_estimated)
+     !(noDiscount||fixedDiscount) ||
+     !Array.isArray(cart.items)||!cart.items.length)
     throw Error('DRAFT_QUOTE_NOT_ELIGIBLE');
   const group=quote.shipping_groups[0];
   const shipping=group.options.find(x=>x.handle===group.selected_handle);
@@ -67,6 +75,7 @@ export async function v103DraftQuote(store,cart,form,quote,requestFetch=fetch){
   const input={
     email:String(form.email||''),shippingAddress:addr,presentmentCurrencyCode:'USD',
     taxExempt:false,acceptAutomaticDiscounts:false,
+    ...(fixedDiscount?{discountCodes:[promo.code]}:{}),
     lineItems:cart.items.map(x=>({variantId:'gid://shopify/ProductVariant/'+x.variantId,quantity:x.quantity})),
     shippingLine:{title:String(shipping.title),priceWithCurrency:{
       amount:(shipping.price_cents/100).toFixed(2),currencyCode:'USD'
@@ -96,7 +105,10 @@ export async function v103DraftQuote(store,cart,form,quote,requestFetch=fetch){
   const discount=take(draft.totalDiscountsSet);
   const total=take(draft.totalPriceSet);
   if(subtotal!==quote.subtotal_cents||shippingCents!==quote.shipping_cents||
-     discount!==0||total!==subtotal+shippingCents+tax)
+     discount!==quote.discount_cents||total!==subtotal+shippingCents+tax-discount||
+     (fixedDiscount&&(!Array.isArray(draft.discountCodes)||draft.discountCodes.length!==1||
+       draft.discountCodes[0].toLowerCase()!==promo.code.toLowerCase()))||
+     (quote.total_estimated===false&&(quote.tax_cents!==tax||quote.total_cents!==total||quote.duty_cents!==0)))
     throw Error('DRAFT_FINANCIAL_RECONCILIATION_FAILED');
   const taxLines=Array.isArray(draft.taxLines)?draft.taxLines.map(line=>{
     if(typeof line.title!=='string'||!line.title.trim()||
@@ -109,12 +121,12 @@ export async function v103DraftQuote(store,cart,form,quote,requestFetch=fetch){
   return {...quote,
     ...(taxEvidence?{tax_line_snapshot:taxEvidence}:{}),
     ready:true,total_cents:total,total_estimated:false,
-    tax_cents:tax,duty_cents:0,discount_cents:0,
+    tax_cents:tax,duty_cents:0,discount_cents:discount,
     tax_amount_verified:true,discount_amount_verified:true,
     amount_equation_verified:true,payment_reconciliation_ready:true,
     quote_source:'shopify_admin_draft_calculate_sandbox',
     quote_blockers:[],
-    quote_diagnostics:{...quote.quote_diagnostics,shopify_total_estimated:true,
+    quote_diagnostics:{...quote.quote_diagnostics,shopify_total_estimated:quote.total_estimated===true,
       independent_admin_calculation:true,tax_verified:true,duty_verified:true,
       discounts_verified:true,equation_verified:true}
   };
