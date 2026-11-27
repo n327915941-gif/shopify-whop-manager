@@ -7,9 +7,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const val = s => (q(s)?.value || '').trim();
   const payment = q('.payment-slot');
   const shipping = q('#v26-shipping');
-  const discountInput = q('input[placeholder="Discount code"]');
-  const apply = q('#v26-apply');
-  if (!shipping || !discountInput || !apply) return;
+  if (!shipping) return;
   // Read the published storefront header without importing arbitrary theme JS or CSS
   // into the payment document. Rebuild only approved navigation and branding nodes.
   const themeHeader=q('header.top');
@@ -145,11 +143,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   zipHint.id='v27-zip-hint';
   zipHint.style.cssText='font-size:12px;color:#64748b;margin:6px 0';
   q('input[placeholder="ZIP code"]')?.closest('.row-three')?.after(zipHint);
-  const discountStatus=document.createElement('p');
-  discountStatus.style.cssText='font-size:12px;color:#666;margin:8px 0';
-  discountStatus.id='v102-discount-status';
-  discountStatus.setAttribute('aria-live','polite');
-  q('.discount')?.after(discountStatus);
+
   const paymentHint=document.createElement('div');
   paymentHint.id='v102-payment-hint';
   paymentHint.setAttribute('role','status');
@@ -788,7 +782,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         selected || (group.options.length === 1 ? group.options[0].handle : '');
     });
     const requestKey = JSON.stringify({
-      address: fieldData(), discount: discountInput.value.trim(), handles: wanted
+      address: fieldData(), discount: '', handles: wanted
     });
     if (wanted.length && wanted.every(Boolean) &&
       JSON.stringify(wanted) !== JSON.stringify(shippingHandles) &&
@@ -823,9 +817,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     }
     const total = q('.grand span:last-child');
     if (total && Number.isSafeInteger(data.total_cents)) total.textContent = 'USD ' + money(data.total_cents) + (data.total_estimated ? ' (estimated)' : '');
-    if (data.discount?.status === 'applied') discountStatus.textContent = 'Discount code ' + data.discount.code + ' applied by Shopify.';
-    else if (data.discount?.status === 'invalid_or_inapplicable') discountStatus.textContent = 'Discount code not valid for this cart.';
-    else discountStatus.textContent = '';
+
     status.dataset.state=data.payment_reconciliation_ready?'verified':'waiting';
     status.textContent = data.total_estimated ?
       'Shopify total is estimated. Payment unavailable.' :
@@ -888,10 +880,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     }
     busy = true;
     const requestSequence=++quoteSequence;
-    setStatus('Checking shipping, tax and discounts with Shopify...');
-    apply.disabled = true;
+    setStatus('Checking shipping and tax with Shopify...');
     try {
-      const body = {...f,shippingHandles,discountCode:discountInput.value.trim()};
+      const body = {...f,shippingHandles,discountCode:''};
       const response = await fetch(window.location.pathname + window.location.search,{
         method:'POST',credentials:'same-origin',cache:'no-store',
         headers:{'Content-Type':'application/json'},
@@ -911,7 +902,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
          data.total_estimated===false && !(data.quote_blockers||[]).length){
         const verifiedKey=JSON.stringify({total:data.total_cents,
           buyer:{...fieldData(),...billingSnapshot()},shippingHandles:[...shippingHandles],
-          discount:discountInput.value.trim()});
+          discount:''});
         if(lastAutoPreparedQuoteKey!==verifiedKey){
           lastAutoPreparedQuoteKey=verifiedKey;
           queueMicrotask(()=>{
@@ -925,7 +916,6 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       setStatus('Unable to reach the Shopify delivery quote service.','error');
     } finally {
       busy = false;
-      apply.disabled = !!busy || !discountInput.value.trim();
       if(pendingQuote){pendingQuote=false;quote();}
     }
   }
@@ -940,7 +930,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     prepareInfo.textContent='Saving verified checkout intent in Shopify (no Whop payment)...';
     try {
       const body={...fieldData(),...billingSnapshot(),shippingHandles,
-        discountCode:discountInput.value.trim(),prepare_intent:true};
+        discountCode:'',prepare_intent:true};
       const resp=await fetch(window.location.pathname+window.location.search,{
         method:'POST',credentials:'same-origin',cache:'no-store',
         headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
@@ -1136,13 +1126,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     addressInput.addEventListener('blur',()=>{cancelLookup();setTimeout(()=>{if(document.activeElement!==addressInput)close();},150);});
     document.addEventListener('pointerdown',e=>{if(!wrap.contains(e.target)){cancelLookup();close();}});
   }
-  const syncDiscountButton=()=>{apply.disabled=busy || !discountInput.value.trim();};
-  discountInput.addEventListener('input',syncDiscountButton);
-  syncDiscountButton();
-  apply.addEventListener('click', () => {
-    if(!discountInput.value.trim())return;
-    invalidateQuote();shippingHandles=[];methods.clear();quote();
-  });
+  // End address autocomplete. Discount codes are disabled for this checkout.
   for (const selector of ['input[placeholder="ZIP code"]','select[aria-label="State"]']) {
     q(selector)?.addEventListener('change',() => {invalidateQuote();shippingHandles=[];methods.clear();quote();});
   }
@@ -1152,7 +1136,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       invalidateQuote();
       shippingHandles = [];
       methods.clear();
-      if (input !== discountInput && input !== zipInput) scheduleAutoQuote();
+      if (input !== zipInput) scheduleAutoQuote();
     });
   }
   if (complete(fieldData())) quote();
