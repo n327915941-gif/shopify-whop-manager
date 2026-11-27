@@ -23,6 +23,8 @@ on:
       - 'sandbox-variant-payment-readonly.js'
       - 'sandbox-variant-receipt-ledger.js'
       - 'sandbox-shopify-order-readiness.js'
+      - 'shopify-line-price-snapshot.js'
+      - 'tests/shopify-line-price-snapshot.mjs'
       - 'tests/sandbox-shopify-order-readiness.mjs'
       - 'tests/sandbox-variant-receipt-ledger.mjs'
       - 'whop-webhook-signature.js'
