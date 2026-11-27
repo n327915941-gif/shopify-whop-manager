@@ -6,6 +6,8 @@ const params=new URLSearchParams(location.search);
 const fromUrl=String(params.get('account')||'');
 const starting=/^biz_[A-Za-z0-9]{3,160}$/.test(fromUrl)?fromUrl:'';
 const initialAmount=Number(params.get('amount'));
+const embedded=params.get('embed')==='1';
+if(embedded)document.body.dataset.embed='true';
 function App(){
   const [account,setAccount]=useState(starting);
   const [entry,setEntry]=useState(starting);
@@ -13,6 +15,18 @@ function App(){
   const amount=Number.isSafeInteger(initialAmount)&&initialAmount>=100&&
     initialAmount<=10000000?initialAmount:5699;
   const valid=/^biz_[A-Za-z0-9]{3,160}$/.test(account);
+  if(embedded){
+    return <section className="embedded">
+      {valid?<PaymentElementPilot accountId={account}
+        estimatedAmountCents={amount}
+        onProviderState={e=>setStatus(e.complete?
+          'Whop card details are complete. Final Shopify total is not yet confirmed.':
+          'Secure Whop card fields are ready for input.')}/>:
+        <p role="status">Sandbox merchant configuration unavailable.</p>}
+      <p role="status" className="status">{valid?status:'Payment fields unavailable.'}</p>
+      <p className="foot">Card fields are securely hosted by Whop. Payment submission becomes available only after the Shopify order total is confirmed.</p>
+    </section>;
+  }
   return <main>
     <header><span>Shopify × Whop</span><span className="tag">SANDBOX · UI TEST</span></header>
     <section className="layout">
