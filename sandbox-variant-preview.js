@@ -13,10 +13,14 @@ export function previewSandboxVariant({storeId,store,profile,intentId,record}){
      intentId!=='ci_'+record.quote_hash.slice(0,56))
     return {ok:false,reason:'SANDBOX_VARIANT_IDENTITY_OR_STATE_INVALID'};
   const x=record;
+  // Checkout intent v2 omits duty_cents after quote verification.
+  // Missing means zero here because the intent writer rejected nonzero duties.
+  // Explicit nonzero, null, or invalid duty fields must still be rejected.
+  const duty=x.duty_cents===undefined?0:x.duty_cents;
   const values=[x.subtotal_cents,x.shipping_cents,x.tax_cents,
-    x.discount_cents,x.total_cents,x.duty_cents];
+    x.discount_cents,x.total_cents,duty];
   if(x.currency!=='USD'||values.some(n=>!Number.isSafeInteger(n)||n<0)||
-     x.duty_cents!==0||x.total_cents<1||x.total_cents>100000000||
+     duty!==0||x.total_cents<1||x.total_cents>100000000||
      x.subtotal_cents+x.shipping_cents+x.tax_cents-x.discount_cents!==x.total_cents||
      !Array.isArray(x.items)||!x.items.length)
     return {ok:false,reason:'SANDBOX_VARIANT_QUOTE_INVALID'};
