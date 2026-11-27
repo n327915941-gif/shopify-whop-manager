@@ -1196,6 +1196,30 @@ $('batch').onclick = async () => {
     }
   }
 };
+// Refresh the original manager tables and diagnostic store picker from the
+// confirmed non-secret snapshot without logging out or reloading the page.
+document.addEventListener('v27-config-confirmed',event=>{
+  if(!token||$('accounts').hidden)return;
+  const d=event.detail;
+  if(!Array.isArray(d?.stores)||!Array.isArray(d?.whops))return;
+  generation++;
+  const selected=$('healthStore').value;
+  $('healthStore').replaceChildren();
+  for(const store of d.stores.filter(x=>x.enabled===true)){
+    const option=document.createElement('option');
+    option.value=store.id;option.textContent=store.id+' | '+store.domain;
+    $('healthStore').append(option);
+  }
+  if([...$('healthStore').options].some(o=>o.value===selected))$('healthStore').value=selected;
+  $('healthStore').disabled=false;$('healthCheck').disabled=!$('healthStore').value;
+  renderLinks(d);render(d.stores,'shopify');render(d.whops,'whop');
+  $('sc').textContent=d.stores.length;$('wc').textContent=d.whops.length;
+  for(const [out,btn] of [['simulationOut','simulationCheck'],['paymentOut','paymentCheck'],['recordOut','recordCheck'],['previewOut','previewCheck'],['cartOut','cartCheck'],['batchOut','batch']]){
+    $(out).textContent='';$(out).hidden=true;$(btn).disabled=false;
+  }
+  $('healthOut').textContent='';$('healthOut').hidden=true;
+  $('healthStatus').textContent='账户配置已更新，请重新检测。';
+});
 $('login').onclick = async () => {
   const t = $('token').value || token;
   logout();
