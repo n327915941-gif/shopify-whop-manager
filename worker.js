@@ -1956,6 +1956,14 @@ export default {
             }
           }
         }catch{}
+        // A verified paid event may precede the token response's ledger CAS.
+        // Bounded retries here only re-read provider and ledger evidence.
+        if(result.retry_receipt_read===true&&
+           Number.isSafeInteger(message.attempts)&&message.attempts<5&&
+           typeof message.retry==='function'){
+          message.retry({delaySeconds:15});
+          continue;
+        }
         // No retries after a possible CAS write. Record only non-PII outcome.
         message.ack();
         console.log('[Whop Sandbox receipt]',{
@@ -2211,6 +2219,11 @@ export default {
          !/^ctok_[A-Za-z0-9]{1,160}$/.test(token))
         return reply({ok:false,reason:'PAYMENT_TOKEN_PROOF_OR_ID_INVALID',
           payment_attempted:false},400);
+      if(env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&
+         store.whop_sandbox_order_write_enabled===true&&
+         typeof env.WHOP_ORDER_QUEUE?.send!=='function')
+        return reply({ok:false,reason:'SANDBOX_ORDER_QUEUE_NOT_CONFIGURED',
+          payment_attempted:false,shopify_order_created:false},503);
       const outcome=await createSandboxPaymentFromToken({
         env,storeId:signed.store,store,profile,intentId,
         quoteProof:proof,confirmationToken:token
@@ -2310,6 +2323,11 @@ export default {
         // No Whop payment config is created and no Shopify order is written.
         // Never trust a browser-provided amount: only the server quote above.
         if(body?.prepare_intent===true){
+          if(env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&
+             store.whop_sandbox_order_write_enabled===true&&
+             typeof env.WHOP_ORDER_QUEUE?.send!=='function')
+            return reply({ok:false,reason:'SANDBOX_ORDER_QUEUE_NOT_CONFIGURED',
+              payment_attempted:false,shopify_order_created:false},503);
           const p=cfg.whops[store.whop_profile];
           const outcome=await prepareSandboxCheckoutIntent(env,{
             storeId:meta.store,store,profile:p,cart,quote:result,form:body
