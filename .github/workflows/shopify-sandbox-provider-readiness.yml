@@ -1,0 +1,83 @@
+name: Verify actual Shopify sandbox provider schema
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/shopify-sandbox-provider-readiness.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check configured test store's actual API scopes and schemas without creating orders
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os,json,re,urllib.request,urllib.error
+          def call(url,headers,body=None):
+              try:
+                  req=urllib.request.Request(url,headers=headers,data=json.dumps(body).encode() if body is not None else None)
+                  with urllib.request.urlopen(req,timeout=20) as res: return json.load(res)
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit('Provider API HTTP '+str(exc.code))
+              except Exception:
+                  raise SystemExit('Provider API read failed')
+          cf=call('https://api.cloudflare.com/client/v4/accounts/'+os.environ['CF_ACCOUNT']+'/workers/scripts/whop-to-shopify/settings',{'Authorization':'Bearer '+os.environ['CF_API_TOKEN']})
+          bindings={x['name']:x for x in cf.get('result',{}).get('bindings',[])}
+          if cf.get('success') is not True or bindings.get('SHOPIFY_STORES',{}).get('type')!='plain_text':
+              raise SystemExit('Unable to verify configured store')
+          stores=json.loads(bindings['SHOPIFY_STORES']['text'])
+          candidates=[(k,v) for k,v in stores.items() if v.get('enabled') is True and v.get('whop_embed_test_enabled') is True]
+          if len(candidates)!=1: raise SystemExit('Exactly one test store required')
+          sid,s=candidates[0]
+          if not re.fullmatch(r'[a-z0-9-]+\.myshopify\.com',s.get('domain','')): raise SystemExit('Invalid test store domain')
+          host='https://'+s['domain']
+          auth=call(host+'/admin/oauth/access_token',{'Content-Type':'application/json'},{'grant_type':'client_credentials','client_id':s['client_id'],'client_secret':s['client_secret']})
+          token=auth.get('access_token')
+          if not token: raise SystemExit('Shopify authentication unavailable')
+          ah={'Content-Type':'application/json','X-Shopify-Access-Token':token}
+          sf={'Content-Type':'application/json'}
+          if s.get('storefront_access_token'): sf['X-Shopify-Storefront-Access-Token']=s['storefront_access_token']
+          def gql(path,headers,query,variables={}):
+              data=call(host+path,headers,{'query':query,'variables':variables})
+              if data.get('errors') or not data.get('data'): raise SystemExit('Provider GraphQL introspection or read rejected')
+              return data['data']
+          admin='/admin/api/2026-10/graphql.json'
+          storefront='/api/2026-10/graphql.json'
+          shop=gql(admin,ah,'{ shop { currencyCode } currentAppInstallation { accessScopes { handle } } }')
+          scopes={x['handle'] for x in shop['currentAppInstallation']['accessScopes']}
+          print('shop_currency_USD:',shop['shop']['currencyCode']=='USD')
+          required={'read_orders','write_orders','write_draft_orders'}
+          print('required_order_scopes_present:',required.issubset(scopes))
+          print('missing_scopes:',','.join(sorted(required-scopes)) or 'none')
+          types={
+            'OrderCreateOrderInput':['lineItems','shippingLines','taxLines','discountCode','transactions','test','financialStatus'],
+            'OrderCreateTaxLineInput':['rate','title','priceSet'],
+            'OrderCreateDiscountCodeInput':['itemFixedDiscountCode'],
+            'OrderCreateFixedDiscountCodeAttributesInput':['code','amountSet'],
+            'OrderCreateOrderTransactionInput':['test','amountSet','kind','status','gateway'],
+            'OrderCreateLineItemInput':['variantId','quantity','priceSet','requiresShipping'],
+            'OrderCreateShippingLineInput':['title','priceSet'],
+            'CalculatedDraftOrder':['taxLines','discountCodes','totalTaxSet','totalDiscountsSet'],
+            'DraftOrderInput':['discountCodes','acceptAutomaticDiscounts'],
+            'Order':['id','test','displayFinancialStatus','totalPriceSet','totalTaxSet','totalDiscountsSet'],
+          }
+          def verify(path,headers,types):
+              query='query { '+ ' '.join('t'+str(i)+': __type(name:'+json.dumps(t)+') { fields { name } inputFields { name } }' for i,t in enumerate(types))+' }'
+              result=gql(path,headers,query)
+              missing=[]
+              for i,(t,expected) in enumerate(types.items()):
+                  x=result.get('t'+str(i)) or {}
+                  names={v['name'] for v in (x.get('fields') or x.get('inputFields') or [])}
+                  missing.extend(t+'.'+k for k in expected if k not in names)
+              return missing
+          missing=verify(admin,ah,types)
+          missing+=verify(storefront,sf,{'CartCodeDiscountAllocation':['code','discountedAmount','sourceDiscountApplication'],'BaseCartDiscountApplication':['value'],'CartDeliveryGroup':['discountAllocations'],'CartCost':['totalTaxAmount','totalDutyAmount']})
+          print('missing_schema_fields:',','.join(missing) or 'none')
+          if missing or not required.issubset(scopes) or shop['shop']['currencyCode']!='USD': raise SystemExit('Actual Shopify sandbox provider requirements are incomplete')
+          print('actual_shopify_schema_and_scopes_verified: True')
+          PY
