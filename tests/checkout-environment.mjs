@@ -61,3 +61,41 @@ assert.match(csp,/frame-src https:\/\/whop-payment-element-preview\.n327915941\.
 assert.match(csp,/frame-ancestors 'none';/);
 assert.match(csp,/form-action 'none'/);
 console.log('PASS manager CSP permits the isolated component host only');
+
+// Password setup/reset must never write the plaintext or replace ADMIN_TOKEN.
+const {managerAuth,verifyManagerSession}=await import('../manager-auth.js');
+const authEnv={...qaEnv,CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),CLOUDFLARE_MANAGEMENT_TOKEN:'t'.repeat(40),
+ ADDRESS_LOOKUP_LIMITER:{limit:async()=>({success:true})}};
+const authReq=(op,body,token)=>new Request('https://worker.test/admin/auth/'+op,{method:'POST',
+ headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+let savedVerifier,writes=0;
+const fakeSave=async(url,opts)=>{
+ assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+'a'.repeat(32)+'/workers/scripts/whop-to-shopify/secrets');
+ const b=JSON.parse(opts.body);
+ assert.equal(b.name,'ADMIN_PASSWORD_VERIFIER');assert.equal(b.type,'secret_text');
+ assert.match(b.text,/^v1:[0-9a-f]{32}:[0-9a-f]{64}$/);
+ savedVerifier=b.text;writes++;return Response.json({success:true});
+};
+const pwd='unit-test-passphrase-2026';
+assert.equal((await managerAuth(authReq('recover',{proof:'bad',new_password:pwd}),authEnv,'recover',fakeSave)).status,401);
+assert.equal(writes,0);
+assert.equal((await managerAuth(authReq('recover',{proof:qaAdmin,new_password:pwd}),authEnv,'recover',fakeSave)).status,200);
+assert.equal(writes,1);assert.ok(!savedVerifier.includes(pwd));
+const setEnv={...authEnv,ADMIN_PASSWORD_VERIFIER:savedVerifier};
+assert.equal((await managerAuth(authReq('login',{password:'incorrect-password'}),setEnv,'login',fakeSave)).status,401);
+assert.equal((await managerAuth(authReq('login',{password:pwd}),{...setEnv,ADDRESS_LOOKUP_LIMITER:undefined},'login',fakeSave)).status,429);
+const login=await managerAuth(authReq('login',{password:pwd}),setEnv,'login',fakeSave);
+assert.equal(login.status,200);const {session_token}=await login.json();
+assert.notEqual(session_token,qaAdmin);assert.equal(await verifyManagerSession(setEnv,session_token),true);
+assert.equal(await verifyManagerSession(setEnv,session_token+'0'),false);
+const managerConfig=await worker.fetch(new Request('https://worker.test/admin/config',{headers:{Authorization:'Bearer '+session_token}}),setEnv);
+assert.equal(managerConfig.status,200);
+assert.equal((await managerAuth(authReq('change',{proof:pwd,new_password:'changed-test-passphrase'},session_token),setEnv,'change',fakeSave)).status,200);
+assert.equal(await verifyManagerSession({...setEnv,ADMIN_PASSWORD_VERIFIER:savedVerifier},session_token),false);
+console.log('PASS manager password setup, recovery, rate limiting, session authentication and password-change invalidation');
+const qaSyncEnv={...qaEnv,SHOPIFY_STORES:JSON.stringify({store_01:{...qaStore,whop_embed_test_plan_id:'plan_QA123'}}),WHOP_ORDER_QUEUE:{send:async()=>{throw Error('must never send');}}};
+const syncUrl='https://worker.test/admin/order-sync-qa?store_id=store_01&global=true&import=true&webhook=true';
+const syncRes=await worker.fetch(new Request(syncUrl,{headers:{Authorization:'Bearer '+qaAdmin}}),qaSyncEnv);
+assert.equal(syncRes.status,200);const syncData=await syncRes.json();
+assert.equal(syncData.simulated_ready,true);assert.equal(syncData.actual_configuration_changed,false);assert.equal(syncData.queue_message_sent,false);assert.equal(syncData.order_created,false);
+console.log('PASS simulated sync toggles do not write configuration, enqueue messages or create orders');
