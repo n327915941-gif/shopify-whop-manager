@@ -21,12 +21,36 @@ const allowedParentOrigin=(()=>{
 })();
 function App(){
   const [buyerDetails,setBuyerDetails]=useState(null);
+  const [verifiedAmountCents,setVerifiedAmountCents]=useState(null);
+  const [verifiedIntent,setVerifiedIntent]=useState(null);
+  const [tokenSubmitted,setTokenSubmitted]=useState(false);
   React.useEffect(()=>{
     if(!embedded||!allowedParentOrigin||window.parent===window)return;
     const receive=event=>{
       if(event.origin!==allowedParentOrigin||
-         event.source!==window.parent||
-         event.data?.kind!=='shopify-whop-buyer-details-v1'||
+         event.source!==window.parent)return;
+      if(event.data?.kind==='shopify-whop-verified-amount-reset-v1'){
+        setVerifiedAmountCents(null);
+        setVerifiedIntent(null);
+        setTokenSubmitted(false);
+        return;
+      }
+      if(event.data?.kind==='shopify-whop-verified-amount-v1'){
+        const cents=event.data.amount_cents;
+        if(!/^ci_[a-f0-9]{56}$/.test(String(event.data.intent_id||''))||
+           !Number.isSafeInteger(cents)||cents<100||cents>10000000)return;
+        setVerifiedAmountCents(cents);
+        setVerifiedIntent(event.data.intent_id);
+        setTokenSubmitted(false);
+        return;
+      }
+      if(event.data?.kind==='shopify-whop-token-result-v1'){
+        setStatus(event.data.ok===true?
+          'Sandbox payment submitted. Waiting for independent receipt verification.':
+          'Sandbox payment outcome requires review. Do not retry this payment.');
+        return;
+      }
+      if(event.data?.kind!=='shopify-whop-buyer-details-v1'||
          typeof event.data?.billingSameAsShipping!=='boolean')return;
       const raw=event.data.buyer;
       if(!raw||typeof raw!=='object')return;
@@ -56,7 +80,17 @@ function App(){
     return <section className="embedded">
       {valid?<PaymentElementPilot accountId={account}
         estimatedAmountCents={amount}
+        verifiedAmountCents={verifiedAmountCents}
         checkoutBuyer={buyerDetails}
+        disabledByParent={tokenSubmitted}
+        onConfirmationToken={verifiedIntent?async token=>{
+          if(tokenSubmitted)throw Error('Sandbox payment already submitted');
+          setTokenSubmitted(true);
+          window.parent.postMessage({
+            kind:'shopify-whop-confirmation-token-v1',
+            intent_id:verifiedIntent,confirmation_token:token
+          },allowedParentOrigin);
+        }:null}
         onProviderState={e=>setStatus(e.complete?
           'Whop card details are complete. Final Shopify total is not yet confirmed.':
           'Secure Whop card fields are ready for input.')}/>:
