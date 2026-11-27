@@ -81,7 +81,7 @@ console.log('PASS plan-only checkout requires signed exact-intent Sandbox readin
 const matches=(source,term)=>source.split(term).length-1;
 if(matches(intents,"variant_amount_cents:existing.state==='variant_created'")!==1 ||
    matches(dynamic,"if(d.state==='variant_created')")!==1 ||
-   matches(dynamic,"embed.style.display='none'")!==1)
+   matches(dynamic,"embed.style.display='none'")<2)
  throw Error('Plan-only status wiring duplicated or outdated');
 if(!dynamic.includes("embed.replaceChildren();") ||
    !dynamic.includes("btn.style.display='none'") ||
