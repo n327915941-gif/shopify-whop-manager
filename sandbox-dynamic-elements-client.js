@@ -19,8 +19,9 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
   notice.textContent='The independent $1 Whop test is not payment for Shopify items.';
   shell.append(btn,notice);
   payment.insertBefore(shell,embed);
-  let current=null,mounted=false;
+  let current=null,mounted=false,readinessGeneration=0;
   const clear=()=>{
+    readinessGeneration++;
     current=null;mounted=false;btn.disabled=false;btn.style.display='none';
     const active=embed.querySelector('#shopify-cart-dynamic-whop-elements');
     if(active)embed.replaceChildren();
@@ -28,23 +29,55 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
     notice.textContent='Shopify details changed. Reverify final price and checkout intent.';
   };
   window.addEventListener('shopify-dynamic-quote-invalidated',clear);
-  window.addEventListener('shopify-dynamic-intent-ready',event=>{
+  window.addEventListener('shopify-dynamic-intent-ready',async event=>{
     const d=event.detail||{};
     clear();
     if(d.state==='variant_created'){
-      const verified=/^ci_[a-f0-9]{56}$/.test(d.intent_id||'')&&
+      // Never trust browser event data as payment authorization.
+      // Re-read the Shopify ledger and Whop Plan using signed App Proxy.
+      embed.replaceChildren();
+      embed.style.display='none';
+      const generation=readinessGeneration;
+      const identityValid=/^ci_[a-f0-9]{56}$/.test(d.intent_id||'')&&
         /^plan_[A-Za-z0-9]+$/.test(d.sandbox_variant_id||'')&&
         Number.isSafeInteger(d.amount_cents)&&d.amount_cents>0&&
         d.variant_amount_cents===d.amount_cents&&d.currency==='USD';
-      if(verified){
-        // The legacy independent one-dollar test is not this cart's payment.
-        embed.replaceChildren();
-        embed.style.display='none';
-        notice.textContent='Sandbox Plan '+d.sandbox_variant_id+
-          ' is linked to this cart for USD '+(d.amount_cents/100).toFixed(2)+
-          '. Payment disabled until independent receipt binding is complete.';
-      }else{
-        notice.textContent='Saved Sandbox Plan cannot be verified. Do not pay or recreate.';
+      if(!identityValid||!d.buyer||!Array.isArray(d.shippingHandles)){
+        notice.textContent='Saved Sandbox Plan cannot be matched to current checkout. Do not pay or recreate.';
+        return;
+      }
+      notice.textContent='Checking this exact Shopify cart, buyer, shipping choice and Whop Sandbox Plan…';
+      try{
+        const url=new URL(location.href);
+        url.pathname='/a/checkouts/proxy/sandbox-variant-ready';
+        const response=await fetch(url.pathname+url.search,{
+          method:'POST',cache:'no-store',credentials:'same-origin',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({intent_id:d.intent_id,
+            buyer:{...d.buyer,shippingHandles:d.shippingHandles}})
+        });
+        const result=await response.json();
+        if(generation!==readinessGeneration)return;
+        if(!response.ok||result.ok!==true||result.sandbox!==true||
+           result.plan_id!==d.sandbox_variant_id||
+           result.amount_cents!==d.amount_cents||result.currency!=='USD'){
+          notice.textContent='Sandbox payment unavailable: '+
+            String(result.reason||result.error||response.status)+
+            '. No payment attempted; do not reuse a Plan from a different ci_.';
+          return;
+        }
+        current={intent:result.intent_id,plan:result.plan_id,
+          checkout:null,amount:result.amount_cents};
+        embed.style.display='';
+        btn.style.display='block';
+        btn.textContent='Load $'+(result.amount_cents/100).toFixed(2)+
+          ' Whop Sandbox checkout (test only)';
+        notice.textContent='Shopify cart, buyer and $'+
+          (result.amount_cents/100).toFixed(2)+
+          ' USD Whop Sandbox Plan verified. You may load the official test payment form. Shopify order creation is disabled.';
+      }catch{
+        if(generation===readinessGeneration)
+          notice.textContent='Unable to independently verify Sandbox Plan. No payment attempted.';
       }
       return;
     }
@@ -110,14 +143,18 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
         notice.textContent='Sandbox payment receipt '+paymentId+' received. Checking amount and cart binding…';
         try{
           const url=new URL(location.href);
-          url.pathname='/a/checkouts/proxy/dynamic-sandbox-receipt';
+          url.pathname=d.checkout?
+            '/a/checkouts/proxy/dynamic-sandbox-receipt':
+            '/a/checkouts/proxy/sandbox-variant-receipt';
           const response=await fetch(url.pathname+url.search,{
             method:'POST',cache:'no-store',credentials:'same-origin',
             headers:{'Content-Type':'application/json'},
             body:JSON.stringify({intent_id:d.intent,payment_id:paymentId})
           });
           const detail=await response.json();
-          if(response.ok&&detail.ok===true&&detail.verified===true){
+          if(response.ok&&detail.ok===true&&
+             (detail.verified===true||detail.receipt_recorded===true||
+              detail.reused===true)){
             notice.textContent='Sandbox payment independently verified: '+paymentId+
               ' for $'+(detail.amount_cents/100).toFixed(2)+
               ' USD. Shopify order NOT created; automatic order sync remains disabled.';
