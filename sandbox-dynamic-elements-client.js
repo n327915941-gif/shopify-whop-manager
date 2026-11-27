@@ -41,6 +41,9 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
     const active=embed.querySelector('#shopify-cart-dynamic-whop-elements');
     if(active)embed.replaceChildren();
     embed.style.display='none';
+    // Reopen the genuine input-only Whop iframe while a new exact Shopify
+    // quote and payable Plan are being verified. Never leave a blank card area.
+    if(earlyProviderCard)earlyProviderCard.style.display='';
     shell.style.display='none';
     notice.textContent='';
   };
