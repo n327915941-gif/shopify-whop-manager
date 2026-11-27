@@ -154,16 +154,15 @@ if(dynamic.includes("notice.textContent='The independent $1 Whop test")||
  throw Error('Buyer payment must hide old test messaging and empty checkout placeholders');
 console.log('PASS unverified checkout hides $1 text and empty card surface');
 
-if(!worker.includes('id="shopify-card-preview"')||
-   !worker.includes('class="card-preview-field"')||
-   !worker.includes('https://cdn.whop.com/elements/amber/elements.js')||
-   !dynamic.includes("const cardPreview=document.querySelector('#shopify-card-preview')")||
+if(worker.includes('id="shopify-card-preview"')||
+   worker.includes('class="card-preview-field"')||
+   dynamic.includes('cardPreview')||
    !dynamic.includes('preloadWhopSdk();')||
-   !dynamic.includes("if(cardPreview)cardPreview.style.display='none'")||
-   !dynamic.includes("if(cardPreview)cardPreview.style.display='block'")||
-   !dynamic.includes("result.plan_id!==d.sandbox_variant_id"))
- throw Error('Card preview must display on initial HTML and switch to verified provider-only fields');
-console.log('PASS credit card UI visible at initial render, SDK preloaded and provider mount gated by matching plan');
+   !dynamic.includes("result.plan_id!==d.sandbox_variant_id")||
+   !dynamic.includes("checkout.create({")||
+   !dynamic.includes("checkout.create('checkout').mount("))
+ throw Error('Only genuine Whop payment fields may be mounted; fake card fields are forbidden');
+console.log('PASS fake card fields removed, genuine Whop Elements mounted after exact plan validation');
 
 if(client.includes("paymentHint.textContent='Step 1:")||
    !client.includes("status.style.display='none';")||
