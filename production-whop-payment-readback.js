@@ -1,17 +1,12 @@
 // Read-only provider evidence for an authorized production payment integration.
 // Does not create or confirm payments, register Shopify transactions, or enable checkout.
+import {checkoutEnvironment,whopApiBase,usdPresentmentCents} from './checkout-environment.js';
 const id=(prefix,v)=>typeof v==='string'&&new RegExp('^'+prefix+'_[A-Za-z0-9]{1,100}$').test(v);
-function cents(money){
-  if(typeof money?.currency!=='string'||money.currency.toUpperCase()!=='USD')return null;
-  const raw=String(money.amount??'');
-  if(!/^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?$/.test(raw))return null;
-  const [whole,fraction='']=raw.split('.');
-  return Number(whole)*100+Number(fraction.padEnd(2,'0'));
-}
+const cents=usdPresentmentCents;
 export async function inspectProductionWhopPayment({profile,expected},fetcher=fetch){
   const denied=(reason,extra={})=>({ok:false,reason,read_only:true,payment_attempted:false,
     order_created:false,checkout_enabled:false,...extra});
-  if(profile?.enabled!==true||profile.sandbox!==false||
+  if(profile?.enabled!==true||checkoutEnvironment(profile)!=='production'||
      !id('biz',profile.account_id)||!id('prod',profile.product_id)||
      typeof profile.api_key!=='string'||!profile.api_key)
     return denied('EXPLICIT_PRODUCTION_ACCOUNT_REQUIRED');
@@ -23,7 +18,7 @@ export async function inspectProductionWhopPayment({profile,expected},fetcher=fe
      expected.amount_cents<1||expected.amount_cents>100000000)
     return denied('TRUSTED_PAYMENT_REFERENCE_REQUIRED');
   try{
-    const response=await fetcher('https://api.whop.com/api/v1/payments/'+encodeURIComponent(expected.payment_id),{
+    const response=await fetcher(whopApiBase(profile,'production')+'/payments/'+encodeURIComponent(expected.payment_id),{
       method:'GET',redirect:'error',signal:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}
     });
