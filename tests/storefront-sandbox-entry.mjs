@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {Script,createContext} from 'node:vm';
 const source=readFileSync(new URL('../extensions/storefront-extension/assets/storefront.js',import.meta.url),'utf8');
 const flush=()=>new Promise(resolve=>setTimeout(resolve,0));
-function simulation({requested=true,ready=true,cartOk=true,production=false,qa=false,merchant=false,merchantValid=true}={}){
+function simulation({requested=true,ready=true,cartOk=true,production=false,qa=false,merchant=false,merchantValid=true,fragment=false,storageBlocked=false}={}){
   const handlers={},navigations=[],notices=[],requests=[];
   const ticket='mp1.1234567890.'+'a'.repeat(32)+'.'+'b'.repeat(64);
   let resolveDiagnostic;
@@ -16,7 +16,7 @@ function simulation({requested=true,ready=true,cartOk=true,production=false,qa=f
     addEventListener:(k,f)=>{(handlers[k]??=[]).push(f);},
     dispatchEvent(){},querySelectorAll:s=>s==='[data-storefront-manager]'?[element]:[],
     querySelector:()=>null,createElement:makeNode};
-  const window={location:{assign:url=>navigations.push(url)}};
+  const window={location:{assign:url=>navigations.push(url)},addEventListener:(k,f)=>{(handlers[k]??=[]).push(f);}};
   const fetch=async url=>{
     requests.push(url);
     if(url.includes('/diagnostic'))return diagnostic;
@@ -24,9 +24,9 @@ function simulation({requested=true,ready=true,cartOk=true,production=false,qa=f
     assert.equal(url,'/cart.js');
     return {ok:cartOk,json:async()=>({currency:'USD',total_price:6499,items:[{variant_id:123,quantity:1}]})};
   };
-  new Script(source).runInContext(createContext({document,window,location:{pathname:'/cart',hash:qa?'#production-checkout-qa':''},fetch,console,
+  new Script(source).runInContext(createContext({document,window,location:{pathname:'/cart',hash:fragment?'#merchant-preview='+ticket:qa?'#production-checkout-qa':'',search:''},fetch,console,
     Element:E,HTMLAnchorElement:class{},HTMLFormElement:class{},MutationObserver:class{observe(){}},
-    sessionStorage:{getItem:()=>merchant?ticket:null,removeItem(){}},
+    sessionStorage:{getItem:()=>{if(storageBlocked)throw Error('blocked');return merchant?ticket:null;},setItem(){if(storageBlocked)throw Error('blocked');},removeItem(){}},history:{replaceState(){}},
     requestAnimationFrame:f=>f(),CustomEvent:class{},AbortSignal,TextEncoder,btoa}));
   const click=()=>{
     const button={name:'checkout',closest:()=>button};
@@ -36,7 +36,7 @@ function simulation({requested=true,ready=true,cartOk=true,production=false,qa=f
   };
   const finish=()=>resolveDiagnostic({ok:true,headers:{get:()=> 'application/json'},text:async()=>JSON.stringify({
     proxy_verified:true,shop:'test.myshopify.com',sandbox_checkout_ready:ready,whop_binding_enabled:true,checkout_environment:production?'production':'sandbox',production_checkout_enabled:false})});
-  return {click,finish,navigations,notices,requests};
+  return {click,finish,navigations,notices,requests,restore:()=>{for(const f of handlers.pageshow||[])f({persisted:true});}};
 }
 const early=simulation();
 assert.equal(early.click().prevented,true,'quick click waits for readiness');
@@ -73,3 +73,15 @@ for(const merchantValid of [true,false]){
  if(merchantValid)assert.match(x.navigations[0],/^\/a\/checkouts\/proxy\/merchant-preview\?preview_ticket=mp1\./);
 }
 console.log('PASS only verified merchant preview capability permits read-only navigation; ordinary Production checkout unchanged');
+
+const direct=simulation({requested:false,ready:false,production:true,fragment:true,storageBlocked:true});
+direct.finish();await flush();await flush();
+assert.equal(direct.click().prevented,true,'valid URL ticket works even when session storage is blocked');
+await flush();await flush();
+assert.match(direct.navigations[0],/^\/a\/checkouts\/proxy\/merchant-preview\?/);
+direct.restore();direct.click();await flush();await flush();
+assert.equal(direct.navigations.length,2,'back-forward cache does not retain the navigation lock');
+const inconsistent=simulation({requested:true,ready:true,production:true});
+inconsistent.finish();await flush();
+assert.notEqual(inconsistent.click().prevented,true,'Production never follows a Sandbox readiness flag');
+console.log('PASS Production merchant preview fragment, blocked storage, and back-button recovery');
