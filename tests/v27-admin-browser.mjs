@@ -89,6 +89,43 @@ try{
  await page.locator('#v27logout').click();
  assert.equal(await page.locator('#v27-auth-section').isVisible(),true,'show login after logout');
  console.log('PASS: dashboard simple and professional views, login auto hidden, session preserved, logout, write disabled without separate token');
+ // Emulate Cloudflare accepting a write before all Worker instances observe it.
+ let mutationCount=0,readbacks=0;
+ await page.route('**/admin/credentials/status',route=>route.fulfill({json:{write_enabled:true}}));
+ await page.route('**/admin/credentials/inventory',async route=>{
+   const response=await route.fetch(),data=await response.json();
+   if(mutationCount&&++readbacks>=3){
+     const entry=data.whops.find(x=>x.id==='whop_01');
+     entry.fields.sandbox={configured:true,value:false};
+     entry.revision='a'.repeat(64);
+   }
+   await route.fulfill({response,json:data});
+ });
+ await page.route('**/admin/credentials/upsert',async route=>{
+   const body=route.request().postDataJSON();
+   assert.equal(body.kind,'whop');assert.equal(body.id,'whop_01');
+   assert.deepEqual(body.patch,{sandbox:false});
+   mutationCount++;
+   await route.fulfill({json:{success:true,id:'whop_01',expected_revision:'a'.repeat(64)}});
+ });
+ page.on('dialog',dialog=>dialog.accept());
+ await page.locator('#token').fill(admin);
+ await page.locator('#login').click();
+ await page.locator('body[data-v27-logged-in="true"]').waitFor({timeout:10000});
+ await page.getByRole('tab',{name:/账户密钥|密钥与备注/}).click();
+ await page.locator('#v27kind').selectOption('whop');
+ await page.locator('#v27id').selectOption('whop_01');
+ await page.locator('#v27field').selectOption('sandbox');
+ await page.locator('#v27keyvalue').fill('false');
+ await page.locator('#v27confirm').fill('whop_01');
+ const initialUrl=page.url();
+ await page.locator('#v27save').click();
+ await page.waitForFunction(()=>document.getElementById('v27message').textContent.includes('已确认新配置生效'),null,{timeout:15000});
+ assert.equal(page.url(),initialUrl);
+ assert.equal(mutationCount,1);
+ assert.ok(readbacks>=3);
+ assert.match(await page.locator('#v101fields').textContent(),/sandbox当前值：false/);
+ console.log('PASS delayed credential propagation: one write, repeated readback, exact confirmed revision and no reload');
  await page.close();
 }finally{
  if(browser)await browser.close();
