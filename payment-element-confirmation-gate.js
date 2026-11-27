@@ -25,7 +25,7 @@ export function inspectPaymentElementConfirmation({
   if(intent.state==='variant_payment_verified'||
      intent.state==='order_create_preparing'||intent.state==='order_created')
     return denied('PAYMENT_ALREADY_RECORDED_NO_RETRY');
-  if(!['quoted','variant_created'].includes(intent.state))
+  if(intent.state!=='variant_created')
     return denied('INTENT_NOT_AVAILABLE_FOR_PAYMENT_CONFIRMATION');
   if(!Number.isSafeInteger(nowSeconds)||nowSeconds<=0)
     return denied('CLOCK_INVALID');
