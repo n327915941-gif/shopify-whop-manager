@@ -41,7 +41,39 @@ export async function auditSandboxPayment({storeId,store,profile,intentId},fetch
       p.variant_id===r.variant_id&&/^pay_[A-Za-z0-9]+$/.test(p.id||''));
     const code=v=>typeof v==='string'&&/^[a-z_]{1,60}$/.test(v)?v:null;
     const money=m=>m?.currency==='usd'&&/^\d{1,9}(?:\.\d{1,2})?$/.test(String(m.amount))?String(m.amount):null;
-    return {ok:true,...base,matched_count:rows.length,has_more:data.page_info?.has_next_page===true,
+    let chargePermission={verified:false,allowed:null,http_status:null};
+    try{
+      const permissionUrl=new URL('https://sandbox-api.whop.com/api/v1/permissions');
+      permissionUrl.searchParams.set('resource_id',profile.account_id);
+      permissionUrl.searchParams.set('actions','payment:charge');
+      const permissionResponse=await fetcher(permissionUrl.toString(),{
+        method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
+        headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
+          'Api-Version-Date':'2026-11-25'}});
+      chargePermission.http_status=permissionResponse.status;
+      if(permissionResponse.ok){
+        const p=await permissionResponse.json();
+        // Return only explicit decisions associated with this permission.
+        // Never expose an API key, account resource, or arbitrary provider values.
+        const decisions=[];
+        function visit(v,depth=0){
+          if(!v||typeof v!=='object'||depth>5)return;
+          if(typeof v['payment:charge']==='boolean')decisions.push(v['payment:charge']);
+          if([v.action,v.permission,v.name].includes('payment:charge')){
+            for(const key of ['allowed','has_permission','authorized','granted','enabled','has_access'])
+              if(typeof v[key]==='boolean')decisions.push(v[key]);
+          }
+          if(Array.isArray(v)){for(const x of v)visit(x,depth+1);}
+          else for(const key of ['data','permissions','actions','results','result'])visit(v[key],depth+1);
+        }
+        visit(p);
+        if(decisions.length&&decisions.every(x=>x===decisions[0])){
+          chargePermission.verified=true;chargePermission.allowed=decisions[0];
+        }
+        chargePermission.response_keys=Object.keys(p||{}).filter(k=>['data','permissions','actions','results','result','payment:charge','allowed','has_permission','authorized','granted'].includes(k));
+      }
+    }catch{}
+    return {ok:true,...base,charge_permission:chargePermission,matched_count:rows.length,has_more:data.page_info?.has_next_page===true,
       payments:rows.slice(0,10).map(p=>({id:p.id,status:code(p.status),substatus:code(p.substatus),
         amount:money(p.presentment_total),charged:money(p.amount_charged),
         intent_metadata_matches:p.metadata?.shopify_intent_id===intentId,
