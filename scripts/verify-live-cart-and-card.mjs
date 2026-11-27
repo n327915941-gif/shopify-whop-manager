@@ -155,7 +155,7 @@ try{
   await addrPage.route('**/*',route=>route.abort());
   await addrPage.setContent('<div class="left"><label><input placeholder="Address"></label><input placeholder="Apartment, suite, etc."><input placeholder="City"><select aria-label="State"><option value="">Select</option><option value="NM">NM</option><option value="CA">CA</option></select><input placeholder="ZIP code"><p id="hint"></p></div>');
   const addrStart=source.indexOf('  // Address paste suggestions');
-  const addrEnd=source.indexOf('  const syncDiscountButton=',addrStart);
+  const addrEnd=source.indexOf('  // End address autocomplete.',addrStart);
   if(addrStart<0||addrEnd<=addrStart)fail('ADDRESS_UI_MISSING');
   await addrPage.evaluate(code=>{
     const q=s=>document.querySelector(s),zipInput=q('[placeholder="ZIP code"]'),zipHint=q('#hint');
@@ -200,6 +200,10 @@ try{
   const data=Buffer.from(JSON.stringify(payload)).toString('base64');
   await page.goto(host+'/a/checkouts/proxy/checkout?data='+encodeURIComponent(data),{waitUntil:'domcontentloaded'});
   if(new URL(page.url()).pathname!=='/a/checkouts/proxy/checkout')fail('SIGNED_PREVIEW_UNAVAILABLE');
+  if(await page.locator('input[placeholder="Discount code"],#v26-apply,.shell .discount').count())fail('DISABLED_COUPON_CONTROLS_PRESENT');
+  const couponAttempt=await context.request.post(page.url(),{data:{discountCode:'QA_DISABLED',prepare_intent:true}});
+  if(couponAttempt.status()!==422||(await couponAttempt.json()).reason!=='DISCOUNT_CODES_DISABLED')fail('DISABLED_COUPON_NOT_REJECTED');
+  console.log('checkout_coupon_disabled_verified: true');
   await page.locator('#shopify-early-provider-card iframe').waitFor({timeout:30000});
   const frameSrc=await page.locator('#shopify-early-provider-card iframe').getAttribute('src');
   const preview=new URL(frameSrc);
