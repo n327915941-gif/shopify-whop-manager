@@ -19,6 +19,7 @@ check('sandbox-variant-receipt-ledger.js');
 check('sandbox-shopify-order-readiness.js');
 check('shopify-line-price-snapshot.js');
 check('sandbox-variant-buyer-ready.js');
+check('sandbox-variant-webhook-receipt.js');
 check('whop-webhook-signature.js');
 check('whop-order-webhook-gate.js');
 const whop=check('whop-dynamic-checkout.js');
@@ -132,3 +133,5 @@ if(!worker.includes("u.pathname==='/proxy/sandbox-variant-ready'")||
  throw Error('Dynamic Sandbox Plan signed buyer/receipt flow is not connected');
 console.log('PASS signed buyer Plan checkout and receipt routes are connected');
 await import('../tests/sandbox-variant-buyer-ready.mjs');
+
+await import('../tests/sandbox-variant-webhook-receipt.mjs');
