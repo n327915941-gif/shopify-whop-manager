@@ -3,8 +3,9 @@ import {readFileSync} from 'node:fs';
 import {Script,createContext} from 'node:vm';
 const source=readFileSync(new URL('../extensions/storefront-extension/assets/storefront.js',import.meta.url),'utf8');
 const flush=()=>new Promise(resolve=>setTimeout(resolve,0));
-function simulation({requested=true,ready=true,cartOk=true,production=false,qa=false}={}){
+function simulation({requested=true,ready=true,cartOk=true,production=false,qa=false,merchant=false,merchantValid=true}={}){
   const handlers={},navigations=[],notices=[],requests=[];
+  const ticket='mp1.1234567890.'+'a'.repeat(32)+'.'+'b'.repeat(64);
   let resolveDiagnostic;
   const diagnostic=new Promise(resolve=>{resolveDiagnostic=resolve;});
   class E {}
@@ -19,11 +20,13 @@ function simulation({requested=true,ready=true,cartOk=true,production=false,qa=f
   const fetch=async url=>{
     requests.push(url);
     if(url.includes('/diagnostic'))return diagnostic;
+    if(url.startsWith('/a/checkouts/proxy/merchant-preview?preview_ticket='))return {ok:merchantValid,json:async()=>({merchant_preview_ready:merchantValid,payment_enabled:false})};
     assert.equal(url,'/cart.js');
     return {ok:cartOk,json:async()=>({currency:'USD',total_price:6499,items:[{variant_id:123,quantity:1}]})};
   };
   new Script(source).runInContext(createContext({document,window,location:{pathname:'/cart',hash:qa?'#production-checkout-qa':''},fetch,console,
     Element:E,HTMLAnchorElement:class{},HTMLFormElement:class{},MutationObserver:class{observe(){}},
+    sessionStorage:{getItem:()=>merchant?ticket:null,removeItem(){}},
     requestAnimationFrame:f=>f(),CustomEvent:class{},AbortSignal,TextEncoder,btoa}));
   const click=()=>{
     const button={name:'checkout',closest:()=>button};
@@ -60,3 +63,13 @@ for(const qa of [false,true]){
  assert.equal(x.navigations.length,0);
 }
 console.log('PASS retired Production QA fragment leaves native checkout unchanged');
+
+for(const merchantValid of [true,false]){
+ const x=simulation({requested:false,ready:false,production:true,merchant:true,merchantValid});
+ x.finish();await flush();await flush();
+ const event=x.click();await flush();await flush();
+ assert.equal(!!event.prevented,merchantValid);
+ assert.equal(x.navigations.length,merchantValid?1:0);
+ if(merchantValid)assert.match(x.navigations[0],/^\/a\/checkouts\/proxy\/merchant-preview\?preview_ticket=mp1\./);
+}
+console.log('PASS only verified merchant preview capability permits read-only navigation; ordinary Production checkout unchanged');
