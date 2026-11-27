@@ -39,6 +39,7 @@ on:
       - 'payment-element-confirmation-gate.js'
       - 'whop-billing-from-shopify.js'
       - 'sandbox-payment-element-charge.js'
+      - 'sandbox-payment-audit.js'
       - 'sandbox-order-financial-snapshot.js'
       - 'tests/sandbox-payment-token-proxy.mjs'
       - 'tests/sandbox-payment-element-charge.mjs'
