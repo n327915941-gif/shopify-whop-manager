@@ -280,3 +280,47 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
    }finally{globalThis.fetch=original;}
  }
  console.log('PASS stale checkout URL shows explicit unavailable status after live rebinding, without payment calls');
+
+ // Technical production preflight never makes a charge or order request.
+ {
+   const original=globalThis.fetch;
+   const liveStore={...store,domain:'fixture-store.myshopify.com'};
+   const liveProfile={...profile,sandbox:false};
+   const liveEnv={...env,SHOPIFY_STORES:JSON.stringify({[storeId]:liveStore}),
+     WHOP_ACCOUNTS:JSON.stringify({sandbox:liveProfile})};
+   let calls=0,scope='read_products,read_orders,write_orders,write_draft_orders',owner=profile.account_id;
+   try{
+     globalThis.fetch=async(url,options={})=>{
+       calls++;
+       if(String(url)==='https://fixture-store.myshopify.com/admin/oauth/access_token'){
+         assert.equal(options.method,'POST');
+         return Response.json({access_token:'fixture-preflight-secret',scope});
+       }
+       assert.equal(String(url),'https://api.whop.com/api/v1/products/'+profile.product_id);
+       assert.equal(options.method??'GET','GET');
+       return Response.json({id:profile.product_id,account:{id:owner}});
+     };
+     const url='https://worker.test/admin/production-preflight?id='+storeId;
+     assert.equal((await worker.fetch(new Request(url),liveEnv)).status,401);
+     assert.equal(calls,0);
+     const check=async()=>{
+       const r=await worker.fetch(new Request(url,{headers:{Authorization:'Bearer '+env.ADMIN_TOKEN}}),liveEnv);
+       assert.equal(r.status,200);
+       const j=await r.json();
+       assert.equal(j.production_checkout_enabled,false);
+       assert.equal(j.payment_attempted,false);
+       assert.equal(j.order_created,false);
+       assert.equal(j.formal_payment_authorization,'not_verified');
+       assert.equal(JSON.stringify(j).includes('fixture-preflight-secret'),false);
+       return j;
+     };
+     assert.equal((await check()).technical_preflight_passed,true);
+     scope='read_products,read_orders';owner='biz_Other';
+     const blocked=await check();
+     assert.equal(blocked.technical_preflight_passed,false);
+     assert.deepEqual(blocked.missing_shopify_scopes,['write_orders','write_draft_orders']);
+     assert.ok(blocked.technical_blockers.includes('WHOP_PRODUCT_OWNERSHIP_UNVERIFIED'));
+     assert.equal(calls,4);
+   }finally{globalThis.fetch=original;}
+ }
+ console.log('PASS production technical preflight distinguishes read-only access, missing scopes and ownership from formal authorization');
