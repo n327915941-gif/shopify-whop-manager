@@ -50,8 +50,10 @@ function App(){
       }
       if(event.data?.kind==='shopify-whop-settlement-v1'){
         if(!submittedIntent.current||event.data.intent_id!==submittedIntent.current)return;
-        if(event.data.state==='order_created'&&/^\d{1,20}$/.test(String(event.data.order_reference||''))){
-          setSettlement({state:'order_created',orderReference:event.data.order_reference});
+        if(event.data.state==='order_created'&&/^\d{1,20}$/.test(String(event.data.order_reference||''))&&
+           Number.isSafeInteger(event.data.amount_cents)&&event.data.amount_cents>0){
+          setSettlement({state:'order_created',orderReference:event.data.order_reference,
+            amountCents:event.data.amount_cents});
           setStatus('');
         }else if(event.data.state==='payment_verified'){
           setStatus('Payment confirmed. Creating your order…');
@@ -100,7 +102,7 @@ function App(){
       {settlement?.state==='order_created'?<div className="order-success" role="status" aria-live="polite">
         <span className="success-check" aria-hidden="true">✓</span>
         <h2>Thank you! Your order is confirmed.</h2>
-        <p>Your payment of USD {((verifiedAmountCents||amount)/100).toFixed(2)} was successful.</p>
+        <p>Your payment of USD {(settlement.amountCents/100).toFixed(2)} was successful.</p>
         <p>Order reference: {settlement.orderReference}</p>
         <p className="test-notice">Sandbox test order — no real charge or fulfillment.</p>
       </div>:valid?<PaymentElementPilot accountId={account}
