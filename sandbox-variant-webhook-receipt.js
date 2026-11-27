@@ -77,7 +77,16 @@ export async function processSandboxVariantWebhookReceipt(
     const admitted=await admitter({
       storeId,store,profile,intentId,paymentId
     });
-    if(!admitted?.ok)return fail('SANDBOX_WEBHOOK_RECEIPT_RECONCILIATION_REQUIRED');
+    // A signed paid event can beat the token POST response and its ledger CAS.
+    // Retry only the independent receipt READ while the token write is pending.
+    // Never repeat a Whop payment or a Shopify order mutation.
+    if(!admitted?.ok){
+      if(admitted?.reason==='SHOPIFY_INTENT_LOCKED_OR_ALREADY_USED'&&
+         admitted.state==='payment_confirmation_preparing')
+        return {...fail('SANDBOX_WEBHOOK_WAITING_FOR_PAYMENT_LEDGER'),
+          retry_receipt_read:true};
+      return fail('SANDBOX_WEBHOOK_RECEIPT_RECONCILIATION_REQUIRED');
+    }
     return {ok:true,reason:'SANDBOX_RECEIPT_RECORDED',
       store_id:storeId,intent_id:intentId,
       receipt_recorded:true,order_created:false,
