@@ -3609,7 +3609,7 @@ async function v26CartSnapshot(store,cart) {
     const [whole,decimal='']=String(n.price).split('.');
     const cents=Number(whole)*100+Number(decimal.padEnd(2,'0'));
     if(!Number.isSafeInteger(cents)) throw Error('Amount outside safe range');
-    return {title:n.product.title,variant:n.title,quantity:x.quantity,cents,image:n.image?.url||n.product.featuredImage?.url||''};
+    return {variantId:x.variantId,title:n.product.title,variant:n.title,quantity:x.quantity,cents,image:n.image?.url||n.product.featuredImage?.url||''};
   });
   const total=rows.reduce((sum,x)=>sum+x.cents*x.quantity,0);
   if(!Number.isSafeInteger(total)||total<=0)throw Error('Invalid subtotal');
@@ -3671,7 +3671,7 @@ function v26RenderCartPreview(cart, whop = null, whopStartStatus = null, storeBr
     const img=typeof x.image==='string'&&/^https:\/\//.test(x.image)
       ?'<img alt="" src="'+v26Escape(x.image)+'" style="width:100%;height:100%;object-fit:cover;border-radius:6px">'
       :'▣';
-    return '<div class="item"><div class="thumb">'+img+'<span class="qty">'+x.quantity+'</span></div>'+
+    return '<div class="item" data-purchased-variant="'+v26Escape(x.variantId)+'" data-purchased-quantity="'+x.quantity+'"><div class="thumb">'+img+'<span class="qty">'+x.quantity+'</span></div>'+
       '<div><div class="itemname">'+v26Escape(x.title)+'</div><div class="variant">'+v26Escape(x.variant)+'</div></div>'+
       '<div class="price">'+money(x.cents*x.quantity)+'</div></div>';
   }).join('');
