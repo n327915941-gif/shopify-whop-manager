@@ -13,6 +13,7 @@ import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.j
 import {admitSandboxVariantReceipt} from './sandbox-variant-receipt-ledger.js';
 import {inspectSandboxShopifyOrderReadiness} from './sandbox-shopify-order-readiness.js';
 import {inspectSandboxBuyerPlanReadiness} from './sandbox-variant-buyer-ready.js';
+import {ensureBuyerSandboxPlan} from './sandbox-variant-buyer-create.js';
 import {processSandboxVariantWebhookReceipt} from './sandbox-variant-webhook-receipt.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
@@ -2104,6 +2105,33 @@ export default {
         },verified?200:409);
       }catch{return reply({verified:false,sandbox:true,
         reason:'WHOP_PAYMENT_VERIFICATION_UNAVAILABLE'},502);}
+    }
+    // Signed Shopify buyer: create the currently quoted Sandbox Plan,
+    // but only after verifying server-issued fresh HMAC quote proof.
+    // Shopify CAS makes uncertain outcomes non-retryable.
+    if(u.pathname==='/proxy/sandbox-variant-ensure' && req.method==='POST'){
+      const checked=await proxyCheck(u,env);
+      if(!checked.ok)return checked;
+      const session=await checked.json();
+      if(session.proxy_verified!==true)
+        return reply({ok:false,reason:'SHOPIFY_PROXY_SIGNATURE_REQUIRED'},401);
+      let body;
+      try{
+        const raw=await req.text();
+        if(raw.length>800)throw Error('Too large');
+        body=JSON.parse(raw);
+      }catch{return reply({ok:false,reason:'BUYER_PLAN_INPUT_INVALID'},400);}
+      const configSet=config(env);
+      const store=configSet.stores[session.store];
+      const profile=configSet.whops[store?.whop_profile];
+      const intentId=String(body.intent_id||'');
+      if(!/^ci_[a-f0-9]{56}$/.test(intentId))
+        return reply({ok:false,reason:'BUYER_INTENT_ID_INVALID'},400);
+      const out=await ensureBuyerSandboxPlan({
+        env,storeId:session.store,store,profile,intentId,
+        quoteProof:String(body.quote_proof||'')
+      });
+      return reply(out,out.status);
     }
     // Buyer-side signed App Proxy: no payment, only checks the exact buyer,
     // cart, unexpired Shopify ci_ and freshly read Whop Sandbox Plan.
