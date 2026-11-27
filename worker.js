@@ -17,6 +17,7 @@ import {planSandboxShopifyOrderClaim} from './sandbox-shopify-order-claim-plan.j
 import {inspectSandboxBuyerPlanReadiness} from './sandbox-variant-buyer-ready.js';
 import {ensureBuyerSandboxPlan} from './sandbox-variant-buyer-create.js';
 import {processSandboxVariantWebhookReceipt} from './sandbox-variant-webhook-receipt.js';
+import {createSandboxPaymentFromToken} from './sandbox-payment-element-charge.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
@@ -2163,6 +2164,43 @@ export default {
         quoteProof:String(body.quote_proof||'')
       });
       return reply(outcome,outcome.ok?200:409);
+    }
+    // Explicit buyer-click Sandbox token payment, disabled unless both global
+    // and exact-store gates are enabled. No token is ever logged or persisted.
+    // The downstream service CAS-locks the ci_ before contacting Whop.
+    if(u.pathname==='/proxy/sandbox-payment-token' && req.method==='POST'){
+      const checked=await proxyCheck(u,env);
+      if(!checked.ok)return checked;
+      const signed=await checked.json();
+      if(signed.proxy_verified!==true)
+        return reply({ok:false,reason:'SHOPIFY_PROXY_SIGNATURE_REQUIRED'},401);
+      const cfg=config(env),store=cfg.stores[signed.store];
+      const profile=cfg.whops[store?.whop_profile];
+      if(env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED!=='true'||
+         store?.whop_token_payment_enabled!==true||
+         !store?.enabled||store.whop_embed_test_enabled!==true||
+         !profile?.enabled||profile.sandbox!==true)
+        return reply({ok:false,reason:'SANDBOX_TOKEN_PAYMENT_NOT_ENABLED',
+          payment_attempted:false,shopify_order_created:false},409);
+      let body;
+      try{
+        const raw=await req.text();
+        if(raw.length>1200)throw Error('Input too large');
+        body=JSON.parse(raw);
+      }catch{return reply({ok:false,reason:'PAYMENT_TOKEN_REQUEST_INVALID'},400);}
+      const intentId=String(body?.intent_id||'');
+      const proof=String(body?.quote_proof||'');
+      const token=String(body?.confirmation_token||'');
+      if(!/^ci_[a-f0-9]{56}$/.test(intentId)||
+         !/^\\d{10,12}\\.[a-f0-9]{64}$/.test(proof)||
+         !/^ctok_[A-Za-z0-9]{1,160}$/.test(token))
+        return reply({ok:false,reason:'PAYMENT_TOKEN_PROOF_OR_ID_INVALID',
+          payment_attempted:false},400);
+      const outcome=await createSandboxPaymentFromToken({
+        env,storeId:signed.store,store,profile,intentId,
+        quoteProof:proof,confirmationToken:token
+      });
+      return reply(outcome,outcome.status);
     }
     // A Whop Elements completion callback is only a payment *claim*.
     // Independently reread Whop payment/Plan and record it with Shopify CAS.
