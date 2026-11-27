@@ -139,3 +139,13 @@ const disabled=fixture();
 assert.equal((await run({...args,env:{}},disabled.fetcher)).ok,false);
 assert.equal(disabled.stats().calls,0);
 console.log('PASS Sandbox Shopify test order: fresh receipt, exact total, CAS, one create, independent readback, fail closed');
+
+ // A merchant changing account bindings must not turn a test order into a live order.
+ for(const mode of [false,undefined]){
+   const isolated=fixture();
+   const result=await run({...args,profile:{...profile,sandbox:mode}},isolated.fetcher);
+   assert.equal(result.ok,false);
+   assert.equal(result.shopify_order_created,false);
+   assert.equal(isolated.stats().calls,0);
+ }
+ console.log('PASS sandbox order writer fails closed for production or ambiguous account mode');
