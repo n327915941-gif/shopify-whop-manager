@@ -88,6 +88,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   let quoteSequence = 0;
   let autoShippingAttempt = '';
   let autoQuoteTimer = null;
+  let lastAutoPreparedQuoteKey = null;
   let whopNode = q('.embed[data-initial-sandbox-preview="true"] .whop-checkout-embed');
   let whopLoader = null;
   let whopMountKey = whopNode ? 'sandbox-preview' : null;
@@ -410,6 +411,23 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         return;
       }
       renderQuote(data);
+      // Verified quotes automatically prepare their one-time Shopify ci_.
+      // No charge occurs here; only the separately verified Whop plan can
+      // mount genuine provider card fields. Never auto-retry unknown outcomes.
+      if(!prepare.disabled && data.payment_reconciliation_ready===true &&
+         data.total_estimated===false && !(data.quote_blockers||[]).length){
+        const verifiedKey=JSON.stringify({total:data.total_cents,
+          buyer:fieldData(),shippingHandles:[...shippingHandles],
+          discount:discountInput.value.trim()});
+        if(lastAutoPreparedQuoteKey!==verifiedKey){
+          lastAutoPreparedQuoteKey=verifiedKey;
+          queueMicrotask(()=>{
+            if(lastQuote===data && !prepare.disabled &&
+               lastAutoPreparedQuoteKey===verifiedKey)
+              prepare.click();
+          });
+        }
+      }
     } catch {
       setStatus('Unable to reach the Shopify delivery quote service.','error');
     } finally {
