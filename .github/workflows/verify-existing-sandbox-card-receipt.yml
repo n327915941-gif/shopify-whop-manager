@@ -76,6 +76,10 @@ jobs:
           checks={'verified_audit':audit.get('ok') is True,'order':audit.get('shopify_order_id')==oid,'payment_id':audit.get('ledger_payment_id')==pid,'amount':audit.get('amount_cents')==17299,'brand':(audit.get('card_receipt') or {}).get('brand')=='visa','last4':(audit.get('card_receipt') or {}).get('last4')=='4242'}
           print('actual_sandbox_card_acceptance:',json.dumps(checks))
           if not all(checks.values()):raise SystemExit('ACTUAL_CARD_DATA_NOT_VERIFIED')
+          alignment=audit.get('refund_alignment') or {}
+          print('actual_refund_alignment:',json.dumps({k:alignment.get(k) for k in ('verified','state','provider_refunded_cents','shopify_refunded_cents','cancelled','automatic_refund','reason')}))
+          if alignment.get('verified') is not True or alignment.get('state')!='paid_unrefunded' or alignment.get('automatic_refund') is not False:
+              raise SystemExit('REFUND_BASELINE_NOT_VERIFIED')
           print('Masked card: VISA •••• 4242')
           print('read_only: True; no new charge or order')
           PY
