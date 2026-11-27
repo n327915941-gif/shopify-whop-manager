@@ -7,7 +7,7 @@ import {openCheckoutCustomer} from './checkout-customer.js';
 const READ='query($key:String!){shop{id currencyCode metafield(namespace:"whop_checkout",key:$key){value compareDigest}}}';
 const WRITE='mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){metafields{id compareDigest} userErrors{code}}}';
 const CREATE='mutation($order:OrderCreateOrderInput!,$options:OrderCreateOptionsInput){orderCreate(order:$order,options:$options){order{id} userErrors{field message}}}';
-const VERIFY='query($id:ID!){order(id:$id){id test displayFinancialStatus totalPriceSet{shopMoney{amount currencyCode}} metafield(namespace:"whop_sync",key:"payment_id"){value}}}';
+const VERIFY='query($id:ID!){order(id:$id){id test displayFinancialStatus totalPriceSet{shopMoney{amount currencyCode}} totalTaxSet{shopMoney{amount currencyCode}} totalDiscountsSet{shopMoney{amount currencyCode}} totalShippingPriceSet{shopMoney{amount currencyCode}} lineItems(first:25){nodes{variant{id} quantity originalUnitPriceSet{shopMoney{amount currencyCode}}}} metafield(namespace:"whop_sync",key:"payment_id"){value}}}';
 const money=n=>({shopMoney:{amount:(n/100).toFixed(2),currencyCode:'USD'}});
 const exactCents=m=>{
   if(m?.currencyCode!=='USD'||!/^\d{1,12}(?:\.\d{1,2})?$/.test(String(m.amount)))return null;
@@ -112,9 +112,19 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
       return fail('ORDER_CREATE_UNCERTAIN',stage,true);
     stage='readback';
     const check=(await gql(VERIFY,{id})).order;
+    const observedLines=check?.lineItems?.nodes;
+    const expectedLines=r.line_price_snapshot.items;
+    const itemsVerified=Array.isArray(observedLines)&&observedLines.length===expectedLines.length&&
+      expectedLines.every(x=>observedLines.filter(y=>
+        y.variant?.id==='gid://shopify/ProductVariant/'+x.variantId&&
+        y.quantity===x.quantity&&
+        exactCents(y.originalUnitPriceSet?.shopMoney)===x.unit_price_cents).length===1);
     if(check?.id!==id||check.test!==true||check.displayFinancialStatus!=='PAID'||
       check.metafield?.value!==paymentId||check.totalPriceSet?.shopMoney?.currencyCode!=='USD'||
-      exactCents(check.totalPriceSet?.shopMoney)!==r.total_cents)
+      exactCents(check.totalPriceSet?.shopMoney)!==r.total_cents||
+      exactCents(check.totalTaxSet?.shopMoney)!==r.tax_cents||
+      exactCents(check.totalDiscountsSet?.shopMoney)!==r.discount_cents||
+      exactCents(check.totalShippingPriceSet?.shopMoney)!==r.shipping_cents||!itemsVerified)
       return {...fail('ORDER_READBACK_MISMATCH',stage,true),order_id:id};
     stage='finalize';
     await cas({...pending,state:'order_created',shopify_order_id:id},digest);
