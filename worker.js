@@ -3774,6 +3774,31 @@ body{color:var(--checkout-ink)}
 @media(max-width:520px){.shell .phone-prefix{padding:0 9px}}
 
 
+
+/* Reference checkout: visual-only changes, no provider or quote logic. */
+.shell .left{padding-top:26px;color:#151515}
+.shell h2{font-size:20px;font-weight:650;letter-spacing:-.02em}
+.shell .field:not(:has(.phone-composite))>span{position:absolute;top:8px;left:12px;font-size:11px;line-height:14px;pointer-events:none;z-index:1;margin:0}
+.shell .field:not(:has(.phone-composite))>input,.shell .field>select{height:50px;padding:22px 12px 7px;border:1px solid #d9d9d9;border-radius:12px}
+.shell .field:not(:has(.phone-composite))>input::placeholder{color:transparent}
+.shell .field:not(:has(.phone-composite))>input:placeholder-shown:focus::placeholder{color:#909090}
+.shell .field input:focus,.shell .field select:focus{border-color:#005bd3;outline:0;box-shadow:0 0 0 1px #005bd3}
+.shell .field:has(.phone-composite)>span{position:absolute;top:7px;left:75px;font-size:11px;line-height:14px;z-index:1;pointer-events:none}
+.shell .phone-composite{border-color:#d9d9d9;min-height:50px;border-radius:12px}
+.shell .phone-composite input{padding:19px 10px 5px;height:48px}
+.shell .ship:has(.reference-shipping-option){padding:0;background:white;border-radius:12px}
+.shell .reference-shipping-option{border:1px solid #d9d9df;background:#fff;border-radius:12px;margin:0 0 8px;color:#171717}
+.shell .reference-shipping-option:has(input:checked){background:#f2f3fc;border-color:#005bd3}
+.shell .reference-shipping-option input{width:18px;height:18px;margin:0;flex:none;accent-color:#005bd3}
+.shell .reference-shipping-option span:last-child{font-weight:600;white-space:nowrap}
+.shell #v27-zip-hint{margin:0 0 12px;line-height:1.4}
+.shell #whop-card-brands.reference-card-heading{margin:12px 0 0!important;padding:12px 14px;border:1px solid #d9d9df;border-radius:12px 12px 0 0;background:#f2f3fc;min-height:50px}
+.reference-card-heading>span:first-child{display:flex;align-items:center;gap:12px;font-weight:500!important}
+.reference-selected-dot{display:inline-block;width:18px;height:18px;border-radius:50%;border:6px solid #005bd3;background:white;flex:none}
+.shell #shopify-early-provider-card iframe{border-radius:0!important}
+.shell .footer{justify-content:flex-start;gap:14px}
+.shell .footer a{color:#005bd3}
+@media(max-width:520px){.shell .row-three{grid-template-columns:repeat(3,minmax(0,1fr))}.shell .row-three>.field:first-child{grid-column:auto}.shell .reference-card-heading{gap:8px!important}}
 @media(max-width:640px){.v27-steps{gap:12px;font-size:11px;justify-content:space-around}}
 </style>`)
     .replace('<div class="preview">','<div class="v27-steps" aria-label="Checkout steps"><span>1 · Contact</span><span>2 · Delivery</span><span>3 · Payment</span></div><div class="preview">')
