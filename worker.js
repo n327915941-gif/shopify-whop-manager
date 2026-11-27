@@ -2880,6 +2880,20 @@ export default {
         const c = config(env), s = c.stores[status.store];
         if (!s?.enabled) return reply({error:'Store unavailable'},404);
         const cart = v26ParseCart(u.searchParams.get('data'));
+        const nativeBody=u.searchParams.get('checkout_frame')==='1';
+        const nativeTheme=u.searchParams.get('native_theme')==='1';
+        const sandboxThemeAllowed=s.whop_embed_test_enabled===true&&c.whops[s.whop_profile]?.sandbox===true;
+        if((nativeBody||nativeTheme)&&!sandboxThemeAllowed)return reply({error:'Theme checkout preview is sandbox-only'},409);
+        if(nativeTheme&&!nativeBody){
+          // Shopify renders this fragment using the published theme, including native header/footer.
+          // Only the validated base64 cart payload is included in the HTML; no active Liquid input.
+          const payload=u.searchParams.get('data');
+          const src='/a/checkouts/proxy/checkout?checkout_frame=1&data='+encodeURIComponent(payload);
+          return new Response(nativeCheckoutThemeFragment(src),{headers:{
+            'Content-Type':'application/liquid; charset=utf-8','Cache-Control':'no-store',
+            'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'
+          }});
+        }
         const verified = await v26CartSnapshot(s,cart);
         // The buyer Checkout must never mount the legacy independent $1
         // Sandbox test Plan. Only a Shopify-verified ci_ may identify its
@@ -2889,7 +2903,7 @@ export default {
           sandboxProfile?.enabled===true && sandboxProfile.sandbox===true?
           sandboxProfile.account_id:null;
         return new Response(v26RenderCartPreview(verified,null,null,{
-          name:s.name,domain:s.domain,paymentPreviewAccount:firstPaintAccount,
+          name:s.name,domain:s.domain,paymentPreviewAccount:firstPaintAccount,nativeBody,
           tokenPayEnabled:env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&
             s.whop_token_payment_enabled===true
         }),{
@@ -2898,7 +2912,7 @@ export default {
             'Cache-Control':'no-store',
             'X-Content-Type-Options':'nosniff',
             'Referrer-Policy':'no-referrer',
-            'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' https://js.whop.com https://cdn.whop.com; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data:; frame-src https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline' https://js.whop.com https://cdn.whop.com; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data:; frame-src https:; connect-src 'self' https:; frame-ancestors "+(nativeBody?"'self'":"'none'")+"; base-uri 'none'; form-action 'none'"
           }
         });
       } catch(e) {
@@ -3734,6 +3748,12 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
   return {plan,profile:profileId,price:Number(result.initial_price)};
 }
 
+// Isolate checkout CSS in a same-origin frame; the surrounding theme is rendered by Shopify.
+function nativeCheckoutThemeFragment(src){
+  return '<div id="native-shopify-checkout" style="width:100%;max-width:none;margin:0 auto">'+
+    '<iframe id="native-shopify-checkout-frame" title="Secure checkout powered by Whop" src="'+v26Escape(src)+'" allow="payment *" referrerpolicy="no-referrer" style="display:block;width:100%;height:1250px;max-width:100%;border:0;background:white"></iframe></div>'+
+    '<script>(()=>{const f=document.getElementById("native-shopify-checkout-frame");if(!f)return;window.addEventListener("message",e=>{if(e.origin!==location.origin||e.source!==f.contentWindow)return;const d=e.data;if(d?.kind==="native-checkout-height-v1"&&Number.isFinite(d.height)&&d.height>=200&&d.height<=10000)f.style.height=Math.ceil(d.height)+"px";});})();</script>';
+}
 function v26RenderCartPreview(cart, whop = null, whopStartStatus = null, storeBrand = null) {
   const money=c=>'$'+(c/100).toFixed(2);
   const items=cart.items.map(x=>{
@@ -3755,7 +3775,7 @@ function v26RenderCartPreview(cart, whop = null, whopStartStatus = null, storeBr
     .replace('<title>Checkout UI demonstration — no payments</title>',
       '<title>Secure Shopify × Whop Checkout</title>')
     .replace('<header class="top"><div class="brand">Your store</div></header>',
-      '<header class="top checkout-theme-pending" aria-hidden="true"></header>')
+      storeBrand?.nativeBody?'':'<header class="top checkout-theme-pending" aria-hidden="true"></header>')
     .replace('</style>',() => `
 .v27-steps{display:flex;justify-content:center;gap:28px;padding:12px 16px;border-bottom:1px solid #e5ebf2;background:#fff;color:#536579;font-size:12px;font-weight:600}
 .v27-steps span:first-child{color:#1476b8}
@@ -4011,5 +4031,9 @@ body{color:var(--checkout-ink)}
     .replace('placeholder="+1">','placeholder="+1" autocomplete="tel">')
     .replace('<div class="discount"><input aria-label="Discount code" placeholder="Discount code"><button disabled>Apply</button></div>','')
     .replace('<div class="ship">Shipping methods are not calculated in this preview.</div>', '<div class="ship" id="v26-shipping">Enter your shipping address to calculate delivery options.</div>');
-  return rendered.replace('</body>', () => V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT+'</body>');
+  if(storeBrand?.nativeBody){
+    rendered=rendered.replace('</style>','.shell{min-height:0!important}html,body{min-height:0!important;height:auto!important}</style>');
+  }
+  const nativeBridge=storeBrand?.nativeBody?'<script>(()=>{if(parent===window)return;const publish=()=>{const h=Math.ceil(document.body.getBoundingClientRect().height);if(h>=200&&h<=10000)parent.postMessage({kind:"native-checkout-height-v1",height:h},location.origin);};document.querySelectorAll("a[href^=\\\"/\\\"]").forEach(a=>a.target="_top");const observer=new ResizeObserver(publish);observer.observe(document.body);window.addEventListener("load",publish);publish();})();</script>':'';
+  return rendered.replace('</body>', () => V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT+nativeBridge+'</body>');
 }
