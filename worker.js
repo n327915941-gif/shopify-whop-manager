@@ -2685,7 +2685,13 @@ export default {
         // The buyer Checkout must never mount the legacy independent $1
         // Sandbox test Plan. Only a Shopify-verified ci_ may identify its
         // own saved per-cart plan; that flow stays non-payable for now.
-        return new Response(v26RenderCartPreview(verified,null,null,{name:s.name,domain:s.domain}),{
+        const sandboxProfile=c.whops[s.whop_profile];
+        const firstPaintAccount=s.whop_embed_test_enabled===true &&
+          sandboxProfile?.enabled===true && sandboxProfile.sandbox===true?
+          sandboxProfile.account_id:null;
+        return new Response(v26RenderCartPreview(verified,null,null,{
+          name:s.name,domain:s.domain,paymentPreviewAccount:firstPaintAccount
+        }),{
           headers:{
             'Content-Type':'text/html; charset=utf-8',
             'Cache-Control':'no-store',
@@ -3720,6 +3726,24 @@ body{color:var(--checkout-ink)}
     ).replace('</style>',
       '.v107-startup-error{background:#fff4e7;border:1px solid #e8c9a3;color:#765022;'+
       'padding:12px 14px;border-radius:9px;font-size:12px;line-height:1.55;margin:12px 0}</style>');
+  }
+  // Real Whop-hosted Sandbox card fields are available on first paint.
+  // They do not create a charge; this separate collection surface is replaced
+  // only after the exact signed Shopify ci_ and payable plan are verified.
+  if(/^biz_[A-Za-z0-9]+$/.test(String(storeBrand?.paymentPreviewAccount||''))){
+    const subtotal=cart.items.reduce((sum,item)=>sum+item.cents*item.quantity,0);
+    const amount=Number.isSafeInteger(subtotal)&&subtotal>=100?subtotal:100;
+    const url='https://whop-payment-element-preview.n327915941.workers.dev/?embed=1&account='+
+      encodeURIComponent(storeBrand.paymentPreviewAccount)+'&amount='+amount;
+    const frame='<div id="shopify-early-provider-card" style="margin:0 0 16px">'+
+      '<iframe title="Whop Sandbox secure credit-card fields" loading="eager"'+
+      ' referrerpolicy="no-referrer" allow="payment *"'+
+      ' src="'+v26Escape(url)+'" style="display:block;width:100%;height:420px;'+
+      'border:0;overflow:auto;background:white;border-radius:8px"></iframe>'+
+      '<p style="font-size:11px;line-height:1.55;color:#64748b;margin:8px 0">'+
+      'Whop-hosted Sandbox card fields. Payment is unavailable until the final Shopify total is verified.</p>'+
+      '</div>';
+    rendered=rendered.replace('<div class="payment-slot">',frame+'<div class="payment-slot">');
   }
   rendered=rendered
     .replace('<section class="express">','<section class="express" hidden>')
