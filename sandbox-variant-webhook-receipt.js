@@ -34,12 +34,19 @@ export async function processSandboxVariantWebhookReceipt(
     const meta=variant?.metadata;
     const storeId=String(meta?.shopify_store_id||'');
     const intentId=String(meta?.shopify_intent_id||'');
+    const quoteHash=String(meta?.shopify_quote_digest||'');
+    const declaredTotal=String(meta?.shopify_total_cents||'');
+    const declaredCurrency=String(meta?.shopify_currency||'');
     const store=config?.stores?.[storeId];
     if(variant?.id!==payment.variant_id||
        variant?.account?.id!==profile.account_id||
        variant?.product?.id!==profile.product_id||
        !/^[A-Za-z0-9_-]{1,64}$/.test(storeId)||
        !/^ci_[a-f0-9]{56}$/.test(intentId)||
+       !/^[a-f0-9]{64}$/.test(quoteHash)||
+       intentId!=='ci_'+quoteHash.slice(0,56)||
+       !/^[1-9][0-9]{0,8}$/.test(declaredTotal)||
+       declaredCurrency!=='USD'||
        !store?.enabled||store.whop_embed_test_enabled!==true||
        store.whop_profile!==profileId)
       return fail('SANDBOX_WEBHOOK_STORE_OR_PLAN_MISMATCH');
