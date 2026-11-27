@@ -1282,6 +1282,55 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                    qa.textContent='测试本店正式账户的真实 Whop 信用卡组件（禁止付款）';
                    const p=document.createElement('p');p.append(qa);panel.append(p);
                    line('Production 组件','入口已生成；浏览器实际加载尚需验证');
+                   const qaBox=document.createElement('section');
+                   qaBox.style.cssText='margin:12px 0;padding:12px;border:1px solid #cbd5e1;border-radius:8px';
+                   const qaTitle=document.createElement('h3');qaTitle.textContent='Production Checkout 隔离测试（模拟金额，不扣款）';
+                   const qaNote=document.createElement('p');qaNote.textContent='输入测试购物车金额，点击 Checkout 加载正式 Whop 组件，再执行模拟提交。不要输入真实卡号。此入口仅在管理后台使用，不替换消费者结账。';
+                   const fields=[['subtotal_cents','商品小计（美分）',4999],['shipping_cents','运费（美分）',700],['tax_cents','税费（美分）',0],['discount_cents','优惠（美分）',0]];
+                   const inputs={};qaBox.append(qaTitle,qaNote);
+                   for(const [key,label,initial] of fields){
+                     const l=document.createElement('label');l.textContent=label;
+                     const input=document.createElement('input');input.type='number';input.min='0';input.max='10000000';input.step='1';input.value=String(initial);
+                     input.setAttribute('aria-label',label);inputs[key]=input;l.append(input);qaBox.append(l);
+                   }
+                   const enter=document.createElement('button');enter.type='button';enter.textContent='Checkout（隔离测试）';
+                   const submit=document.createElement('button');submit.type='button';submit.textContent='模拟付款提交（不扣款）';submit.disabled=true;
+                   const qaStatus=document.createElement('p');qaStatus.setAttribute('role','status');
+                   const frame=document.createElement('iframe');frame.title='正式 Whop 官方组件显示测试';frame.hidden=true;frame.style.cssText='width:100%;height:560px;border:0';frame.referrerPolicy='no-referrer';
+                   let fixture=null,generation=0;
+                   function reset(){generation++;fixture=null;submit.disabled=true;frame.hidden=true;frame.removeAttribute('src');qaStatus.textContent='金额已变更，请重新点击 Checkout。';}
+                   for(const input of Object.values(inputs))input.addEventListener('input',reset);
+                   enter.addEventListener('click',async()=>{
+                     const g=++generation;fixture=null;submit.disabled=true;frame.hidden=true;frame.removeAttribute('src');
+                     const values=Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.valueAsNumber]));
+                     const total=values.subtotal_cents+values.shipping_cents+values.tax_cents-values.discount_cents;
+                     if(Object.values(values).some(v=>!Number.isSafeInteger(v)||v<0||v>10000000)||values.discount_cents>values.subtotal_cents||total<100||total>10000000){qaStatus.textContent='测试金额不合法。';return;}
+                     qaStatus.textContent='正在生成正式组件测试入口…';enter.disabled=true;
+                     try{
+                       const result=await read('/admin/payment-element-preview-link?mode=production_preview&store_id='+encodeURIComponent(store.id)+'&amount_cents='+total);
+                       if(g!==generation||getToken()!==adminToken||$('accounts').hidden)return;
+                       const dest=new URL(result.preview_url);
+                       if(result.ok!==true||result.environment!=='production'||result.payment_submission_enabled!==false||result.preview_amount_cents!==total||
+                         dest.origin!==url.origin||dest.pathname!=='/'||dest.searchParams.get('production_preview')!=='1'||dest.searchParams.get('amount')!==String(total)||
+                         dest.searchParams.has('embed')||dest.searchParams.has('parent_origin'))throw Error('preview validation');
+                       fixture={...values,expected_total_cents:total};
+                       frame.src=dest.href;frame.hidden=false;submit.disabled=false;
+                       qaStatus.textContent='已发起隔离 Checkout 导航，测试总金额 USD '+(total/100).toFixed(2)+'。组件是否真实加载请查看下方。';
+                     }catch{if(g===generation)qaStatus.textContent='正式组件测试入口生成失败。';}
+                     finally{enter.disabled=false;}
+                   });
+                   submit.addEventListener('click',async()=>{
+                     if(!fixture||getToken()!==adminToken||$('accounts').hidden)return;
+                     const g=generation,params=new URLSearchParams({store_id:store.id,...fixture});submit.disabled=true;
+                     try{
+                       const result=await read('/admin/production-qa-simulate?'+params.toString());
+                       if(g!==generation||getToken()!==adminToken||$('accounts').hidden)return;
+                       if(result.ok!==true||result.simulation_only!==true||result.payment_attempted!==false||result.order_created!==false||result.total_cents!==fixture.expected_total_cents)throw Error('simulation mismatch');
+                       qaStatus.textContent='模拟提交通过：USD '+(result.total_cents/100).toFixed(2)+'；没有扣款或创建订单。';
+                     }catch{if(g===generation)qaStatus.textContent='模拟提交失败。';}
+                     finally{if(g===generation&&fixture)submit.disabled=false;}
+                   });
+                   qaBox.append(enter,submit,qaStatus,frame);panel.append(qaBox);
                  }
                }catch{}
              }else line('Production 组件','未能生成正式账户专属显示测试链接');
