@@ -182,7 +182,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     if(sameBilling?.checked!==false)return true;
     return !!(val('#billing-name')&&val('#billing-line1')&&
       val('#billing-city')&&val('#billing-state')&&
-      /^\\d{5}(?:-\\d{4})?$/.test(val('#billing-zip')));
+      /^\d{5}(?:-\d{4})?$/.test(val('#billing-zip')));
   };
   let billingPrepareTimer=null;
   function scheduleBillingIntent(){
