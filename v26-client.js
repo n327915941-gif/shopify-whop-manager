@@ -277,7 +277,19 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     style.textContent='.whop-progress-spinner{width:42px;height:42px;border:4px solid #e4ebf3;border-top-color:#155a91;border-radius:50%;margin:auto;animation:whop-progress-spin .9s linear infinite}@keyframes whop-progress-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.whop-progress-spinner{animation:none}}';
     document.head.append(style);document.body.append(progress);
     const showProgress=stage=>{progress.querySelector('[data-stage]').textContent=stage;progress.style.display='grid';};
-    const hideProgress=()=>{progress.style.display='none';};
+    let preparationTimer=null;
+    const hideProgress=()=>{clearTimeout(preparationTimer);progress.style.display='none';};
+    window.addEventListener('message',event=>{
+      if(event.origin!==whopFrameOrigin||event.source!==whopFrame.contentWindow||
+         event.data?.kind!=='shopify-whop-payment-progress-v1'||
+         !verifiedTokenPlan||event.data.intent_id!==verifiedTokenPlan.intent||tokenAttempted)return;
+      if(event.data.state==='preparing'){
+        clearTimeout(preparationTimer);
+        showProgress('Preparing secure payment…');
+        // Yield to any interactive provider authentication challenge.
+        preparationTimer=setTimeout(()=>{if(!tokenAttempted)hideProgress();},5000);
+      }else if(event.data.state==='preparation_finished')hideProgress();
+    });
     // Render verified buyer-scoped data using textContent, never raw HTML.
     const showReceipt=result=>{
       if(result.shopify_order_created!==true||result.payment_verified!==true||
@@ -391,6 +403,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
          !/^ctok_[A-Za-z0-9]{1,160}$/.test(token)||
          tokenAttempted||tokenInFlight)return;
       tokenAttempted=true;tokenInFlight=true;
+      clearTimeout(preparationTimer);
       showProgress('Submitting your payment…');
       // Freeze the submitted customer and shipping form; its immutable ledger owns the receipt.
       document.querySelectorAll('.shell .left input,.shell .left select,.shell .discount input,.shell .discount button').forEach(el=>{el.disabled=true;});
