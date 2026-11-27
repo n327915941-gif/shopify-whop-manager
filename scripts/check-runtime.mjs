@@ -338,3 +338,4 @@ await import('../tests/production-checkout-settlement.mjs');
 
 check('merchant-preview-ticket.js');
 await import('../tests/storefront-sandbox-entry.mjs');
+await import('../tests/product-buy-now.mjs');

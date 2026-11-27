@@ -349,6 +349,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     let tokenAttempted=false;
     let tokenInFlight=false;
     // Reconcile only purchased storefront lines, after verified payment AND order.
+    const directBuyNow=new URLSearchParams(location.search).get('buy_now')==='1';
     // Capture line keys before payment, never blindly clear a changed cart.
     const purchasedMap=items=>{
       if(!Array.isArray(items)||!items.length||items.length>100)return null;
@@ -374,7 +375,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     let cartBeforePayment=null;
     let cartCleanupAttempted=false;
     const captureCart=async()=>{
-      if(!expectedCart)return null;
+      if(directBuyNow||!expectedCart)return null;
       try{
         const cart=await readCart();
         if(!equalPurchased(expectedCart,purchasedMap(cart.items)))return null;
@@ -398,7 +399,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       }
     };
     const reconcilePaidCart=async result=>{
-      if(cartCleanupAttempted||result.state!=='order_created'||result.shopify_order_created!==true||result.payment_verified!==true)return false;
+      if(directBuyNow||cartCleanupAttempted||result.state!=='order_created'||result.shopify_order_created!==true||result.payment_verified!==true)return false;
       cartCleanupAttempted=true;
       if(!equalPurchased(expectedCart,purchasedMap(result.purchased_items)))return false;
       try{
@@ -484,7 +485,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       const heading=make('h1','Thank you for your order!',headline);heading.style.cssText='font-size:clamp(21px,3vw,27px);line-height:1.25;margin:0 0 8px;color:#134c32';
       make('p','Your payment is verified and your order is confirmed.',headline).style.margin='0';
       if(result.sandbox!==false)make('p','Sandbox test order — no real charge or fulfillment.',root).style.cssText='font-size:12px;color:#626262;margin:12px 0';
-      if(result.cart_updated===false)make('p','Your order is confirmed. Your cart could not be updated automatically; please review it before ordering again.',root);
+      if(result.direct_buy_now===true)make('p','Your existing shopping cart has not been changed.',root);
+      else if(result.cart_updated===false)make('p','Your order is confirmed. Your cart could not be updated automatically; please review it before ordering again.',root);
       const grid=make('div',null,root);grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));align-items:start;gap:20px;margin:24px 0';
       const panel=title=>{const el=make('section',null,grid);el.style.cssText='border:1px solid #d9e2ea;border-radius:12px;padding:20px;min-width:0';make('h2',title,el).style.fontSize='18px';return el;};
       const details=panel('Order details');
@@ -532,8 +534,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
             if(result.state==='order_created'||result.state==='review_required'){
               if(result.state==='order_created'){
                 showProgress('Order confirmed. Updating your cart…');
-                const cartUpdated=await reconcilePaidCart(result);
-                showReceipt({...result,cart_updated:cartUpdated});
+                const cartUpdated=directBuyNow?null:await reconcilePaidCart(result);
+                showReceipt({...result,cart_updated:cartUpdated,direct_buy_now:directBuyNow});
               }
               hideProgress();return;
             }

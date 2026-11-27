@@ -2,7 +2,7 @@ name: Release managed cart navigation
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/release-cart-navigation-qa.yml']
+    paths: ['.github/workflows/release-cart-navigation-qa.yml', 'extensions/storefront-extension/assets/product-buy-now.js', 'extensions/storefront-extension/blocks/app-embed.liquid']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,6 +25,7 @@ jobs:
         run: |
           node --check extensions/storefront-extension/assets/storefront.js
           node tests/storefront-sandbox-entry.mjs
+          node tests/product-buy-now.mjs
           node tests/v98-cart-wallet-visibility.mjs
           node tests/theme-compatibility.mjs
           npm run check
