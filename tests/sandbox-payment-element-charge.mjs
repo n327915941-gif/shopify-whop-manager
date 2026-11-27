@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
+import {sealCheckoutCustomer} from '../checkout-customer.js';
+import {issueSandboxBuyerQuoteProof} from '../sandbox-buyer-quote-proof.js';
+import {createSandboxPaymentFromToken} from '../sandbox-payment-element-charge.js';
+globalThis.crypto??=webcrypto;
+const env={ADMIN_TOKEN:'sandbox-payment-test-secret-0123456789'};
+const storeId='store_01',hash='a'.repeat(64),intentId='ci_'+hash.slice(0,56);
+const store={enabled:true,whop_embed_test_enabled:true,whop_profile:'sandbox',
+  domain:'example.myshopify.com',client_id:'client',client_secret:'secret'};
+const profile={enabled:true,sandbox:true,account_id:'biz_Test',
+  product_id:'prod_Test',api_key:'key'};
+const now=Math.floor(Date.now()/1000);
+const quoteProof=await issueSandboxBuyerQuoteProof(env,storeId,hash,now);
+const shipping={email:'buyer@example.com',firstName:'Shipping',lastName:'Customer',
+  address1:'123 Shipping Way',address2:'Apt 2',city:'Columbus',
+  provinceCode:'OH',zip:'43215',phone:'5551110000'};
+const metadata={shopify_intent_id:intentId,shopify_quote_digest:hash};
+const variant={id:'plan_Test',account:{id:'biz_Test'},product:{id:'prod_Test'},
+  currency:'usd',initial_price:71.99,metadata};
+const payment={id:'pay_Test',status:'paid',account_id:'biz_Test',
+  variant_id:'plan_Test',presentment_total:{currency:'usd',amount:'71.99'}};
+async function simulate(buyer){
+  const sealed_customer=await sealCheckoutCustomer(env,hash,buyer);
+  let ledger={v:2,store:storeId,profile:'sandbox',state:'variant_created',
+    quote_hash:hash,currency:'USD',total_cents:7199,
+    variant_id:'plan_Test',variant_amount_cents:7199,sealed_customer};
+  let digest='digest1',writes=0,paymentPosts=0,postSnapshot=null,preClaimState=null;
+  const fetcher=async(url,opts={})=>{
+    const target=String(url);
+    if(target.endsWith('/admin/oauth/access_token'))
+      return Response.json({access_token:'test-token'});
+    if(target.endsWith('/graphql.json')){
+      const body=JSON.parse(opts.body);
+      if(body.query.startsWith('mutation')){
+        assert.equal(body.variables.m[0].compareDigest,digest);
+        ledger=JSON.parse(body.variables.m[0].value);
+        writes++;digest='digest'+(writes+1);
+        return Response.json({data:{metafieldsSet:{
+          metafields:[{id:'gid://shopify/Metafield/1',compareDigest:digest}],
+          userErrors:[]}}});
+      }
+      return Response.json({data:{shop:{id:'gid://shopify/Shop/1',
+        metafield:{value:JSON.stringify(ledger),compareDigest:digest}}}});
+    }
+    if(target.endsWith('/variants/plan_Test'))return Response.json(variant);
+    if(target.endsWith('/api/v1/payments')&&opts.method==='POST'){
+      paymentPosts++;preClaimState=ledger.state;
+      postSnapshot=JSON.parse(opts.body);
+      return Response.json(payment);
+    }
+    throw Error('Unexpected external request '+target);
+  };
+  const request={env,storeId,store,profile,intentId,quoteProof,
+    confirmationToken:'ctok_ValidTest123'};
+  const result=await createSandboxPaymentFromToken(request,fetcher,now);
+  return {result,ledger,writes,paymentPosts,postSnapshot,preClaimState,
+    fetcher,request};
+}
+const a=await simulate({...shipping,billingSameAsShipping:true});
+assert.equal(a.result.ok,true);
+assert.equal(a.ledger.state,'payment_confirmation_submitted');
+assert.equal(a.writes,2);
+assert.equal(a.paymentPosts,1);
+assert.equal(a.preClaimState,'payment_confirmation_preparing',
+  'Shopify compareDigest claim MUST precede payment POST');
+assert.equal(a.postSnapshot.email,'buyer@example.com');
+assert.equal(a.postSnapshot.billing_address.line1,'123 Shipping Way');
+assert.deepEqual(a.postSnapshot.billing_address,a.postSnapshot.shipping_address);
+assert.equal(JSON.stringify(a.ledger).includes('ctok_'),false,
+  'never persist token or raw card fields');
+const replay=await createSandboxPaymentFromToken(a.request,a.fetcher,now);
+assert.equal(replay.ok,false);
+assert.equal(replay.reason,'PAYMENT_INTENT_NOT_READY_OR_LOCKED');
+assert.equal(a.paymentPosts,1,'no replayed charges');
+const b=await simulate({...shipping,billingSameAsShipping:false,
+  billingName:'Different Payer',billingAddress1:'55 Billing Street',
+  billingAddress2:'Floor 3',billingCity:'Cleveland',
+  billingProvinceCode:'OH',billingZip:'44101'});
+assert.equal(b.result.ok,true);
+assert.equal(b.postSnapshot.billing_address.name,'Different Payer');
+assert.equal(b.postSnapshot.billing_address.line1,'55 Billing Street');
+assert.equal(b.postSnapshot.billing_address.postal_code,'44101');
+assert.equal(b.postSnapshot.shipping_address.line1,'123 Shipping Way');
+assert.equal(b.postSnapshot.shipping_address.postal_code,'43215');
+assert.equal(JSON.stringify(b.ledger).includes('55 Billing Street'),false,
+  'no raw billing details in Shopify ledger');
+assert.equal(b.writes,2);
+assert.equal(b.paymentPosts,1);
+const bad=await createSandboxPaymentFromToken({...a.request,
+  quoteProof:'invalid'},a.fetcher,now);
+assert.equal(bad.ok,false);
+assert.equal(a.paymentPosts,1);
+console.log('PASS simulated Whop payment: decimal total, billing separation, CAS-before-charge, no replay and no secret leakage');
