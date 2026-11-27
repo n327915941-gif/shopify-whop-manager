@@ -96,7 +96,16 @@ export async function inspectSandboxBuyerPlanReadiness({
       city:String(form.city||'').trim(),
       province:String(form.provinceCode||'').trim(),
       zip:String(form.zip||'').trim(),
-      phone:String(form.phone||'').trim()
+      phone:String(form.phone||'').trim(),
+      billingSameAsShipping:form.billingSameAsShipping!==false,
+      ...(form.billingSameAsShipping===false?{
+        billingName:String(form.billingName||'').trim(),
+        billingAddress1:String(form.billingAddress1||'').trim(),
+        billingAddress2:String(form.billingAddress2||'').trim(),
+        billingCity:String(form.billingCity||'').trim(),
+        billingProvinceCode:String(form.billingProvinceCode||'').trim(),
+        billingZip:String(form.billingZip||'').trim()
+      }:{})
     });
     const key=await crypto.subtle.importKey('raw',
       new TextEncoder().encode(env.ADMIN_TOKEN),
