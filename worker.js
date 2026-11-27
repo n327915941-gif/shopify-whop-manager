@@ -8,6 +8,7 @@ import {prepareSandboxCheckoutIntent} from './checkout-intents.js';
 import {buildSandboxCheckoutConfiguration} from './whop-dynamic-checkout.js';
 import {previewSandboxVariant} from './sandbox-variant-preview.js';
 import {createSandboxCartVariant} from './sandbox-variant-create.js';
+import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
@@ -2289,6 +2290,72 @@ export default {
           dynamic_whop_checkout_enabled:false,order_created:false,
           note:missing.length?'SHOPIFY_APP_SCOPE_APPROVAL_REQUIRED':'REQUIRED_SCOPES_GRANTED_RECHECK_DRAFT_CALCULATION'});
       }catch{return reply({ok:false,reason:'SHOPIFY_SCOPE_INSPECTION_UNAVAILABLE'},502);}
+    }
+    // Admin-only and strictly read-only paid receipt evidence for Variant flow.
+    if(u.pathname==='/admin/sandbox-variant-payment-inspect' && req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      let data;
+      try{
+        const raw=await req.text();
+        if(raw.length>900)throw Error('Too long');
+        data=JSON.parse(raw);
+      }catch{return reply({error:'Invalid JSON'},400);}
+      const storeId=String(data.store_id||''),intentId=String(data.intent_id||'');
+      const paymentId=String(data.payment_id||'');
+      if(!/^[A-Za-z0-9_-]{1,64}$/.test(storeId)||
+         !/^ci_[a-f0-9]{56}$/.test(intentId)||
+         !/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId))
+        return reply({error:'Invalid Sandbox identifiers'},400);
+      const cfg=config(env),store=cfg.stores[storeId];
+      const profile=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||profile?.sandbox!==true||!profile.enabled)
+        return reply({ok:false,reason:'ACTIVE_SANDBOX_BINDING_REQUIRED'},409);
+      try{
+        const auth=await fetch('https://'+store.domain+'/admin/oauth/access_token',{
+          method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({grant_type:'client_credentials',
+            client_id:store.client_id,client_secret:store.client_secret})
+        });
+        if(!auth.ok)return reply({ok:false,reason:'SHOPIFY_AUTH_FAILED'},502);
+        const token=(await auth.json()).access_token;
+        if(!token)return reply({ok:false,reason:'SHOPIFY_TOKEN_MISSING'},502);
+        const ledger=await fetch('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
+          method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+          headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+          body:JSON.stringify({
+            query:'query($key:String!){shop{metafield(namespace:"whop_checkout",key:$key){value}}}',
+            variables:{key:intentId}
+          })
+        });
+        if(!ledger.ok)return reply({ok:false,reason:'SHOPIFY_LEDGER_READ_FAILED'},502);
+        const ledgerData=await ledger.json();
+        if(ledgerData.errors?.length)return reply({ok:false,reason:'SHOPIFY_LEDGER_GRAPHQL_FAILED'},502);
+        const raw=ledgerData.data?.shop?.metafield?.value;
+        if(!raw)return reply({ok:false,reason:'INTENT_NOT_FOUND'},404);
+        const record=JSON.parse(raw);
+        if(record.profile!==store.whop_profile)
+          return reply({ok:false,reason:'INTENT_PROFILE_MISMATCH'},409);
+        if(record.state!=='variant_created')
+          return reply({ok:false,reason:'VARIANT_INTENT_NOT_CREATED',
+            state:record.state,read_only:true,shopify_order_created:false},409);
+        const paymentRes=await fetch('https://sandbox-api.whop.com/api/v1/payments/'+paymentId,{
+          method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
+          headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
+            'Api-Version-Date':'2026-11-25'}
+        });
+        if(!paymentRes.ok)return reply({ok:false,read_only:true,
+          reason:'WHOP_SANDBOX_PAYMENT_READ_HTTP_'+paymentRes.status,
+          shopify_order_created:false},paymentRes.status===403?403:502);
+        const payment=await paymentRes.json();
+        const out=inspectSandboxVariantPayment({
+          payment,record,profile,intentId,storeId
+        });
+        return reply(out,200);
+      }catch{
+        return reply({ok:false,reason:'VARIANT_PAYMENT_READONLY_INSPECTION_FAILED',
+          read_only:true,shopify_order_created:false},503);
+      }
     }
     // Admin only: create a hidden one-time Sandbox Plan. Never charges or
     // enables Shopify order sync. A locked or ambiguous ci_ is not retried.
