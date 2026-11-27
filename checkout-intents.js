@@ -1,4 +1,5 @@
 import {sealCheckoutCustomer} from './checkout-customer.js';
+import {issueSandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
 // No D1: Shopify shop metafields are the durable checkout-intent ledger.
 // compareDigest:null makes the first creation a CAS write. Never overwrites.
 // This stage does not charge anyone or create an order.
@@ -130,9 +131,12 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
             payment_attempted:false,shopify_order_created:false,
             next_requirement:'SANDBOX_DYNAMIC_CONFIGURATION_CAN_BE_CREATED_IN_PRO_MODE'};
         }
+        const freshQuoteProof=existing.state==='variant_created'?
+          await issueSandboxBuyerQuoteProof(env,storeId,quoteHash,now):null;
         return {ok:true,status:200,intent_id:key,reused:true,
           amount_cents:total,currency:'USD',
           state:existing.state,expires_at:existing.expires_at,
+          quote_proof:freshQuoteProof,
           checkout_id:existing.state==='checkout_created'?existing.checkout_id:null,
           sandbox_variant_id:['checkout_created','variant_created'].includes(existing.state)?
             existing.variant_id:null,
