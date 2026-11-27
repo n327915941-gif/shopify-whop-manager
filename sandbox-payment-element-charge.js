@@ -96,7 +96,11 @@ export async function createSandboxPaymentFromToken({
        variant.product?.id!==profile.product_id||
        variant.currency!=='usd'||
        variant.metadata?.shopify_intent_id!==intentId||
+       variant.metadata?.shopify_store_id!==storeId||
        variant.metadata?.shopify_quote_digest!==record.quote_hash||
+       variant.metadata?.shopify_total_cents!==String(record.total_cents)||
+       variant.metadata?.shopify_currency!=='USD'||
+       variant.billing_type!=='one_time'||
        Math.round(Number(variant.initial_price)*100)!==record.total_cents)
       return fail(409,'WHOP_VARIANT_NOT_SAME_ORDER_OR_AMOUNT',stage);
     stage='shopify_cas_claim';
