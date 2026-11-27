@@ -18,6 +18,8 @@ on:
       - 'sandbox-checkout-create.js'
       - 'sandbox-dynamic-receipt.js'
       - 'sandbox-locked-reconcile.js'
+      - 'sandbox-variant-preview.js'
+      - 'tests/sandbox-variant-preview.mjs'
       - 'scripts/check-runtime.mjs'
       - 'package.json'
       - 'sandbox-elements-client.js'
