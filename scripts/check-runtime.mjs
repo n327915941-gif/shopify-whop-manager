@@ -231,7 +231,10 @@ if(!paymentElementPilot.includes("from '@whop/elements-react'")||
    !paymentElementPilot.includes('<BrandingElement/>')||
    paymentElementPilot.includes('input type="text"')||
    paymentElementPilot.includes('name="card_number"')||
-   paymentElementPilot.includes('createConfirmationToken('))
- throw Error('Experimental PaymentElement must use only official hosted fields with no charge path');
-console.log('PASS isolated genuine Whop PaymentElement pilot cannot charge or capture raw card data');
+   !paymentElementPilot.includes('payments.createConfirmationToken()')||
+   !paymentElementPilot.includes("finalVerified&&complete&&!!payments")||
+   !paymentElementPilot.includes("typeof onConfirmationToken==='function'")||
+   paymentElementPilot.includes("fetch('https://sandbox-api.whop.com/api/v1/payments'"))
+ throw Error('PaymentElement must use genuine hosted fields and tokenization gated by verified Shopify total');
+console.log('PASS Whop ctok tokenization guarded by verified amount, no raw card handling or direct charge');
 await import('../tests/payment-element-confirmation-gate.mjs');
