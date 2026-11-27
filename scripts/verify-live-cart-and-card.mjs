@@ -1,12 +1,45 @@
 // Real browser smoke test of the merchant's Sandbox storefront. No payment,
 // customer details, persistent order, fulfillment, or provider mutation.
 import {chromium} from 'playwright';
+import {readFileSync} from 'node:fs';
 const host='https://jxm0cd-e8.myshopify.com';
 const fail=reason=>{throw Error(reason)};
 const browser=await chromium.launch({headless:true});
 const context=await browser.newContext({viewport:{width:1280,height:900}});
 let stage='cart';
 try{
+  stage='isolated_receipt_fixture';
+  // Exercise the real receipt renderer in a blank browser with synthetic data.
+  // No payment endpoint, provider frame, or merchant order is used.
+  const source=readFileSync(new URL('../v26-client.js',import.meta.url),'utf8');
+  const start=source.indexOf('    const showReceipt=result=>{');
+  const end=source.indexOf('    // Status polling',start);
+  if(start<0||end<=start)fail('RECEIPT_RENDERER_MISSING');
+  const receiptPage=await context.newPage();
+  await receiptPage.route('**/*',route=>route.abort());
+  await receiptPage.setContent('<div class="shell"><input aria-label="Original checkout"></div>');
+  const fixture={shopify_order_created:true,payment_verified:true,order_reference:'1001',amount_cents:6499,
+    receipt:{order_name:'#1001',email:'buyer@example.com',shipping_address:{name:'Test Buyer',address1:'123 Test Street',city:'Test City',province:'California',zip:'90001',country:'United States'},
+      billing_address:{name:'Test Buyer',address1:'123 Test Street'},shipping_methods:['Express'],subtotal_cents:4999,shipping_cents:1500,tax_cents:0,discount_cents:0,
+      card:{brand:'visa',last4:'4242'},items:[{title:'Example product',variant:'Blue',quantity:2,total_cents:4999}]}};
+  const render=async result=>receiptPage.evaluate(({code,result})=>{
+    const q=s=>document.querySelector(s);
+    new Function('q','result',code+';showReceipt(result);')(q,result);
+  },{code:source.slice(start,end),result});
+  await render({...fixture,payment_verified:false});
+  if(await receiptPage.locator('#whop-order-confirmation').count())fail('UNVERIFIED_RECEIPT_RENDERED');
+  await render(fixture);
+  const confirmation=receiptPage.locator('#whop-order-confirmation');
+  const receiptText=await confirmation.innerText();
+  for(const expected of ['#1001','buyer@example.com','123 Test Street','Express','VISA','4242','Example product','Blue','Quantity: 2','$64.99']){
+    if(!receiptText.includes(expected))fail('RECEIPT_DETAIL_MISSING');
+  }
+  if(await receiptPage.locator('.shell').count())fail('CHECKOUT_NOT_REPLACED');
+  await receiptPage.setViewportSize({width:390,height:844});
+  if(await receiptPage.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2))fail('RECEIPT_MOBILE_OVERFLOW');
+  await receiptPage.close();
+  console.log('isolated_verified_receipt_renderer_passed: true');
+  stage='cart';
   const page=await context.newPage();
   const products=await context.request.get(host+'/products.json?limit=12');
   if(!products.ok())fail('PUBLIC_PRODUCT_LIST_UNAVAILABLE');
