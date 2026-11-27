@@ -117,14 +117,18 @@ try{
  await page.locator('#v27id').selectOption('whop_01');
  await page.locator('#v27field').selectOption('sandbox');
  await page.locator('#v27keyvalue').fill('false');
- await page.locator('#v27confirm').fill('whop_01');
+ assert.equal(await page.locator('#v27confirm').evaluate(el=>el.tagName),'SELECT');
+ assert.equal(await page.locator('#v27confirm').inputValue(),'');
+ await page.locator('#v27confirm').selectOption('whop_01');
  const initialUrl=page.url();
  await page.locator('#v27save').click();
  await page.waitForFunction(()=>document.getElementById('v27message').textContent.includes('已确认新配置生效'),null,{timeout:15000});
  assert.equal(page.url(),initialUrl);
  assert.equal(mutationCount,1);
  assert.ok(readbacks>=3);
- assert.match(await page.locator('#v101fields').textContent(),/sandbox当前值：false/);
+ const sandboxCard=page.locator('#v101fields > div').filter({has:page.getByText('sandbox',{exact:true})});
+ assert.equal(await sandboxCard.count(),1);
+ assert.match(await sandboxCard.textContent(),/当前值：false/);
  console.log('PASS delayed credential propagation: one write, repeated readback, exact confirmed revision and no reload');
  await page.close();
 }finally{
