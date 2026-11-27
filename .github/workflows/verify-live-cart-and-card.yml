@@ -2,7 +2,7 @@ name: Browser verify sandbox checkout and official card tile
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/verify-live-cart-and-card.yml']
+    paths: ['.github/workflows/verify-live-cart-and-card.yml', 'scripts/verify-live-cart-and-card.mjs']
   workflow_dispatch:
 permissions:
   contents: read
