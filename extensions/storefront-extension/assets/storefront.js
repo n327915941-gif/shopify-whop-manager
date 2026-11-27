@@ -7,7 +7,7 @@
   let redirecting = false;
   let sandboxReadiness = Promise.resolve(false);
   const checkoutButton = el => {
-    if (!el) return false;
+    if (!el || el.hasAttribute?.('data-native-checkout-fallback')) return false;
     if (el.name === 'checkout' || el.getAttribute?.('name') === 'checkout') return true;
     if (el instanceof HTMLAnchorElement && /^\/checkout(?:[?#]|$)/.test(el.getAttribute('href') || '')) return true;
     return /^(checkout|check out)$/i.test((el.textContent || el.value || '').replace(/\s+/g,' ').trim());
@@ -141,7 +141,7 @@
       }
       notice.replaceChildren();
       const message=document.createElement('p');message.textContent='Sandbox checkout could not be opened. Your cart is unchanged. Please try again.';
-      const native=document.createElement('a');native.href='/checkout';native.textContent='Use standard Shopify checkout instead';
+      const native=document.createElement('a');native.href='/checkout';native.setAttribute('data-native-checkout-fallback','true');native.textContent='Use standard Shopify checkout instead';
       native.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();window.location.assign('/checkout');});
       notice.append(message,native);
     }
@@ -192,7 +192,7 @@
       // Install only for the merchant's explicitly opted-in Sandbox embed.
       // Await the server readiness result before navigation, including quick clicks.
       let resolveReadiness;
-      if (config.checkoutPreviewRequested && config.shop==='jxm0cd-e8.myshopify.com') {
+      if (config.checkoutPreviewRequested) {
         sandboxReadiness=new Promise(resolve=>{resolveReadiness=resolve;});
         enableCheckoutPreview();
       }
@@ -229,7 +229,7 @@
           workerVersion: result.version,
           bindingEnabled: result.whop_binding_enabled === true,
           paymentEnabled: false,
-          checkoutPreviewReady: config.checkoutPreviewRequested === true && result.sandbox_checkout_ready === true && config.shop==='jxm0cd-e8.myshopify.com'
+          checkoutPreviewReady: config.checkoutPreviewRequested === true && result.sandbox_checkout_ready === true
         });
 
       } catch (error) {
