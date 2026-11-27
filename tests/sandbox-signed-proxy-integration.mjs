@@ -128,6 +128,8 @@ async function signedUrl(path,valid=true,extra={}){
    assert.equal(result.status,200);
    const data=await result.json();
    assert.equal(data.sandbox_checkout_ready,expected);
+   assert.equal(data.production_checkout_navigation_ready,!sandbox);
+   assert.equal(data.checkout_entry,sandbox?(expected?'whop_sandbox':'whop_checkout_unavailable'):'whop_production_unavailable');
    assert.equal(data.production_checkout_enabled,false);
    assert.equal(data.payment_enabled,false);
    assert.equal(data.automatic_order_sync,false);
