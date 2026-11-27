@@ -7,6 +7,8 @@ import {checkoutEnvironment,checkoutReleaseState,whopApiBase} from './checkout-e
 import {credentialWriteReady,updateCredential,deleteCredentialProfile,credentialRecordRevision} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
+import {sealCheckoutCustomer} from './checkout-customer.js';
+import {whopBuyerFromShopifyIntent} from './whop-billing-from-shopify.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 import {prepareSandboxCheckoutIntent} from './checkout-intents.js';
 import {buildSandboxCheckoutConfiguration} from './whop-dynamic-checkout.js';
@@ -2443,6 +2445,56 @@ export default {
         storeId:verified.store,store,profile,intentId,paymentId
       });
       return reply(result,result.status);
+    }
+    // Merchant-only acceptance of real Shopify catalog and quote, with no Whop
+    // payment calls, no persisted customer snapshot and no checkout activation.
+    if(u.pathname==='/admin/production-cart-acceptance'&&req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      let input,cart,store,profile;
+      try{
+        const raw=await req.text();if(raw.length>40000)throw Error('size');
+        input=JSON.parse(raw);
+        const cfg=config(env);
+        store=own(cfg.stores,input.store_id)?cfg.stores[input.store_id]:null;
+        profile=store&&cfg.whops[store.whop_profile];
+        if(!store?.enabled||!profile?.enabled||checkoutEnvironment(profile)!=='production')
+          return reply({error:'Production binding required'},409);
+        if(!input.cart||!Array.isArray(input.cart.items))throw Error('cart');
+        const compact={currency:input.cart.currency,totalCents:input.cart.total_price,
+          items:input.cart.items.map(x=>({variant_id:x.variant_id,quantity:x.quantity}))};
+        const encoded=btoa(JSON.stringify(compact));
+        cart=v26ParseCart(encoded);
+      }catch{return reply({error:'Invalid cart acceptance request'},400);}
+      try{
+        const snapshot=await v26CartSnapshot(store,cart);
+        const result={ok:true,environment:'production',catalog_verified:true,subtotal_cents:snapshot.total,
+          payment_attempted:false,order_created:false,customer_persisted:false,whop_address_sent:false,
+          production_checkout_enabled:false,
+          checkout_html:v26RenderCartPreview(snapshot,null,null,{name:store.name,domain:store.domain,liveCheckoutUnavailable:true})};
+        if(input.form){
+          const form={...input.form,discountCode:''};
+          const quote=await v26ShopifyQuote(store,cart,form);
+          let calculated=quote;
+          if((quote.total_estimated||quote.requires_admin_tax_calculation||(quote.tax_cents>0&&!quote.tax_line_snapshot))&&quote.shipping_complete){
+            try{calculated=await v103DraftQuote(store,cart,form,quote);}
+            catch(e){calculated={...quote,draft_quote_status:/^DRAFT_[A-Z0-9_]+$/.test(e.message)?e.message:'DRAFT_CALCULATION_UNAVAILABLE'};}
+          }
+          // Exercise the same encrypted buyer snapshot and Whop address mapper
+          // entirely in memory; never send personal details to Whop in acceptance.
+          let address_mapping_verified=false;
+          try{
+            const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify({items:cart.items,total:calculated.total_cents})))),x=>x.toString(16).padStart(2,'0')).join('');
+            const sealed_customer=await sealCheckoutCustomer(env,hash,form);
+            const mapped=await whopBuyerFromShopifyIntent(env,{v:2,quote_hash:hash,sealed_customer});
+            address_mapping_verified=!!(mapped.email&&mapped.shipping_address?.postal_code&&mapped.billing_address?.postal_code);
+          }catch{}
+          const {line_price_snapshot,discount_snapshot,...displayQuote}=calculated;
+          result.quote=displayQuote;
+          result.address_mapping_verified=address_mapping_verified;
+          result.billing_same_as_shipping=form.billingSameAsShipping!==false;
+        }
+        return reply(result);
+      }catch{return reply({error:'Shopify catalog or quote acceptance failed',payment_attempted:false,order_created:false},502);}
     }
     // V26 quote: same signed Shopify App Proxy URL, sensitive address only in POST body.
     if(u.pathname==='/proxy/checkout' && req.method==='POST') {
