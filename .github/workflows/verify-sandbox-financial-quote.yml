@@ -38,6 +38,14 @@ jobs:
             const auth=await request(host+'/admin/oauth/access_token',{'Content-Type':'application/json'},{grant_type:'client_credentials',client_id:store.client_id,client_secret:store.client_secret});
             assert(typeof auth.access_token==='string','SHOPIFY_AUTH_FAILED');
             const gql=async(query,variables={})=>request(host+'/admin/api/2026-10/graphql.json',{'Content-Type':'application/json','X-Shopify-Access-Token':auth.access_token},{query,variables});
+            const scopeResult=await gql('query { currentAppInstallation { accessScopes { handle } } }');
+            const scopes=scopeResult.data?.currentAppInstallation?.accessScopes?.map(x=>x.handle)||[];
+            console.log('actual_financial_scopes:',JSON.stringify({read_discounts:scopes.includes('read_discounts')||scopes.includes('write_discounts'),write_discounts:scopes.includes('write_discounts'),write_draft_orders:scopes.includes('write_draft_orders'),read_products:scopes.includes('read_products')}));
+            const taxable=await gql('query { productVariants(first:50) { nodes { taxable product { status } } pageInfo { hasNextPage } } }');
+            if(!taxable.errors?.length&&taxable.data?.productVariants){
+              const nodes=taxable.data.productVariants.nodes.filter(n=>n.product.status==='ACTIVE');
+              console.log('active_variant_taxability:',JSON.stringify({sample_count:nodes.length,taxable:nodes.filter(n=>n.taxable===true).length,nontaxable:nodes.filter(n=>n.taxable===false).length,has_more:taxable.data.productVariants.pageInfo.hasNextPage}));
+            }else console.log('active_variant_taxability: unavailable');
             const inventory=await gql('query { codeDiscountNodes(first:50,query:"status:active AND value_type:fixed_amount") { nodes { codeDiscount { __typename ... on DiscountCodeBasic { status } } } pageInfo { hasNextPage } } }');
             if(inventory.errors?.length)console.log('fixed_discount_inventory: unavailable (check read_discounts scope)');
             else console.log('active_fixed_amount_basic_discount_count_in_first_page:',inventory.data.codeDiscountNodes.nodes.filter(n=>n.codeDiscount.__typename==='DiscountCodeBasic'&&n.codeDiscount.status==='ACTIVE').length,'more_pages:',inventory.data.codeDiscountNodes.pageInfo.hasNextPage);
