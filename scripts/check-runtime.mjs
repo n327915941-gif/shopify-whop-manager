@@ -293,3 +293,7 @@ await import('../tests/sandbox-payment-token-proxy.mjs');
 await import('../tests/sandbox-shopify-order-execute.mjs');
 
 await import('../tests/whop-billing-from-shopify.mjs');
+
+await import('../tests/shopify-admin-draft-quote.mjs');
+
+await import('../tests/checkout-financial-reconciliation.mjs');
