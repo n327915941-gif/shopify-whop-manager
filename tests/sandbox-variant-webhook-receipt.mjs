@@ -87,4 +87,13 @@ const skipped=await process(data,mock().fetcher,async()=>({ok:false}));
 assert.equal(skipped.ok,false);
 assert.equal(skipped.order_created,false);
 assert.equal(skipped.automatic_retry_allowed,false);
+const early=await process(data,mock().fetcher,async()=>({
+  ok:false,reason:'SHOPIFY_INTENT_LOCKED_OR_ALREADY_USED',
+  state:'payment_confirmation_preparing'}));
+assert.equal(early.ok,false);
+assert.equal(early.retry_receipt_read,true);
+assert.equal(early.automatic_retry_allowed,false);
+const ambiguous=await process(data,mock().fetcher,async()=>({
+  ok:false,reason:'RECEIPT_LEDGER_COMPARE_AND_SET_REJECTED'}));
+assert.notEqual(ambiguous.retry_receipt_read,true);
 console.log('PASS signed Sandbox event routes through provider plan metadata to receipt only, never creates orders');
