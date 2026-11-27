@@ -161,6 +161,27 @@ async function signedUrl(path,valid=true,extra={}){
    assert.equal((await send(data,{})).status,401);
    assert.equal((await send(data,headers,env)).status,409);
    assert.equal(calls,0);
+   const checkoutUrl=await signedUrl('/proxy/checkout');
+   const publicPage=await worker.fetch(new Request(checkoutUrl),liveEnv);
+   assert.equal(publicPage.status,200);
+   const publicHtml=await publicPage.text();
+   assert.match(publicHtml,/Actual catalog fixture/);
+   assert.match(publicHtml,/Calculating with Shopify/);
+   assert.match(publicHtml,/data-live-checkout-unavailable="true"/);
+   assert.doesNotMatch(publicHtml,/id="shopify-early-provider-card"|shopify-whop-confirmation-token-v1/);
+   const publicQuote=(payload)=>worker.fetch(new Request(checkoutUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),liveEnv);
+   const quoted=await publicQuote(form);
+   assert.equal(quoted.status,200);
+   const quoteData=await quoted.json();
+   assert.equal(quoteData.subtotal_cents,5699);
+   assert.equal(quoteData.shipping_groups[0].options[0].handle,'Standard');
+   assert.equal(quoteData.payment_enabled,false);
+   assert.equal(quoteData.automatic_order_sync,false);
+   const beforeBlocked=calls;
+   for(const payload of [{...form,prepare_intent:true},{...form,confirmation_token:'ctok_Test'},{...form,payment_id:'pay_Test'}]){
+     assert.equal((await publicQuote(payload)).status,409);
+   }
+   assert.equal(calls,beforeBlocked,'Production writes blocked before any external API request');
    const layout=await (await send(data)).json();
    assert.equal(layout.ok,true);assert.equal(layout.subtotal_cents,5699);
    assert.match(layout.checkout_html,/Actual catalog fixture/);
