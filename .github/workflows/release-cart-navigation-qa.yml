@@ -1,0 +1,39 @@
+name: Release isolated cart navigation QA
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-cart-navigation-qa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: shopify-extension-deployment
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
+      SHOPIFY_CLI_NO_ANALYTICS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate existing checkout and explicit nonpayable QA
+        run: |
+          node --check extensions/storefront-extension/assets/storefront.js
+          node tests/storefront-sandbox-entry.mjs
+          node tests/v98-cart-wallet-visibility.mjs
+          node tests/theme-compatibility.mjs
+          npm run check
+      - name: Build existing Shopify app extension
+        run: |
+          test -n "$SHOPIFY_SERVICE_ACCOUNT_TOKEN"
+          npm install --no-audit --no-fund
+          grep -Fq 'client_id = "d5953d88bbd19de108cdc22d1ca37810"' shopify.app.toml
+          npx shopify organization list
+          npm run shopify:build
+      - name: Release browser-opt-in navigation QA
+        run: npx shopify app deploy --allow-updates
