@@ -11,11 +11,12 @@ const initialAmount=Number(params.get('amount'));
 // Explicit standalone Production SDK rendering test; never attach parent payment messaging.
 const productionPreview=params.get('production_preview')==='1';
 const embedded=!productionPreview&&params.get('embed')==='1';
+const productionEmbedded=productionPreview&&params.get('embed')==='1';
 const billingAcceptance=productionPreview&&params.get('billing_acceptance')==='1';
 // Isolated visual QA only until the new field arrangement passes browser acceptance.
 const separateFields=params.get('card_layout')==='separate';
 const officialTilePreview=params.get('card_layout')==='official';
-if(embedded)document.body.dataset.embed='true';
+if(embedded||productionEmbedded)document.body.dataset.embed='true';
 // The parent origin is supplied server-side from the bound Shopify store.
 // Never accept buyer details from unrelated windows or persist them in a URL.
 const allowedParentOrigin=(()=>{
@@ -131,6 +132,13 @@ function App(){
   const amount=Number.isSafeInteger(initialAmount)&&initialAmount>=100&&
     initialAmount<=10000000?initialAmount:5699;
   const valid=/^biz_[A-Za-z0-9]{3,160}$/.test(account);
+  if(productionEmbedded)return <section className="embedded" data-production-card-preview="true">
+    <p role="status" style={{fontSize:12,margin:'0 0 10px'}}>Payment is not available yet. Do not enter real card details.</p>
+    {valid?<div inert="" style={{pointerEvents:'none'}}>
+      <PaymentElementPilot accountId={account} estimatedAmountCents={amount}
+        environment="production" disabledByParent={true} separateFields={separateFields}/>
+    </div>:<p>Merchant payment configuration unavailable.</p>}
+  </section>;
   if(productionPreview)return <main>
     <header><span>Shopify × Whop</span><span className="tag">PRODUCTION · DISPLAY ONLY</span></header>
     <section className="checkout">
