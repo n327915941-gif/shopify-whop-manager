@@ -126,7 +126,10 @@ for(const brokenVariant of [
   {...variant,metadata:{...metadata,shopify_store_id:'store_Other'}},
   {...variant,metadata:{...metadata,shopify_total_cents:'7200'}},
   {...variant,metadata:{...metadata,shopify_currency:'EUR'}},
-  {...variant,billing_type:'recurring'}
+  {...variant,billing_type:'recurring'},
+  {...variant,initial_price:71.99001},
+  {...variant,initial_price:'71.999'},
+  {...variant,initial_price:71.98}
 ]){
   const rejected=await simulate({...shipping,billingSameAsShipping:true},
     {variantOverride:brokenVariant});
