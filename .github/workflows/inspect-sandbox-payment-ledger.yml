@@ -68,6 +68,22 @@ jobs:
               if '$ref' in schema: schema=spec.get('components',{}).get('schemas',{}).get(schema['$ref'].split('/')[-1],{})
               print('permissions_response_schema:',json.dumps(schema))
               print('permission_grant_schema:',json.dumps(spec.get('components',{}).get('schemas',{}).get('PermissionGrant',{})))
+              schemas=spec.get('components',{}).get('schemas',{})
+              def resolve(v,depth=0):
+                  if depth>4:return v
+                  if isinstance(v,dict):
+                      if '$ref' in v:return resolve(schemas.get(v['$ref'].split('/')[-1],v),depth+1)
+                      return {k:resolve(x,depth+1) for k,x in v.items()}
+                  if isinstance(v,list):return [resolve(x,depth+1) for x in v]
+                  return v
+              op=spec.get('paths',{}).get('/payments',{}).get('post',{})
+              request=resolve(op.get('requestBody',{}).get('content',{}).get('application/json',{}).get('schema',{}))
+              print('payment_create_required:',request.get('required',[]))
+              print('payment_create_request_fields:',json.dumps({k:v for k,v in request.get('properties',{}).items() if k in ('account_id','variant_id','confirmation_token','email','billing_address','shipping_address','return_url','off_session','metadata','apply_surcharge','variant','quote_id')}))
+              print('payment_create_other_field_names:',list(request.get('properties',{})))
+              op=spec.get('paths',{}).get('/api_logs',{}).get('get',{})
+              print('api_log_response_schema:',json.dumps(op.get('responses',{}).get('200',{}).get('content',{}).get('application/json',{}).get('schema',{})))
+              print('api_log_schema_field_names:',{k:list(v.get('properties',{})) for k,v in schemas.items() if 'ApiLog' in k or 'APILog' in k})
               for path,methods in spec.get('paths',{}).items():
                   if re.search(r'api[_-]?(keys|logs)|permissions|scopes|introspect',path,re.I) and 'get' in methods:
                       op=methods['get']
