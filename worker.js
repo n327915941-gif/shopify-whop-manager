@@ -2459,6 +2459,16 @@ export default {
         profile=store&&cfg.whops[store.whop_profile];
         if(!store?.enabled||!profile?.enabled||checkoutEnvironment(profile)!=='production')
           return reply({error:'Production binding required'},409);
+        // Explicit merchant QA mode uses one real public product, never a buyer cart.
+        if(input.auto_sample===true){
+          const catalog=await fetch('https://'+store.domain+'/products.json?limit=12',{
+            redirect:'error',signal:AbortSignal.timeout(15000)});
+          if(!catalog.ok)return reply({error:'Public catalog unavailable',reason:'QA_CATALOG_HTTP_'+catalog.status},502);
+          const products=await catalog.json();
+          const variant=products.products?.flatMap(p=>p.variants||[]).find(v=>v.available===true&&/^\d{1,20}$/.test(String(v.id)));
+          if(!variant)return reply({error:'No available published variant',reason:'QA_VARIANT_UNAVAILABLE'},409);
+          input.cart={currency:'USD',items:[{variant_id:String(variant.id),quantity:1}]};
+        }
         if(!input.cart||!Array.isArray(input.cart.items))throw Error('cart');
         const compact={currency:input.cart.currency,totalCents:input.cart.total_price,
           items:input.cart.items.map(x=>({variant_id:x.variant_id,quantity:x.quantity}))};
@@ -2473,11 +2483,18 @@ export default {
           checkout_html:v26RenderCartPreview(snapshot,null,null,{name:store.name,domain:store.domain,liveCheckoutUnavailable:true})};
         if(input.form){
           const form={...input.form,discountCode:''};
-          const quote=await v26ShopifyQuote(store,cart,form);
+          let quote=await v26ShopifyQuote(store,cart,form);
+          if(input.auto_sample===true&&!quote.shipping_complete&&quote.shipping_groups?.length&&quote.shipping_groups.every(g=>g.options?.length)){
+            form.shippingHandles=quote.shipping_groups.map(g=>g.selected_handle||g.options[0].handle);
+            quote=await v26ShopifyQuote(store,cart,form);
+          }
           let calculated=quote;
           if((quote.total_estimated||quote.requires_admin_tax_calculation||(quote.tax_cents>0&&!quote.tax_line_snapshot))&&quote.shipping_complete){
             try{calculated=await v103DraftQuote(store,cart,form,quote);}
-            catch(e){calculated={...quote,draft_quote_status:/^DRAFT_[A-Z0-9_]+$/.test(e.message)?e.message:'DRAFT_CALCULATION_UNAVAILABLE'};}
+            catch(e){
+              const reason=/^DRAFT_[A-Z0-9_]+$/.test(e.message)?e.message:'DRAFT_CALCULATION_UNAVAILABLE';
+              calculated={...quote,draft_quote_status:reason,quote_blockers:[...new Set([...(quote.quote_blockers||[]),reason])]};
+            }
           }
           // Exercise the same encrypted buyer snapshot and Whop address mapper
           // entirely in memory; never send personal details to Whop in acceptance.
