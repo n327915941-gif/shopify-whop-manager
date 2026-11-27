@@ -153,6 +153,15 @@ if(dynamic.includes("notice.textContent='The independent $1 Whop test")||
    !client.includes("target.style.display = 'none'"))
  throw Error('Buyer payment must hide old test messaging and empty checkout placeholders');
 console.log('PASS unverified checkout hides $1 text and empty card surface');
+if(client.includes("paymentHint.textContent='Step 1:")||
+   !client.includes("status.style.display='none';")||
+   !client.includes("paymentHint.style.display='none';")||
+   !client.includes("status.style.display=message?'block':'none'")||
+   !client.includes("paymentHint.style.display=message?'block':'none'")||
+   !client.includes("prepareInfo.style.cssText='display:none;"))
+ throw Error('Empty shipping and payment status placeholders must be hidden initially');
+console.log('PASS empty status and redundant payment guidance hidden until meaningful feedback');
+
 
 if(!worker.includes('const order_claim_preview=planSandboxShopifyOrderClaim({')||
    !worker.includes('redacted_order_evidence,\n          order_claim_preview')||
