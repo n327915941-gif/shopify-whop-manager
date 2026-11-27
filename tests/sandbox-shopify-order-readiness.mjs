@@ -6,8 +6,11 @@ const data={v:2,quote_hash:'a'.repeat(64),state:'variant_payment_verified',
   sealed_customer:{version:1,iv:'base64url',ciphertext:'opaque'},
   items:[{variantId:'987654321',quantity:1}],
   selected_shipping:[{title:'Express',price_cents:1500}],
-  payment_id:'pay_Test123',payment_amount_cents:7199};
-const check=(record=data,evidence={ok:true})=>
+  payment_id:'pay_Test123',payment_amount_cents:7199,
+  variant_id:'plan_Test',payment_variant_id:'plan_Test'};
+const check=(record=data,evidence={ok:true,
+  intent_id:'ci'+'_'+data.quote_hash.slice(0,56),payment_id:'pay_Test123',
+  variant_id:'plan_Test',amount_cents:7199})=>
   inspect({record,receiptEvidence:evidence});
 const good=check();
 assert.equal(good.ok,false);
@@ -17,6 +20,20 @@ assert.equal(good.shopify_order_created,false);
 assert.equal(good.total_cents,7199);
 assert.equal(good.verified.includes('shopify_total_equation'),true);
 assert.equal(good.blockers.includes('VERIFIED_UNIT_PRICE_SNAPSHOT_REQUIRED'),true);
+assert.equal(good.verified.includes('provider_plan_payment_quote_evidence'),true);
+for(const badEvidence of [
+  {ok:true,intent_id:'ci_'+ 'b'.repeat(56),payment_id:'pay_Test123',
+    variant_id:'plan_Test',amount_cents:7199},
+  {ok:true,intent_id:'ci_'+data.quote_hash.slice(0,56),
+    payment_id:'pay_Other',variant_id:'plan_Test',amount_cents:7199},
+  {ok:true,intent_id:'ci_'+data.quote_hash.slice(0,56),
+    payment_id:'pay_Test123',variant_id:'plan_Wrong',amount_cents:7199},
+  {ok:true,intent_id:'ci_'+data.quote_hash.slice(0,56),
+    payment_id:'pay_Test123',variant_id:'plan_Test',amount_cents:7200}
+]) {
+  assert.equal(check(data,badEvidence).blockers.includes(
+    'FRESH_WHOP_RECEIPT_EVIDENCE_REQUIRED'),true);
+}
 const withPrices={...data,line_price_snapshot:{
   source:'shopify_storefront_cart_line_cost',subtotal_cents:5699,
   items:[{variantId:'987654321',quantity:1,
