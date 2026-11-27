@@ -331,3 +331,5 @@ await import('../tests/checkout-shared-payloads.mjs');
 
 check('checkout-variant-payment-evidence.js');
 await import('../tests/checkout-production-evidence.mjs');
+
+await import('../tests/checkout-production-execution-gate.mjs');
