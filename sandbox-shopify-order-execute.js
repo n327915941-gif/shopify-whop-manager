@@ -1,3 +1,4 @@
+import {buildCheckoutOrderPayload} from './checkout-order-payload.js';
 import {checkoutEnvironment,whopApiBase} from './checkout-environment.js';
 import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-snapshot.js';
 // Opt-in Sandbox test order writer. Never creates a payment or production order.
@@ -10,7 +11,6 @@ const READ='query($key:String!){shop{id currencyCode metafield(namespace:"whop_c
 const WRITE='mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){metafields{id compareDigest} userErrors{code}}}';
 const CREATE='mutation($order:OrderCreateOrderInput!,$options:OrderCreateOptionsInput){orderCreate(order:$order,options:$options){order{id} userErrors{field message}}}';
 const VERIFY='query($id:ID!){order(id:$id){id test displayFinancialStatus totalPriceSet{shopMoney{amount currencyCode}} totalTaxSet{shopMoney{amount currencyCode}} totalDiscountsSet{shopMoney{amount currencyCode}} totalShippingPriceSet{shopMoney{amount currencyCode}} lineItems(first:25){nodes{variant{id} quantity originalUnitPriceSet{shopMoney{amount currencyCode}}}} metafield(namespace:"whop_sync",key:"payment_id"){value}}}';
-const money=n=>({shopMoney:{amount:(n/100).toFixed(2),currencyCode:'USD'}});
 const exactCents=m=>{
   if(m?.currencyCode!=='USD'||!/^\d{1,12}(?:\.\d{1,2})?$/.test(String(m.amount)))return null;
   const [a,b='']=String(m.amount).split('.');
@@ -88,17 +88,7 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
       firstName:names.length>1?names.slice(0,-1).join(' '):'',lastName:names.at(-1),
       address1:c.billingAddress1,address2:c.billingAddress2,city:c.billingCity,
       provinceCode:c.billingProvinceCode,zip:c.billingZip,countryCode:'US'};
-    const order={currency:'USD',financialStatus:'PAID',test:true,email:c.email,
-      sourceName:'whop',sourceIdentifier:intentId,tags:['whop_external','sandbox_test','fulfillment_review_required'],
-      shippingAddress:address,billingAddress:billing,
-      lineItems:r.line_price_snapshot.items.map(x=>({variantId:'gid://shopify/ProductVariant/'+x.variantId,
-        quantity:x.quantity,priceSet:money(x.unit_price_cents),requiresShipping:true})),
-      taxLines:verifiedTax.map(x=>({title:x.title,rate:String(x.rate),priceSet:money(x.amount_cents)})),
-      shippingLines:r.selected_shipping.map(x=>({title:x.title,priceSet:money(x.price_cents)})),
-      metafields:[{namespace:'whop_sync',key:'payment_id',type:'single_line_text_field',value:paymentId}],
-      transactions:[{kind:'SALE',status:'SUCCESS',gateway:'Whop',test:true,amountSet:money(r.total_cents)}]};
-    if(verifiedDiscount)order.discountCode={itemFixedDiscountCode:{
-      code:verifiedDiscount.code,amountSet:money(verifiedDiscount.amount_cents)}};
+    const order=buildCheckoutOrderPayload({environment:checkoutEnvironment(profile),record:r,customer:c,address,billing,verifiedTax,verifiedDiscount,intentId,paymentId});
     const cas=async(record,digest)=>{
       const w=await gql(WRITE,{m:[{ownerId:d.shop.id,namespace:'whop_checkout',key:intentId,
         type:'json',value:JSON.stringify(record),compareDigest:digest}]});
