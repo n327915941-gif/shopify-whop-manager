@@ -92,7 +92,7 @@ console.log('PASS existing cart plan is recognized once and stale test checkout 
 
 if(worker.includes('v26RenderCartPreview(verified,whopEmbed,whopStartStatus')||
    !worker.includes('v26RenderCartPreview(verified,null,null,')||
-   !client.includes('No matching saved Sandbox Plan for this exact ci_')||
+   !client.includes('Preparing its own matching Whop Sandbox Plan automatically')||
    !client.includes('const planReady=result.state===')||
    !client.includes('const originalEmbed=')||
    !dynamic.includes("d.variant_amount_cents===d.amount_cents"))
