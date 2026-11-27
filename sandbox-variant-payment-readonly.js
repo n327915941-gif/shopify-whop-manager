@@ -31,7 +31,7 @@ export function inspectSandboxVariantPayment({
     shopify_total_cents:String(record?.total_cents),
     shopify_currency:'USD'
   };
-  if(record?.state!=='variant_created'||
+  if(!['variant_created','variant_payment_verified'].includes(record?.state)||
      !/^plan_[A-Za-z0-9]+$/.test(savedPlan)||
      !/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
      !/^[a-f0-9]{64}$/.test(digest)||
@@ -58,6 +58,11 @@ export function inspectSandboxVariantPayment({
     add('PAYMENT_PRODUCT_MISMATCH');
   if(payment?.variant_id!==savedPlan)
     add('PAYMENT_VARIANT_MISMATCH');
+  if(record?.state==='variant_payment_verified'&&
+     (record.payment_id!==payment?.id||
+      record.payment_amount_cents!==record.total_cents||
+      record.payment_variant_id!==savedPlan))
+    add('RECORDED_PAYMENT_IDENTITY_MISMATCH');
   // Presentment is buyer currency; settlement totals can be converted.
   const amount=cents(payment?.presentment_total);
   if(amount!==record?.total_cents)add('PAYMENT_PRESENTMENT_TOTAL_MISMATCH');
