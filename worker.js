@@ -3532,7 +3532,7 @@ p{margin:8px 0;line-height:1.5}
 </section>
 <section><h2>Shipping method</h2><div class="ship">Shipping methods are not calculated in this preview.</div></section>
 <section>
-<h2>Payment</h2><p class="desc">Secure checkout powered by Whop.</p>
+<h2>Payment</h2><p class="desc">All transactions are secure and encrypted.</p>
 <div class="payment-slot">
 <div class="payment-choice"><label><input type="radio" checked disabled> Credit card</label><div class="brands">VISA · Mastercard · AMEX</div></div>
 <div class="embed"><div><strong>Whop official payment component</strong><small>Reserved embed region. No card information is collected on this preview.<br>Activation requires a valid Whop plan and verified order total.</small></div></div>
@@ -3818,7 +3818,7 @@ body{color:var(--checkout-ink)}
     .replace('<div class="payment-choice"><label><input type="radio" checked disabled> Credit card</label><div class="brands">VISA · Mastercard · AMEX</div></div>','')
     .replace('<div class="secondary-choice"><label><input type="radio" disabled> Google Pay</label></div>','')
     .replace('<button type="button" class="pay" disabled>Pay now</button>','')
-    .replace('<p class="terms">Payment powered by Whop (integration pending verification)</p>','<p class="terms">Payment is processed by Whop after verified pricing. Shopify order sync is not yet enabled for checkout.</p>')
+    .replace('<p class="terms">Payment powered by Whop (integration pending verification)</p>','<p class="terms">Payment is securely processed by Whop.</p>')
     .replace('Reserved embed region. No card information is collected on this preview.<br>Activation requires a valid Whop plan and verified order total.','Enter your delivery details and calculate shipping. The official Whop checkout will load here only after total and tax verification.')
     .replace('Estimated taxes</span><span>$0.00','Estimated taxes</span><span>Not calculated');
   // Immediate Sandbox preview is Whop-only. It can show real provider test
