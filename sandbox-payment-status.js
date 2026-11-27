@@ -83,11 +83,15 @@ export async function readSandboxPaymentStatus({env,storeId,store,profile,intent
         }catch{/* A missing card suffix must never be guessed. */}
       }
     }
+    const purchased=created&&Array.isArray(r.items)&&r.items.length>0&&r.items.length<=25&&
+      r.items.every(x=>/^\d{1,20}$/.test(String(x.variantId||''))&&Number.isSafeInteger(x.quantity)&&x.quantity>0)&&
+      new Set(r.items.map(x=>String(x.variantId))).size===r.items.length?
+      r.items.map(x=>({variant_id:String(x.variantId),quantity:x.quantity})):null;
     return {ok:true,status:200,read_only:true,sandbox:true,intent_id:intentId,
       amount_cents:r.total_cents,currency:'USD',payment_verified:paid,
       shopify_order_created:created,
       state:created?'order_created':paid?'payment_verified':
         r.payment_failure_reason?'review_required':'pending',
-      ...(created?{order_reference:r.shopify_order_id.split('/').at(-1),...(receipt?{receipt}:{})}:{})};
+      ...(created?{order_reference:r.shopify_order_id.split('/').at(-1),...(receipt?{receipt}:{}),...(purchased?{purchased_items:purchased}:{})}:{})};
   }catch{return fail('STATUS_READ_UNAVAILABLE',503);}
 }
