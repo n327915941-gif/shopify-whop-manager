@@ -28,3 +28,4 @@ jobs:
           path: |
             official-card-tile.png
             official-separate-card-fields.png
+            official-card-header-overflow.png
