@@ -80,6 +80,21 @@ try{
         // Store no body, no headers, no query values and no account identifiers.
         endpoints.add(url.hostname+url.pathname.replace(/(?:biz|plan|pay|ctok)_[A-Za-z0-9]+/g,'[id]').slice(0,150));
         const body=await res.json();
+        if(url.pathname==='/api/v1/payment_method_types/card'){
+          const safeKeys=[...url.searchParams.keys()];
+          console.log('card_catalog_contract:',JSON.stringify({method:res.request().method(),
+            query_keys:safeKeys,body_keys:Object.keys(body),cors:res.headers()['access-control-allow-origin']||null}));
+          // Only replay a public, read-only catalog request with no credentials.
+          if(res.request().method()==='GET'&&safeKeys.every(k=>['account_id','currency','amount','mode','plan_id','country','locale','environment','api_version','payment_method_configuration','include_platform_defaults'].includes(k))){
+            const catalog=await separate.evaluate(async u=>{
+              try{const r=await fetch(u,{credentials:'omit'});const j=await r.json();
+                const list=Array.isArray(j.networks)?j.networks:Array.isArray(j.data?.networks)?j.data.networks:[];
+                return {status:r.status,network_count:list.length,root_keys:Object.keys(j),data_keys:Object.keys(j.data||{})};
+              }catch{return {unavailable:true};}
+            },url.href);
+            console.log('public_card_catalog_replay:',JSON.stringify(catalog));
+          }
+        }
         let visited=0;
         const visit=(v,depth=0)=>{
           if(!v||typeof v!=='object'||depth>10||++visited>15000)return;
