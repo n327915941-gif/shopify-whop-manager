@@ -63,15 +63,18 @@ export async function admitSandboxVariantReceipt(
        !/^[a-f0-9]{64}$/.test(String(record.quote_hash||''))||
        intentId!=='ci_'+record.quote_hash.slice(0,56))
       return denied(409,'SHOPIFY_INTENT_IDENTITY_MISMATCH');
-    if(record.state==='variant_payment_verified'){
+    if(['variant_payment_verified','order_created'].includes(record.state)){
       const same=record.payment_id===paymentId&&
         record.variant_amount_cents===record.total_cents&&
+        record.payment_amount_cents===record.total_cents&&
+        record.payment_variant_id===record.variant_id&&
+        (record.state!=='order_created'||/^gid:\/\/shopify\/Order\/\d+$/.test(record.shopify_order_id||''))&&
         /^plan_[A-Za-z0-9]+$/.test(String(record.variant_id||''));
       return same?
         {ok:true,status:200,reused:true,state:record.state,
           intent_id:intentId,payment_id:paymentId,
-          amount_cents:record.total_cents,sandbox:true,
-          shopify_order_created:false,automatic_order_sync:false,
+          amount_cents:record.total_cents,sandbox:true,receipt_recorded:true,
+          shopify_order_created:record.state==='order_created',automatic_order_sync:false,
           safe_to_create_order:false}:
         denied(409,'DIFFERENT_OR_INVALID_PAYMENT_ALREADY_RECORDED');
     }
