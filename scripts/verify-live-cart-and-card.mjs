@@ -67,7 +67,7 @@ try{
       u.pathname.startsWith('/payment_methods/')&&!u.search&&!u.hash&&/\.svg$/.test(u.pathname)?u.href:null;}catch{return null;}
   };
   const knownBrands=['visa','mastercard','amex','discover','jcb','diners','unionpay','elo','maestro'];
-  const endpoints=new Set(),observedArt=new Set(),pending=[];
+  const endpoints=new Set(),observedArt=new Set(),pending=[];let catalogReplayed=false;
   separate.on('response',res=>{
     pending.push((async()=>{
       try{
@@ -85,7 +85,8 @@ try{
           console.log('card_catalog_contract:',JSON.stringify({method:res.request().method(),
             query_keys:safeKeys,body_keys:Object.keys(body),cors:res.headers()['access-control-allow-origin']||null}));
           // Only replay a public, read-only catalog request with no credentials.
-          if(res.request().method()==='GET'&&safeKeys.every(k=>['account_id','currency','amount','mode','plan_id','country','locale','environment','api_version','payment_method_configuration','include_platform_defaults'].includes(k))){
+          if(!catalogReplayed&&res.request().method()==='GET'&&safeKeys.every(k=>['account_id','currency','amount','mode','plan_id','country','locale','environment','api_version','payment_method_configuration','include_platform_defaults'].includes(k))){
+            catalogReplayed=true;
             const catalog=await separate.evaluate(async u=>{
               try{const r=await fetch(u,{credentials:'omit'});const j=await r.json();
                 const list=Array.isArray(j.networks)?j.networks:Array.isArray(j.data?.networks)?j.data.networks:[];
