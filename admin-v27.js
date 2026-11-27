@@ -504,12 +504,39 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    shopify:['name','note','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync','variant_mapping'],
    whop:['name','note','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id','sandbox']
  };
+ const fieldHelp={
+   name:['账户名称','管理后台显示的名称，用于区分不同店铺或 Whop 账户。'],
+   note:['备注','记录账户用途、所属店铺或测试环境等信息。'],
+   domain:['Shopify 店铺域名','填写店铺原始 myshopify.com 域名，不是自定义商城域名。'],
+   client_id:['Shopify 应用 Client ID','Shopify 应用的客户端 ID，用于 API 身份验证。'],
+   client_secret:['Shopify 应用 Client Secret','Shopify 应用的私密密钥，用于获取 Admin API 访问令牌。'],
+   storefront_access_token:['Storefront API 访问令牌','用于需要 Storefront API 的前台商品、购物车等接口；是否必填取决于所用流程。'],
+   whop_profile:['关联 Whop 收款账户','选择店铺使用的 Whop 账户；whop_sandbox_01 为已命名的沙盒账户，whop_01 为正式账户。实际环境以账户 sandbox 配置为准。'],
+   enabled:['账户启用状态','true 表示启用，false 表示停用；不会单独开启付款。'],
+   use_billing_as_shipping:['账单地址作为收货地址','允许在缺少收货地址时使用账单地址作为候选，仍需按流程确认。'],
+   whop_embed_test_enabled:['沙盒结账入口开关','true 启用店铺的 Whop 沙盒结账入口；false 关闭。还需绑定沙盒账户并满足其他运行条件。'],
+   whop_embed_test_plan_id:['店铺专用沙盒 Plan ID','可选的店铺级测试 Plan（plan_ 开头）；未配置时使用关联 Whop 账户的默认测试 Plan。'],
+   enable_order_import:['订单导入开关','控制允许的 Whop 订单导入流程；开启不代表付款或建单已验证。'],
+   enable_webhook_order_sync:['Webhook 自动订单同步开关','控制对应的订单同步流程；仍需签名验证、队列和其他运行条件。'],
+   variant_mapping:['商品规格映射','将 Whop Plan ID 对应到 Shopify Variant ID，以便订单关联实际商品。'],
+   account_id:['Whop 商户账户 ID','Whop 商户标识，通常以 biz_ 开头。'],
+   product_id:['Whop 商品 ID','关联的 Whop 商品标识，通常以 prod_ 开头，须属于对应账户及环境。'],
+   api_key:['Whop API 密钥','用于访问对应 Sandbox 或正式环境的 Whop API，请勿公开。'],
+   webhook_secret:['Whop Webhook 签名密钥','用于验证 Whop 回调事件的签名；已配置不代表已验证实际回调。'],
+   embed_test_plan_id:['Whop 默认沙盒 Plan ID','默认测试 Plan（plan_ 开头）；店铺未单独配置时使用。'],
+   sandbox:['Whop 沙盒环境开关','true 使用 Sandbox 测试环境，false 使用正式环境；不等同于店铺结账入口开关。']
+ };
+ function fieldInfo(key){return Object.hasOwn(fieldHelp,key)?fieldHelp[key]:[key,'暂无中文说明'];}
+ const selectedHelp=document.createElement('div');
+ selectedHelp.id='v27fieldHelp';
+ selectedHelp.style.cssText='margin:4px 0 12px;padding:9px 12px;border:1px solid #dce3ed;border-radius:7px;background:#f8fafc;color:#475569;font-size:12px;line-height:1.55;overflow-wrap:anywhere';
+ $('v27field').closest('.v27row').after(selectedHelp);
  function setupFields(){
    const field=$('v27field');
    field.replaceChildren();
    for(const key of keys[$('v27kind').value]){
      const option=document.createElement('option');
-     option.value=key;option.textContent=key;
+     option.value=key;option.textContent=fieldInfo(key)[0]+' · '+key;
      field.append(option);
    }
    field.value=$('v27kind').value==='shopify'?'whop_embed_test_enabled':'name';
@@ -517,6 +544,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  }
  function changeField(){
    const key=$('v27field').value;
+   const info=fieldInfo(key);
+   selectedHelp.textContent=info[0]+'：'+info[1];
    const input=$('v27keyvalue');
    input.value='';
    const hidden=/secret|api_key|token|client_id/.test(key);
@@ -553,8 +582,14 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    $('v27confirm').value='';
    for(const [field,state] of Object.entries(chosen.fields||{})){
      const row=document.createElement('div');
-     row.style.cssText='padding:8px;border:1px solid #e2e8f0;background:white;border-radius:7px';
-     const title=document.createElement('strong');title.textContent=field;
+     row.style.cssText='padding:10px;border:1px solid #e2e8f0;background:white;border-radius:7px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0';
+     const info=fieldInfo(field);
+     const title=document.createElement('strong');title.textContent=info[0];
+     title.style.cssText='font-size:14px;color:#172333;overflow-wrap:anywhere';
+     const fieldName=document.createElement('div');fieldName.textContent=field;
+     fieldName.style.cssText='font-size:12px;color:#64748b;overflow-wrap:anywhere;max-width:100%';
+     const description=document.createElement('div');description.textContent=info[1];
+     description.style.cssText='font-size:12px;color:#475569;line-height:1.55;overflow-wrap:anywhere;flex:1';
      const detail=document.createElement('div');
      detail.style.cssText='font-size:12px;color:#536579;overflow-wrap:anywhere';
      if(state.fingerprint)detail.textContent='已配置 · 识别码 '+state.fingerprint;
@@ -564,14 +599,14 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      else detail.textContent='当前值：'+String(state.value);
      const use=document.createElement('button');
      use.type='button';use.textContent='更新此字段';
-     use.style.cssText='margin-top:5px;font-size:12px';
+     use.style.cssText='margin-top:5px;font-size:12px;align-self:flex-start';
      use.addEventListener('click',()=>{
        $('v27field').value=field;changeField();
        $('v27message').textContent='准备更新 '+chosen.id+' 的 '+field+
          '。已保存密钥不会预填；请在下方输入新值。';
        $('v27keyvalue').focus();
      });
-     row.append(title,detail,use);fieldOutput.append(row);
+     row.append(title,fieldName,description,detail,use);fieldOutput.append(row);
    }
  }
  function updateAccountOptions(){
