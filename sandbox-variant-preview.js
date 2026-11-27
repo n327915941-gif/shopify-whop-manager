@@ -56,7 +56,7 @@ export function verifySandboxVariantResponse(variant,preview){
   const owner=variant?.account?.id??variant?.account_id;
   const product=variant?.product?.id??variant?.product_id;
   const price=variant?.initial_price_due?.amount;
-  const amountCents=typeof price==='string'&&/^\\d+(?:\\.\\d{1,2})?$/.test(price)?
+  const amountCents=typeof price==='string'&&/^\d+(?:\.\d{1,2})?$/.test(price)?
     Math.round(Number(price)*100):null;
   if(!validId('plan',variant?.id)||owner!==p.account_id||
      product!==p.product_id||variant?.billing_type!=='one_time'||
