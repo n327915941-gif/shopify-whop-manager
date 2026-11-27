@@ -25,4 +25,6 @@ jobs:
         if: success()
         with:
           name: official-whop-card-tile
-          path: official-card-tile.png
+          path: |
+            official-card-tile.png
+            official-separate-card-fields.png
