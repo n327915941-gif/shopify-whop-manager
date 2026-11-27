@@ -21,7 +21,7 @@ const variant={id:'plan_Test',account:{id:'biz_Test'},product:{id:'prod_Test'},b
 const payment={id:paymentId,account_id:'biz_Test',product_id:'prod_Test',variant_id:'plan_Test',status:'paid',substatus:'succeeded',paid_at:'2026-11-27T00:00:00Z',
   presentment_total:{amount:'71.99',currency:'usd'},presentment_refunded_amount:{amount:'0.00',currency:'usd'},refunded_at:null,auto_refunded:false};
 const orderId='gid://shopify/Order/123';
-function fixture({recordOverride={},badReadback=false,failCreate=false,casConflict=false}={}){
+function fixture({recordOverride={},badReadback=false,badTaxReadback=false,badItemsReadback=false,failCreate=false,casConflict=false}={}){
   let ledger={...record,...recordOverride},digest='d0',writes=0,creates=0,calls=0;
   const fetcher=async(url,opt={})=>{
     calls++;
@@ -52,7 +52,13 @@ function fixture({recordOverride={},badReadback=false,failCreate=false,casConfli
       return Response.json({data:{orderCreate:{order:{id:orderId},userErrors:[]}}});
     }
     if(query.includes('order(id:'))return Response.json({data:{order:{id:orderId,test:true,displayFinancialStatus:'PAID',
-      totalPriceSet:{shopMoney:{amount:badReadback?'999.99':(ledger.total_cents/100).toFixed(2),currencyCode:'USD'}},metafield:{value:paymentId}}}});
+      totalPriceSet:{shopMoney:{amount:badReadback?'999.99':(ledger.total_cents/100).toFixed(2),currencyCode:'USD'}},
+      totalTaxSet:{shopMoney:{amount:badTaxReadback?'9.99':(ledger.tax_cents/100).toFixed(2),currencyCode:'USD'}},
+      totalDiscountsSet:{shopMoney:{amount:(ledger.discount_cents/100).toFixed(2),currencyCode:'USD'}},
+      totalShippingPriceSet:{shopMoney:{amount:(ledger.shipping_cents/100).toFixed(2),currencyCode:'USD'}},
+      lineItems:{nodes:[{variant:{id:'gid://shopify/ProductVariant/123'},quantity:badItemsReadback?2:1,
+        originalUnitPriceSet:{shopMoney:{amount:'56.99',currencyCode:'USD'}}}]},
+      metafield:{value:paymentId}}}});
     throw Error('unexpected query');
   };
   return {fetcher,stats:()=>({ledger,writes,creates,calls})};
@@ -65,7 +71,7 @@ assert.equal(ok.stats().creates,1);
 assert.equal(ok.stats().writes,2);
 assert.equal((await run(args,ok.fetcher)).reused,true);
 assert.equal(ok.stats().creates,1);
-for(const settings of [{badReadback:true},{failCreate:true},{casConflict:true}]){
+for(const settings of [{badReadback:true},{badTaxReadback:true},{badItemsReadback:true},{failCreate:true},{casConflict:true}]){
   const f=fixture(settings);
   assert.equal((await run(args,f.fetcher)).ok,false);
   const before=f.stats().creates;
