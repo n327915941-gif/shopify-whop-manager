@@ -27,6 +27,12 @@ assert.equal(ok.payload.unlimited_stock,false);
 assert.equal(ok.shopify_order_created,false);
 assert.equal(run({record:{...record,state:'checkout_preparing'}}).ok,false);
 assert.equal(run({record:{...record,total_cents:6498}}).ok,false);
+const noDuty={...record};delete noDuty.duty_cents;
+assert.equal(run({record:noDuty}).ok,true,
+  'v2 Shopify persisted intents omit duty_cents after verified zero-duty quote');
+assert.equal(run({record:{...noDuty,duty_cents:5}}).ok,false);
+assert.equal(run({record:{...noDuty,duty_cents:null}}).ok,false);
+assert.equal(run({record:{...noDuty,duty_cents:-1}}).ok,false);
 assert.equal(run({record:{...record,expires_at:0}}).ok,false);
 assert.equal(run({profile:{...profile,sandbox:false}}).ok,false);
 assert.equal(run({store:{...store,whop_profile:'other'}}).ok,false);
