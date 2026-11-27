@@ -1,10 +1,18 @@
 // Buyer-scoped, read-only settlement status. The existing checkout proof
 // authenticates the exact immutable quote. Never charge or create an order here.
 import {verifySandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
+import {checkoutEnvironment,whopApiBase} from './checkout-environment.js';
 const fail=(reason,status=409)=>({ok:false,reason,status,read_only:true});
-export async function readSandboxPaymentStatus({env,storeId,store,profile,intentId,quoteProof},fetcher=fetch,now=Math.floor(Date.now()/1000)){
-  if(!store?.enabled||store.whop_embed_test_enabled!==true||!profile?.enabled||
-     profile.sandbox!==true||!/^ci_[a-f0-9]{56}$/.test(intentId||''))
+export async function readSandboxPaymentStatus(args,fetcher=fetch,now=Math.floor(Date.now()/1000)){
+  return readCheckoutPaymentStatus(args,fetcher,now,'sandbox');
+}
+export async function readProductionPaymentStatus(args,fetcher=fetch,now=Math.floor(Date.now()/1000)){
+  return readCheckoutPaymentStatus(args,fetcher,now,'production');
+}
+async function readCheckoutPaymentStatus({env,storeId,store,profile,intentId,quoteProof},fetcher,now,environment){
+  const production=environment==='production';
+  if(!store?.enabled||(!production&&store.whop_embed_test_enabled!==true)||!profile?.enabled||
+     checkoutEnvironment(profile)!==environment||!/^ci_[a-f0-9]{56}$/.test(intentId||''))
     return fail('STATUS_BINDING_INVALID',401);
   try{
     const auth=await fetcher('https://'+store.domain+'/admin/oauth/access_token',{
@@ -23,6 +31,7 @@ export async function readSandboxPaymentStatus({env,storeId,store,profile,intent
     if(j.errors?.length)return fail('STATUS_READ_UNAVAILABLE',503);
     const r=JSON.parse(j.data?.shop?.metafield?.value||'null');
     if(r?.v!==2||r.store!==storeId||r.profile!==store.whop_profile||
+       (production?(r.environment!=='production'||r.account_id!==profile.account_id||r.product_id!==profile.product_id):(r.environment!=null&&r.environment!=='sandbox'))||
        !/^[a-f0-9]{64}$/.test(r.quote_hash||'')||intentId!=='ci_'+r.quote_hash.slice(0,56)||
        !await verifySandboxBuyerQuoteProof(env,storeId,r.quote_hash,quoteProof,now))
       return fail('STATUS_PROOF_INVALID',401);
@@ -66,7 +75,7 @@ export async function readSandboxPaymentStatus({env,storeId,store,profile,intent
       }catch{/* Payment confirmation remains valid if optional receipt details are unavailable. */}
       if(receipt&&profile.api_key&&profile.account_id){
         try{
-          const pRes=await fetcher('https://sandbox-api.whop.com/api/v1/payments/'+encodeURIComponent(r.payment_id),{
+          const pRes=await fetcher(whopApiBase(profile,environment)+'/payments/'+encodeURIComponent(r.payment_id),{
             method:'GET',redirect:'manual',signal:AbortSignal.timeout(10000),
             headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-25'}});
           if(pRes.ok){
@@ -87,7 +96,7 @@ export async function readSandboxPaymentStatus({env,storeId,store,profile,intent
       r.items.every(x=>/^\d{1,20}$/.test(String(x.variantId||''))&&Number.isSafeInteger(x.quantity)&&x.quantity>0)&&
       new Set(r.items.map(x=>String(x.variantId))).size===r.items.length?
       r.items.map(x=>({variant_id:String(x.variantId),quantity:x.quantity})):null;
-    return {ok:true,status:200,read_only:true,sandbox:true,intent_id:intentId,
+    return {ok:true,status:200,read_only:true,sandbox:!production,intent_id:intentId,
       amount_cents:r.total_cents,currency:'USD',payment_verified:paid,
       shopify_order_created:created,
       state:created?'order_created':paid?'payment_verified':

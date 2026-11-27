@@ -1,4 +1,4 @@
-import {checkoutEnvironment,whopApiBase} from './checkout-environment.js';
+import {checkoutEnvironment,checkoutReleaseState,whopApiBase} from './checkout-environment.js';
 import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-snapshot.js';
 import {verifySandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
 // Read-only gate before exposing a payable Sandbox plan to the buyer.
@@ -20,12 +20,19 @@ const moneyCents=x=>{
   return Number.isSafeInteger(cents)?cents:null;
 };
 const same=(a,b)=>String(a||'').trim()===String(b||'').trim();
-export async function inspectSandboxBuyerPlanReadiness({
-  env,storeId,store,profile,intentId,cart,form,quoteProof
-},fetcher=fetch,nowSeconds=Math.floor(Date.now()/1000)){
+export async function inspectSandboxBuyerPlanReadiness(args,fetcher=fetch,nowSeconds=Math.floor(Date.now()/1000)){
+  return inspectBuyerPlanReadiness(args,fetcher,nowSeconds,'sandbox');
+}
+export async function inspectProductionBuyerPlanReadiness(args,fetcher=fetch,nowSeconds=Math.floor(Date.now()/1000)){
+  if(!checkoutReleaseState(args.profile,args.store,args.env).production_checkout_enabled)
+    return deny('AUTHORIZED_PRODUCTION_RELEASE_REQUIRED',{sandbox:false});
+  return inspectBuyerPlanReadiness(args,fetcher,nowSeconds,'production');
+}
+async function inspectBuyerPlanReadiness({env,storeId,store,profile,intentId,cart,form,quoteProof},fetcher,nowSeconds,environment){
+  const production=environment==='production';
   if(!/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
-     !store?.enabled||store?.whop_embed_test_enabled!==true||
-     !profile?.enabled||checkoutEnvironment(profile)!=='sandbox'||
+     !store?.enabled||(!production&&store?.whop_embed_test_enabled!==true)||
+     !profile?.enabled||checkoutEnvironment(profile)!==environment||
      !Array.isArray(cart?.items)||!cart.items.length||
      cart.items.length>25||!form||typeof form!=='object'||
      typeof env?.ADMIN_TOKEN!=='string'||env.ADMIN_TOKEN.length<24)
@@ -63,6 +70,7 @@ export async function inspectSandboxBuyerPlanReadiness({
     const record=JSON.parse(body.data?.shop?.metafield?.value||'null');
     if(record?.v!==2||record?.store!==storeId||
        record?.profile!==store.whop_profile||
+       (production?(record.environment!=='production'||record.account_id!==profile.account_id||record.product_id!==profile.product_id):(record.environment!=null&&record.environment!=='sandbox'))||
        record?.state!=='variant_created'||
        record?.currency!=='USD'||
        !/^[a-f0-9]{64}$/.test(String(record.quote_hash||''))||
@@ -86,7 +94,7 @@ export async function inspectSandboxBuyerPlanReadiness({
        record.subtotal_cents+record.shipping_cents+record.tax_cents-
          record.discount_cents!==record.total_cents)
       return deny('BUYER_QUOTE_AMOUNT_EQUATION_INVALID');
-    if(env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&store.whop_sandbox_order_write_enabled===true){
+    if(production||(env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&store.whop_sandbox_order_write_enabled===true)){
       const financial=validateSandboxOrderFinancialSnapshot(record);
       if(!financial.ok)return deny(financial.reason);
     }
@@ -126,12 +134,13 @@ export async function inspectSandboxBuyerPlanReadiness({
       subtotal:record.subtotal_cents,shipping:record.shipping_cents,
       tax:record.tax_cents,discount:record.discount_cents,
       total:record.total_cents,handles,
-      postal:form.zip||'',province:form.provinceCode||'',country:'US'});
+      postal:form.zip||'',province:form.provinceCode||'',country:'US',
+      ...(production?{environment:'production',profile:store.whop_profile,account_id:profile.account_id,product_id:profile.product_id}:{})});
     if(quoteHash!==record.quote_hash)
       return deny('BUYER_DETAILS_OR_SHIPPING_CHANGED');
     stage='whop';
     const variantResponse=await fetcher(
-      whopApiBase(profile,'sandbox')+'/variants/'+encodeURIComponent(record.variant_id),{
+      whopApiBase(profile,environment)+'/variants/'+encodeURIComponent(record.variant_id),{
         method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
         headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
           'Api-Version-Date':'2026-11-25'}
@@ -144,9 +153,9 @@ export async function inspectSandboxBuyerPlanReadiness({
       shopify_intent_id:intentId,shopify_store_id:storeId,
       shopify_quote_digest:record.quote_hash,
       shopify_total_cents:String(record.total_cents),
-      shopify_currency:'USD'
+      shopify_currency:'USD',...(production?{shopify_checkout_environment:'production'}:{})
     };
-    const valid=variant?.id===record.variant_id&&
+    const valid=(!production||(variant?.sandbox!==true&&variant?.test!==true&&variant?.livemode!==false))&&variant?.id===record.variant_id&&
       variant?.account?.id===profile.account_id&&
       variant?.product?.id===profile.product_id&&
       variant?.billing_type==='one_time'&&
@@ -159,13 +168,13 @@ export async function inspectSandboxBuyerPlanReadiness({
       variant?.unlimited_stock===false&&variant?.stock===1&&
       metadata&&Object.entries(expected).every(([k,v])=>metadata[k]===v);
     if(!valid)return deny('SANDBOX_PLAN_ACCOUNT_AMOUNT_OR_METADATA_MISMATCH');
-    return {ok:true,read_only:true,sandbox:true,
+    return {ok:true,read_only:true,sandbox:!production,
       intent_id:intentId,plan_id:record.variant_id,
       amount_cents:record.total_cents,currency:'USD',
       buyer_fingerprint_verified:true,cart_fingerprint_verified:true,
       whop_variant_readback_verified:true,
       payment_attempted:false,shopify_order_created:false,
       automatic_order_sync:false,
-      next_requirement:'BUYER_EXPLICIT_SANDBOX_PAYMENT_ONLY'};
+      next_requirement:production?'BUYER_EXPLICIT_PRODUCTION_PAYMENT_ONLY':'BUYER_EXPLICIT_SANDBOX_PAYMENT_ONLY'};
   }catch{return deny('BUYER_PLAN_READINESS_UNAVAILABLE',{stage});}
 }

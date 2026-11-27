@@ -1,3 +1,4 @@
+import {checkoutReleaseState,whopApiBase} from './checkout-environment.js';
 // Currency-safe exact cent parser for provider amount evidence.
 const usdCents=value=>{
   if(value?.currency!=='usd')return null;
@@ -17,13 +18,18 @@ const planCents=value=>{
 // Sandbox payment webhook queue processor. Resolves Shopify store and ci_
 // from provider-owned Whop Variant metadata (NOT webhook body) and delegates
 // to the independent CAS receipt ledger. Never creates a Shopify order.
-export async function processSandboxVariantWebhookReceipt(
-  {config,profileId,paymentId,accountId},fetcher=fetch,admitter
-){
+export async function processSandboxVariantWebhookReceipt(args,fetcher=fetch,admitter){
+  return processVariantWebhookReceipt(args,fetcher,admitter,'sandbox');
+}
+export async function processProductionVariantWebhookReceipt(args,fetcher=fetch,admitter){
+  return processVariantWebhookReceipt(args,fetcher,admitter,'production');
+}
+async function processVariantWebhookReceipt({config,profileId,paymentId,accountId,env={}},fetcher,admitter,environment){
+  const production=environment==='production';
   const fail=reason=>({ok:false,reason,
     order_created:false,automatic_retry_allowed:false});
   const profile=config?.whops?.[profileId];
-  if(!profile?.enabled||profile?.sandbox!==true||
+  if(!profile?.enabled||profile?.sandbox!==!production||
      accountId!==profile.account_id||
      !/^pay_[A-Za-z0-9]{1,100}$/.test(String(paymentId||'')))
     return fail('SANDBOX_WEBHOOK_IDENTITY_INVALID');
@@ -32,7 +38,7 @@ export async function processSandboxVariantWebhookReceipt(
     Accept:'application/json','Api-Version-Date':'2026-11-25'};
   try{
     const paymentResponse=await fetcher(
-      'https://sandbox-api.whop.com/api/v1/payments/'+encodeURIComponent(paymentId),{
+      whopApiBase(profile,environment)+'/payments/'+encodeURIComponent(paymentId),{
         method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers
       });
     if(!paymentResponse.ok)return fail('SANDBOX_WEBHOOK_PAYMENT_READ_FAILED');
@@ -42,7 +48,7 @@ export async function processSandboxVariantWebhookReceipt(
        !/^plan_[A-Za-z0-9]+$/.test(String(payment.variant_id||'')))
       return fail('SANDBOX_WEBHOOK_PAYMENT_NOT_VERIFIED');
     const variantResponse=await fetcher(
-      'https://sandbox-api.whop.com/api/v1/variants/'+encodeURIComponent(payment.variant_id),{
+      whopApiBase(profile,environment)+'/variants/'+encodeURIComponent(payment.variant_id),{
         method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers
       });
     if(!variantResponse.ok)return fail('SANDBOX_WEBHOOK_VARIANT_READ_FAILED');
@@ -55,7 +61,8 @@ export async function processSandboxVariantWebhookReceipt(
     const declaredCurrency=String(meta?.shopify_currency||'');
     const expectedCents=Number(declaredTotal);
     const store=config?.stores?.[storeId];
-    if(variant?.id!==payment.variant_id||
+    if((production&&(meta?.shopify_checkout_environment!=='production'||payment.sandbox===true||payment.test===true||payment.livemode===false||variant?.sandbox===true||variant?.test===true||variant?.livemode===false||!checkoutReleaseState(profile,store,env).production_checkout_enabled))||
+       variant?.id!==payment.variant_id||
        variant?.account?.id!==profile.account_id||
        variant?.product?.id!==profile.product_id||
        !/^[A-Za-z0-9_-]{1,64}$/.test(storeId)||
@@ -71,11 +78,11 @@ export async function processSandboxVariantWebhookReceipt(
        usdCents(payment.presentment_total)!==expectedCents||
        usdCents(payment.presentment_refunded_amount)!==0||
        payment.refunded_at!=null||payment.auto_refunded===true||
-       !store?.enabled||store.whop_embed_test_enabled!==true||
+       !store?.enabled||(!production&&store.whop_embed_test_enabled!==true)||
        store.whop_profile!==profileId)
       return fail('SANDBOX_WEBHOOK_STORE_OR_PLAN_MISMATCH');
     const admitted=await admitter({
-      storeId,store,profile,intentId,paymentId
+      env,storeId,store,profile,intentId,paymentId
     });
     // A signed paid event can beat the token POST response and its ledger CAS.
     // Retry only the independent receipt READ while the token write is pending.
@@ -87,7 +94,7 @@ export async function processSandboxVariantWebhookReceipt(
           retry_receipt_read:true};
       return fail('SANDBOX_WEBHOOK_RECEIPT_RECONCILIATION_REQUIRED');
     }
-    return {ok:true,reason:'SANDBOX_RECEIPT_RECORDED',
+    return {ok:true,reason:production?'PRODUCTION_RECEIPT_RECORDED':'SANDBOX_RECEIPT_RECORDED',
       store_id:storeId,intent_id:intentId,
       receipt_recorded:true,order_created:false,
       automatic_retry_allowed:false};
