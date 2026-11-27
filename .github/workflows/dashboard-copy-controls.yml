@@ -1,0 +1,26 @@
+name: Dashboard copy controls browser checks
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'admin-v27.js'
+      - 'tests/v27-admin-browser.mjs'
+      - '.github/workflows/dashboard-copy-controls.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated browser runner
+        run: |
+          npm install --no-save --no-audit --no-fund playwright
+          npx playwright install --with-deps chromium
+      - name: Check authenticated manager copy controls in browser
+        run: node tests/v27-admin-browser.mjs
