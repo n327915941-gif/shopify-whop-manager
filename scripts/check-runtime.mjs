@@ -190,7 +190,7 @@ if(worker.includes('id="shopify-card-preview"')||
  throw Error('Only genuine Whop payment fields may be mounted; fake card fields are forbidden');
 console.log('PASS fake card fields removed, genuine Whop Elements mounted after exact plan validation');
 if(!dynamic.includes("if(earlyProviderCard)earlyProviderCard.style.display='';") ||
-   !dynamic.includes("window.addEventListener('shopify-dynamic-quote-invalidated',clear)") ||
+   !dynamic.includes("window.addEventListener('shopify-dynamic-quote-invalidated',()=>{") ||
    !client.includes("window.dispatchEvent(new Event('shopify-dynamic-quote-invalidated'))") ||
    !client.includes("prepare.style.cssText='display:none!important'"))
  throw Error('Billing edits must invalidate stale payable plans, restore real first-paint hosted card inputs, and hide redundant manual submit');
