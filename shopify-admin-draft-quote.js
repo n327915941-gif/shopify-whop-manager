@@ -108,7 +108,7 @@ export async function v103DraftQuote(store,cart,form,quote,requestFetch=fetch){
      discount!==quote.discount_cents||total!==subtotal+shippingCents+tax-discount||
      (fixedDiscount&&(!Array.isArray(draft.discountCodes)||draft.discountCodes.length!==1||
        draft.discountCodes[0].toLowerCase()!==promo.code.toLowerCase()))||
-     (quote.total_estimated===false&&(quote.tax_cents!==tax||quote.total_cents!==total||quote.duty_cents!==0)))
+     (quote.total_estimated===false&&((quote.tax_cents!=null&&quote.tax_cents!==tax)||quote.total_cents!==total||(quote.duty_cents!=null&&quote.duty_cents!==0))))
     throw Error('DRAFT_FINANCIAL_RECONCILIATION_FAILED');
   const taxLines=Array.isArray(draft.taxLines)?draft.taxLines.map(line=>{
     if(typeof line.title!=='string'||!line.title.trim()||
@@ -118,7 +118,9 @@ export async function v103DraftQuote(store,cart,form,quote,requestFetch=fetch){
   }):[];
   const taxEvidence=taxLines.reduce((sum,x)=>sum+x.amount_cents,0)===tax?
     {source:'shopify_admin_draft_calculate',lines:taxLines}:null;
+  if(tax>0&&!taxEvidence)throw Error('DRAFT_TAX_BREAKDOWN_NOT_RECONCILED');
   return {...quote,
+    requires_admin_tax_calculation:false,
     ...(taxEvidence?{tax_line_snapshot:taxEvidence}:{}),
     ready:true,total_cents:total,total_estimated:false,
     tax_cents:tax,duty_cents:0,discount_cents:discount,
