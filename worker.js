@@ -19,6 +19,7 @@ import {inspectSandboxBuyerPlanReadiness} from './sandbox-variant-buyer-ready.js
 import {ensureBuyerSandboxPlan} from './sandbox-variant-buyer-create.js';
 import {processSandboxVariantWebhookReceipt} from './sandbox-variant-webhook-receipt.js';
 import {createSandboxPaymentFromToken} from './sandbox-payment-element-charge.js';
+import {auditSandboxPayment,verifySandboxAuditSignature} from './sandbox-payment-audit.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
@@ -2015,6 +2016,21 @@ export default {
   },
   async fetch(req,env) {
     const u = new URL(req.url);
+    // Purpose-bound merchant server signature; not a Shopify proxy signature.
+    if(u.pathname==='/internal/sandbox-payment-audit'&&req.method==='POST'){
+      try{
+        const raw=await req.text();
+        if(raw.length>400)return reply({ok:false},400);
+        const {store_id:storeId,intent_id:intentId}=JSON.parse(raw);
+        if(!/^[A-Za-z0-9_-]{1,64}$/.test(storeId||''))return reply({ok:false},401);
+        const cfg=config(env),store=cfg.stores[storeId],profile=cfg.whops[store?.whop_profile];
+        if(!await verifySandboxAuditSignature(store,storeId,intentId,
+          req.headers.get('x-audit-timestamp')||'',req.headers.get('x-audit-signature')||''))
+          return reply({ok:false},401);
+        const result=await auditSandboxPayment({storeId,store,profile,intentId});
+        return reply(result,result.ok?200:409);
+      }catch{return reply({ok:false},401);}
+    }
     // Whop Webhook
     const match = u.pathname.match(
       /^\/webhook\/([\w-]+)$/
