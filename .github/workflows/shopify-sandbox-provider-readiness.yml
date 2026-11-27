@@ -76,7 +76,8 @@ jobs:
                   missing.extend(t+'.'+k for k in expected if k not in names)
               return missing
           missing=verify(admin,ah,types)
-          missing+=verify(storefront,sf,{'CartCodeDiscountAllocation':['code','discountedAmount','sourceDiscountApplication'],'BaseCartDiscountApplication':['value'],'CartDeliveryGroup':['discountAllocations'],'CartCost':['totalTaxAmount','totalDutyAmount']})
+          missing+=verify(storefront,sf,{'CartCodeDiscountAllocation':['code','discountedAmount','sourceDiscountApplication'],'BaseCartDiscountApplication':['value'],'CartDeliveryGroup':['discountAllocations'],'CartCost':['totalAmount','subtotalAmount','totalAmountEstimated']})
+          # Deprecated Storefront tax/duty fields are absent in this API version. Admin draft calculation is required.\n          print('storefront_tax_and_duty_fields_required: False')
           print('missing_schema_fields:',','.join(missing) or 'none')
           if missing or not required.issubset(scopes) or shop['shop']['currencyCode']!='USD': raise SystemExit('Actual Shopify sandbox provider requirements are incomplete')
           print('actual_shopify_schema_and_scopes_verified: True')
