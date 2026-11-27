@@ -65,11 +65,13 @@ if(!intents.includes("variant_amount_cents:existing.state==='variant_created'")|
    !client.includes('variant_amount_cents:result.variant_amount_cents??null')||
    !dynamic.includes("d.state==='variant_created'")||
    !dynamic.includes('d.variant_amount_cents===d.amount_cents')||
-   !dynamic.includes('Payment disabled until independent receipt binding'))
+   !dynamic.includes("result.plan_id!==d.sandbox_variant_id")||
+   !dynamic.includes("result.amount_cents!==d.amount_cents")||
+   !dynamic.includes("current={intent:result.intent_id,plan:result.plan_id"))
  throw Error('Safe plan-only buyer checkout status wiring missing');
 if(!admin.includes('获得 plan_ 后返回 Shopify Checkout'))
  throw Error('Professional flow still refers to deprecated checkout configuration');
-console.log('PASS buyer checkout recognizes saved plan but keeps payment disabled');
+console.log('PASS plan-only checkout requires signed exact-intent Sandbox readiness before test payment');
 
 const matches=(source,term)=>source.split(term).length-1;
 if(matches(intents,"variant_amount_cents:existing.state==='variant_created'")!==1 ||
