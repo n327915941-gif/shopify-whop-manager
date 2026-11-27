@@ -1,3 +1,4 @@
+import {buildCheckoutPaymentRequest} from './checkout-payment-request.js';
 import {whopApiBase,usdPresentmentCents} from './checkout-environment.js';
 import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-snapshot.js';
 // Sandbox PaymentElement ctok -> Whop payment. This function executes a
@@ -117,23 +118,14 @@ export async function createSandboxPaymentFromToken({
       preparing,field.compareDigest,fetcher);
     claimed=true;
     stage='whop_payment_create';
-    const response=await fetcher(whopApiBase(profile,'sandbox')+'/payments',{
+    const request=buildCheckoutPaymentRequest({environment:'sandbox',profile,record,confirmationToken,whopBuyer,intentId,storeId});
+    const response=await fetcher(request.url,{
       method:'POST',redirect:'manual',signal:AbortSignal.timeout(20000),
       headers:{Authorization:'Bearer '+profile.api_key,
         Accept:'application/json','Content-Type':'application/json',
         'Api-Version-Date':'2026-11-25',
-        'Idempotency-Key':'shopify-sandbox-ctok-'+intentId},
-      body:JSON.stringify({
-        account_id:profile.account_id,variant_id:record.variant_id,
-        confirmation_token:confirmationToken,apply_surcharge:false,
-        email:whopBuyer.email,
-        // Card confirmation tokens carry the billing address from the hosted SDK.
-        // Whop's create-payment billing_address field is exclusively for PayPal.
-        shipping_address:whopBuyer.shipping_address,
-        metadata:{shopify_intent_id:intentId,
-          shopify_store_id:storeId,shopify_quote_digest:record.quote_hash,
-          shopify_total_cents:String(record.total_cents)}
-      })
+        'Idempotency-Key':request.idempotencyKey},
+      body:JSON.stringify(request.body)
     });
     if(!response.ok){
       // Do not echo provider messages: they can contain buyer information.
