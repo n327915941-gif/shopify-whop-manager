@@ -317,6 +317,19 @@ main>h1,main>p:has(>a[href="/checkout-preview"]),main>small:first-of-type{displa
 .v135-flow strong{font-size:13px}
 .v135-flow ol{margin:0;padding-left:21px;line-height:1.65;font-size:12px;color:#526378}
 .v135-flow [role="status"]{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:#1d5074}
+
+/* One corner copy control for every multiline editor and output, including dynamic results. */
+#accounts .v136-copy-box{position:relative;display:block;min-width:0;max-width:100%;width:100%;box-sizing:border-box;margin:8px 0}
+#accounts .v136-copy-box[hidden]{display:none!important}
+body[data-v27-mode="simple"] #accounts .v136-copy-box:has(>pre){display:none!important}
+#accounts .v136-copy-box>pre,#accounts .v136-copy-box>textarea{display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0;margin:0!important;padding-top:43px!important}
+#accounts .v136-copy-box>[data-v136-multiline-status]{box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;padding:42px 10px 10px!important;margin:0!important;background:#f3f6fa;border:1px solid #dce5ee;border-radius:9px}
+#accounts .v136-copy-actions{position:absolute;top:6px;right:17px;z-index:1;display:flex;gap:6px;align-items:center;max-width:calc(100% - 28px)}
+#accounts .v136-copy-actions>button{display:inline-flex;align-items:center;justify-content:center;flex:none!important;width:auto!important;min-height:28px!important;margin:0!important;padding:4px 9px!important;border:1px solid #b7c8da;border-radius:6px;background:#fff;color:#245481;font-size:12px;line-height:1.4;white-space:nowrap!important;cursor:pointer}
+#accounts .v136-copy-actions>button:hover{background:#e8f0fa}
+#accounts .v136-copy-actions>button:focus-visible{outline:2px solid #3677ae;outline-offset:1px}
+#accounts .v136-copy-box>pre[hidden],#accounts .v136-copy-box>textarea[hidden]{display:none!important}
+#accounts:has(#template[data-v136-copy]) #copyTemplate{display:none!important}
 </style>`;
 const EXTRA_JS=String.raw`<script id="v27-admin">
 (() => {
@@ -1825,47 +1838,6 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    help($('v27whopCheck'),'在哪里核对 Whop 产品和 Plan？',
      '在 Whop Sandbox 管理后台打开对应公司 → Products → 选择产品，检查 Product ID（prod_）、Plan/Variant ID（plan_）和所属企业（biz_）。正式账户和 Sandbox 的 Key 不通用。');
 
-   // JSON result viewers across the full page: copy and expand without
-   // exposing values until the user explicitly presses a control.
-   const outputs=root.querySelectorAll('pre');
-   for(const pre of outputs){
-     if(pre.dataset.v130Viewer==='true')continue;
-     pre.dataset.v130Viewer='true';
-     const toolbar=document.createElement('div');
-     toolbar.className='v130-actions v130-viewer-toolbar';
-     toolbar.style.cssText='margin:8px 0;justify-content:flex-end';
-     // Multiple legacy output elements can exist in a single card. Their
-     // toolbars must stay hidden until that particular result has content.
-     const syncViewer=()=>{
-       toolbar.hidden=pre.hidden||!pre.textContent.trim();
-     };
-     new MutationObserver(syncViewer).observe(pre,{
-       attributes:true,attributeFilter:['hidden'],
-       childList:true,characterData:true,subtree:true
-     });
-     const copy=document.createElement('button');
-     copy.type='button';copy.textContent='复制结果';
-     copy.className='v130-copy';
-     const expand=document.createElement('button');
-     expand.type='button';expand.textContent='展开全部';
-     copy.addEventListener('click',async()=>{
-       const data=pre.textContent.trim();
-       if(!data){copy.textContent='暂无结果';return;}
-       try{
-         await navigator.clipboard.writeText(data);
-         copy.textContent='已复制';
-       }catch{copy.textContent='复制失败，请手动选择文本';}
-     });
-     expand.addEventListener('click',()=>{
-       const expanded=pre.dataset.v130Expanded==='true';
-       pre.dataset.v130Expanded=expanded?'false':'true';
-       pre.style.maxHeight=expanded?'360px':'none';
-       expand.textContent=expanded?'展开全部':'收起结果';
-     });
-     toolbar.append(copy,expand);
-     pre.before(toolbar);
-     syncViewer();
-   }
    // Replace earlier sparse shortcuts with complete full-page navigation.
    const nav=$('v125quickNav');
    if(nav){
@@ -1889,6 +1861,79 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      }
    }
  }
+
+ // Shared copy controls, installed after layout construction in both modes.
+ const copyRoot=$('accounts');
+ const copySelector='pre,textarea,[role="status"][style*="pre-wrap"]';
+ const copyStates=new WeakMap();
+ const copyText=el=>el.tagName==='TEXTAREA'?el.value:el.textContent;
+ const isSensitive=el=>el.matches('[data-sensitive],[data-no-copy],[autocomplete="current-password"],[autocomplete="new-password"]')||
+   !!el.closest('[data-sensitive],[data-no-copy]')||
+   (el.tagName==='TEXTAREA'&&/secret|password|api.?key|token|credential/i.test([el.id,el.name,el.getAttribute('aria-label')].join(' ')));
+ async function writeCopy(text){
+   if(navigator.clipboard?.writeText){
+     try{await navigator.clipboard.writeText(text);return;}catch{}
+   }
+   const active=document.activeElement;
+   const temp=document.createElement('textarea');temp.value=text;
+   temp.setAttribute('readonly','');temp.setAttribute('data-no-copy','');
+   temp.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';
+   document.body.append(temp);
+   try{temp.select();if(!document.execCommand('copy'))throw Error('copy_failed');}
+   finally{temp.remove();active?.focus();}
+ }
+ function installCopy(el){
+   if(isSensitive(el))return;
+   const state=copyStates.get(el);
+   if(state){state.sync();return;}
+   const isEditor=el.tagName==='TEXTAREA',isPre=el.tagName==='PRE';
+   if(!isEditor&&!isPre&&el.children.length)return;
+   const box=document.createElement('div');box.className='v136-copy-box';
+   const actions=document.createElement('div');actions.className='v136-copy-actions';
+   const copy=document.createElement('button');copy.type='button';copy.textContent='复制';
+   copy.setAttribute('aria-label',isEditor?'复制文本内容':'复制完整结果');
+   let timer;
+   copy.addEventListener('click',async event=>{
+     event.preventDefault();event.stopPropagation();
+     clearTimeout(timer);
+     const value=copyText(el);
+     if(!value.trim())copy.textContent='暂无内容';
+     else try{await writeCopy(value);copy.textContent='已复制 ✓';}
+     catch{copy.textContent='复制失败';}
+     timer=setTimeout(()=>{copy.textContent='复制';},1800);
+   });
+   actions.append(copy);
+   if(isPre){
+     const expand=document.createElement('button');expand.type='button';expand.textContent='展开';
+     let expanded=false;const originalHeight=el.style.maxHeight;
+     expand.addEventListener('click',event=>{
+       event.preventDefault();event.stopPropagation();expanded=!expanded;
+       el.style.maxHeight=expanded?'none':originalHeight;
+       expand.textContent=expanded?'收起':'展开';
+       expand.setAttribute('aria-expanded',String(expanded));
+     });
+     expand.setAttribute('aria-expanded','false');actions.append(expand);
+   }
+   el.before(box);box.append(el,actions);el.dataset.v136Copy='true';
+   if(!isEditor&&!isPre)el.dataset.v136MultilineStatus='true';
+   const sync=()=>{
+     const hide=el.hidden||(!isEditor&&!copyText(el).trim());
+     if(box.hidden!==hide)box.hidden=hide;
+   };
+   copyStates.set(el,{sync});sync();
+   if(isEditor)el.addEventListener('input',sync);
+ }
+ let copyScanScheduled=false;
+ function scanCopy(){
+   copyScanScheduled=false;
+   copyRoot.querySelectorAll(copySelector).forEach(installCopy);
+ }
+ const copyObserver=new MutationObserver(()=>{
+   if(copyScanScheduled)return;copyScanScheduled=true;
+   requestAnimationFrame(scanCopy);
+ });
+ copyObserver.observe(copyRoot,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['hidden']});
+ scanCopy();
  // Open the field editor directly when clicking a note-update button.
  accountsPanel.addEventListener('click',event=>{
    if(event.target?.textContent==='修改备注')openCredentialTab('keys');
