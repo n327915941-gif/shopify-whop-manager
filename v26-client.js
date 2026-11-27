@@ -8,6 +8,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const payment = q('.payment-slot');
   const shipping = q('#v26-shipping');
   if (!shipping) return;
+  const quoteOnly=document.documentElement.dataset.checkoutMode==='production-quote-only';
+  const initialTotal=q('.grand span:last-child')?.textContent;
   // Read the published storefront header without importing arbitrary theme JS or CSS
   // into the payment document. Rebuild only approved navigation and branding nodes.
   const themeHeader=q('header.top');
@@ -244,7 +246,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   sameBilling?.addEventListener('change',()=>{
     billingFields.hidden=sameBilling.checked;
     for(const el of billingFields.querySelectorAll('input,select'))el.required=!sameBilling.checked;
-    if(lastQuote?.payment_reconciliation_ready)prepare.disabled=false;
+    if(!quoteOnly&&lastQuote?.payment_reconciliation_ready)prepare.disabled=false;
     sendWhopBilling();
     scheduleBillingIntent();
   });
@@ -273,6 +275,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   let billingPrepareTimer=null;
   let billingRevision=0;
   function scheduleBillingIntent(){
+    if(quoteOnly)return;
     // A changed billing address changes the immutable ci_ identity even when
     // shipping and taxes are unchanged. Never keep an older payable plan open.
     billingRevision++;
@@ -306,7 +309,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       phone:clean('phone')};
   };
   const sendWhopBilling=()=>{
-    if(!whopFrame?.contentWindow)return;
+    if(quoteOnly||!whopFrame?.contentWindow)return;
     whopFrame.contentWindow.postMessage({
       kind:'shopify-whop-buyer-details-v1',
       buyer:billingFromShipping(),
@@ -339,7 +342,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   // Optional explicit Sandbox token-payment channel. Only enabled by the
   // Worker after global + exact-store opt-in; no browser flag can enable
   // the server charge by itself.
-  if(whopFrame && q('#shopify-early-provider-card')?.dataset.sandboxTokenPayEnabled==='true'){
+  if(!quoteOnly && whopFrame && q('#shopify-early-provider-card')?.dataset.sandboxTokenPayEnabled==='true'){
     let verifiedTokenPlan=null;
     let tokenAttempted=false;
     let tokenInFlight=false;
@@ -762,6 +765,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     document.head.append(script);
   }
   function invalidateQuote() {
+    if(quoteOnly){
+      quoteSequence++;lastQuote=null;prepare.disabled=true;
+      const rows=[...document.querySelectorAll('.totalrow')];
+      for(const [label,value] of [['Shipping','Select a method'],['Estimated taxes','Not calculated']]){const row=rows.find(r=>r.textContent.trim().startsWith(label));if(row)row.lastElementChild.textContent=value;}
+      const total=q('.grand span:last-child');if(total)total.textContent=initialTotal;
+      q('#v27-verified-discount')?.remove();setStatus('');setPaymentHint('');return;
+    }
     window.dispatchEvent(new Event('shopify-dynamic-quote-invalidated'));
     prepare.disabled=true;
     prepareInfo.textContent='Updating Shopify final amount automatically; checkout intent temporarily unavailable.';
@@ -773,7 +783,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   }
   function renderQuote(data) {
     lastQuote = data;
-    prepare.disabled=!(data.ready===true && data.payment_reconciliation_ready===true &&
+    prepare.disabled=quoteOnly||!(data.ready===true && data.payment_reconciliation_ready===true &&
       data.total_estimated===false && !(data.quote_blockers||[]).length);
     prepareInfo.textContent=prepare.disabled ?
       'Checkout intent unavailable until Shopify has verified shipping, tax, discounts and final amount.' :
@@ -836,6 +846,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     const total = q('.grand span:last-child');
     if (total && Number.isSafeInteger(data.total_cents)) total.textContent = 'USD ' + money(data.total_cents) + (data.total_estimated ? ' (estimated)' : '');
 
+    if(quoteOnly){
+      setStatus(data.total_estimated?'Shopify total is estimated.':data.payment_reconciliation_ready?'':'Shopify quote is not fully verified.',data.payment_reconciliation_ready?'verified':'waiting');
+      return;
+    }
     status.dataset.state=data.payment_reconciliation_ready?'verified':'waiting';
     status.textContent = data.total_estimated ?
       'Shopify total is estimated. Payment unavailable.' :
@@ -916,7 +930,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       // Verified quotes automatically prepare their one-time Shopify ci_.
       // No charge occurs here; only the separately verified Whop plan can
       // mount genuine provider card fields. Never auto-retry unknown outcomes.
-      if(!prepare.disabled && billingComplete() && data.payment_reconciliation_ready===true &&
+      if(!quoteOnly && !prepare.disabled && billingComplete() && data.payment_reconciliation_ready===true &&
          data.total_estimated===false && !(data.quote_blockers||[]).length){
         const verifiedKey=JSON.stringify({total:data.total_cents,
           buyer:{...fieldData(),...billingSnapshot()},shippingHandles:[...shippingHandles],
@@ -938,7 +952,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     }
   }
   prepare.addEventListener('click',async()=>{
-    if(prepare.disabled || !lastQuote?.payment_reconciliation_ready)return;
+    if(quoteOnly || prepare.disabled || !lastQuote?.payment_reconciliation_ready)return;
     if(!billingComplete()){
       prepareInfo.textContent='Complete the separate billing address before continuing.';
       q('#billing-address-fields input:invalid')?.focus();return;
@@ -999,7 +1013,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   function scheduleAutoQuote() {
     clearTimeout(autoQuoteTimer);
     autoQuoteTimer = setTimeout(() => {
-      if (complete(fieldData())) quote();
+      if(quoteOnly){prepare.hidden=true;prepareInfo.hidden=true;paymentHint.hidden=true;}
+  if (complete(fieldData())) quote();
     }, 650);
   }
   let zipTimer=null;
