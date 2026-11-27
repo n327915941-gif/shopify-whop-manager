@@ -2728,7 +2728,9 @@ export default {
           sandboxProfile?.enabled===true && sandboxProfile.sandbox===true?
           sandboxProfile.account_id:null;
         return new Response(v26RenderCartPreview(verified,null,null,{
-          name:s.name,domain:s.domain,paymentPreviewAccount:firstPaintAccount
+          name:s.name,domain:s.domain,paymentPreviewAccount:firstPaintAccount,
+          tokenPayEnabled:env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&
+            s.whop_token_payment_enabled===true
         }),{
           headers:{
             'Content-Type':'text/html; charset=utf-8',
@@ -3774,7 +3776,9 @@ body{color:var(--checkout-ink)}
     const url='https://whop-payment-element-preview.n327915941.workers.dev/?embed=1&account='+
       encodeURIComponent(storeBrand.paymentPreviewAccount)+'&amount='+amount+'&parent_origin='+
       encodeURIComponent('https://'+storeBrand.domain);
-    const frame='<div id="shopify-early-provider-card" style="margin:0 0 16px">'+
+    const frame='<div id="shopify-early-provider-card"'+
+      (storeBrand?.tokenPayEnabled?' data-sandbox-token-pay-enabled="true"':'')+
+      ' style="margin:0 0 16px">'+
       '<iframe title="Whop Sandbox secure credit-card fields" loading="eager"'+
       ' referrerpolicy="no-referrer" allow="payment *"'+
       ' src="'+v26Escape(url)+'" style="display:block;width:100%;height:420px;'+
