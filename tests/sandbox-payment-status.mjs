@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import {readSandboxPaymentStatus} from '../sandbox-payment-status.js';
+import {issueSandboxBuyerQuoteProof} from '../sandbox-buyer-quote-proof.js';
+const now=1795780045,storeId='store_01',quote_hash='a'.repeat(64),intentId='ci_'+quote_hash.slice(0,56);
+const env={ADMIN_TOKEN:'sandbox-test-admin-proof-secret-long'};
+const store={enabled:true,whop_embed_test_enabled:true,whop_profile:'sandbox',domain:'test.myshopify.com',client_id:'test',client_secret:'test'};
+const profile={enabled:true,sandbox:true};
+const quoteProof=await issueSandboxBuyerQuoteProof(env,storeId,quote_hash,now);
+const args={env,storeId,store,profile,intentId,quoteProof};
+const record={v:2,store:storeId,profile:'sandbox',quote_hash,currency:'USD',total_cents:6499,
+  state:'order_created',payment_id:'pay_Test',variant_id:'plan_Test',payment_variant_id:'plan_Test',
+  payment_amount_cents:6499,shopify_order_id:'gid://shopify/Order/7140437721159',
+  sealed_customer:{ciphertext:'never-expose'}};
+let calls=0;
+const provider=r=>async(url,opts)=>{
+  calls++;
+  assert.equal(opts.method,'POST');
+  if(url.endsWith('/admin/oauth/access_token'))return Response.json({access_token:'test'});
+  assert.match(url,/\/admin\/api\/2026-10\/graphql.json$/);
+  const body=JSON.parse(opts.body);assert.match(body.query,/^query/);assert.equal(body.variables.key,intentId);
+  return Response.json({data:{shop:{metafield:{value:JSON.stringify(r)}}}});
+};
+const actual=await readSandboxPaymentStatus(args,provider(record),now);
+assert.equal(actual.ok,true);assert.equal(actual.payment_verified,true);
+assert.equal(actual.shopify_order_created,true);assert.equal(actual.order_reference,'7140437721159');
+assert.equal(JSON.stringify(actual).includes('never-expose'),false);
+for(const state of ['payment_confirmation_preparing','payment_confirmation_submitted','variant_payment_verified','order_create_preparing']){
+  const out=await readSandboxPaymentStatus(args,provider({...record,state}),now);
+  assert.equal(out.ok,true);assert.equal(out.shopify_order_created,false);
+  assert.equal(out.payment_verified,['variant_payment_verified','order_create_preparing'].includes(state));
+  assert.equal(out.order_reference,undefined);
+}
+const badAmount=await readSandboxPaymentStatus(args,provider({...record,payment_amount_cents:6498}),now);
+assert.equal(badAmount.payment_verified,false);assert.equal(badAmount.shopify_order_created,false);
+const rejected=await readSandboxPaymentStatus(args,provider({...record,state:'payment_confirmation_preparing',payment_failure_reason:'WHOP_PAYMENT_CREATE_REQUEST_REJECTED'}),now);
+assert.equal(rejected.state,'review_required');
+for(const [input,time] of [[{...args,quoteProof:'bad'},now],[args,now+301],[{...args,storeId:'other'},now]]){
+  const out=await readSandboxPaymentStatus(input,provider(record),time);
+  assert.equal(out.ok,false);assert.equal(out.status,401);
+}
+const before=calls;
+assert.equal((await readSandboxPaymentStatus({...args,profile:{enabled:true,sandbox:false}},provider(record),now)).ok,false);
+assert.equal(calls,before);
+console.log('PASS read-only buyer payment confirmation: exact proof, exact payment, verified order and no sensitive fields');
