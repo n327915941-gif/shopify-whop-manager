@@ -48,23 +48,42 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         if(!logoSrc&&!shopName&&!links.length)return;
         const create=(tag,text,parent)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(parent)parent.append(el);return el;};
         const row=create('div',null);row.className='checkout-theme-header-row';
+        const icons={
+          search:'<circle cx="10.8" cy="10.8" r="6.2"/><path d="m15.5 15.5 4.3 4.3"/>',
+          account:'<circle cx="12" cy="7.4" r="3.2"/><path d="M4.7 21v-1.6a7.3 7.3 0 0 1 14.6 0V21Z"/>',
+          cart:'<path d="M5 7.5h14l1.3 13H3.7L5 7.5Z"/><path d="M8.5 8V5a3.5 3.5 0 0 1 7 0v3"/>'
+        };
+        const iconLink=(name,href,key,parent)=>{
+          const link=create('a',null,parent);link.href=href;link.className='checkout-theme-icon checkout-theme-'+key;
+          link.setAttribute('aria-label',name);
+          const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+          svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');
+          svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.45');
+          svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');
+          svg.innerHTML=icons[key];link.append(svg);return link;
+        };
+        iconLink('Search','/search','search',row);
         const home=create('a',null,row);home.href='/';home.className='checkout-theme-brand';
         home.setAttribute('aria-label',shopName||'Store home');
         if(logoSrc){const img=create('img',null,home);img.src=logoSrc;img.alt=shopName||'Store logo';}
         else home.textContent=shopName||themeHeader.querySelector('.brand')?.textContent?.split('·')[0]?.trim()||'Store';
+        const actions=create('div',null,row);actions.className='checkout-theme-actions';
+        iconLink('Account','/account','account',actions);
+        const cart=iconLink('Cart','/cart','cart',actions);
+        // Counts come from the server-verified checkout line quantities, not a fixed value.
+        const count=[...document.querySelectorAll('.shell .items .qty')].reduce((sum,node)=>{
+          const n=Number(node.textContent.trim());return sum+(Number.isSafeInteger(n)&&n>0?n:0);
+        },0);
+        if(count>0){const badge=create('span',String(count),cart);badge.className='checkout-theme-cart-count';badge.setAttribute('aria-hidden','true');cart.setAttribute('aria-label','Cart, '+count+' items');}
         const nav=create('nav',null,row);nav.setAttribute('aria-label','Store navigation');
         for(const item of links){const link=create('a',item.label,nav);link.href=item.href;}
-        const actions=create('div',null,row);actions.className='checkout-theme-actions';
-        for(const [label,href] of [['Search','/search'],['Account','/account'],['Cart','/cart']]){
-          const link=create('a',label,actions);link.href=href;
-        }
         // Preserve the active announcement text without importing theme scripts.
         const announcement=doc.querySelector('.shopify-section-group-header-group .announcement-bar__message,.announcement-bar__message,.announcement-bar__announcement');
         const announcementText=(announcement?.textContent||'').trim().replace(/\s+/g,' ').slice(0,300);
         const banner=announcementText?create('div',announcementText):null;
         if(banner)banner.className='checkout-theme-announcement';
         const style=create('style',null,document.head);
-        style.textContent='header.top.checkout-theme-header{height:auto!important;min-height:72px;display:block!important;padding:0 18px;background:white;color:#202124}.checkout-theme-header-row{max-width:1200px;margin:auto;min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:12px 0}.checkout-theme-announcement{text-align:center;padding:8px 12px;background:#f2f2f2;color:#242424;font-size:12px}.checkout-theme-header-row a{color:inherit;text-decoration:none;font-size:13px}.checkout-theme-header-row a:hover{text-decoration:underline}.checkout-theme-header-row nav,.checkout-theme-actions{display:flex;align-items:center;flex-wrap:wrap;gap:16px}.checkout-theme-brand{font-weight:700;font-size:20px!important;flex:none}.checkout-theme-brand img{display:block;max-width:180px;max-height:56px;width:auto;height:auto;object-fit:contain}@media(max-width:700px){.checkout-theme-header-row{flex-wrap:wrap;gap:12px}.checkout-theme-header-row nav{order:3;width:100%;overflow:auto;flex-wrap:nowrap;white-space:nowrap;padding-bottom:5px}.checkout-theme-actions{gap:10px}}';
+        style.textContent='header.top.checkout-theme-header{height:auto!important;min-height:0;display:block!important;padding:0;background:white;color:#292929;border-bottom:1px solid #e3e1df}.checkout-theme-header-row{display:grid;grid-template-columns:1fr minmax(0,auto) 1fr;grid-template-rows:minmax(58px,auto) minmax(36px,auto);align-items:center;margin:auto;padding:0;max-width:none;column-gap:16px}.checkout-theme-header-row a{color:inherit;text-decoration:none}.checkout-theme-header-row a:hover{text-decoration:underline}.checkout-theme-brand{grid-column:2;grid-row:1;text-align:center;font-family:Georgia,serif;font-size:16px!important;font-weight:700;letter-spacing:0}.checkout-theme-brand img{display:block;max-width:180px;max-height:48px;width:auto;height:auto;object-fit:contain}.checkout-theme-search{grid-column:1;grid-row:1;justify-self:start;margin-left:24px}.checkout-theme-actions{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:18px;margin-right:34px}.checkout-theme-icon{display:inline-flex;position:relative;align-items:center;justify-content:center;width:28px;height:36px}.checkout-theme-icon svg{width:19px;height:19px;display:block}.checkout-theme-cart-count{position:absolute;right:-5px;top:1px;min-width:17px;height:17px;border-radius:50%;padding:0 3px;display:grid;place-items:center;background:#444;color:#fff;font:10px/1 system-ui,sans-serif}.checkout-theme-header-row nav{grid-column:1/-1;grid-row:2;border-top:1px solid #e3e1df;display:flex;align-items:center;justify-content:center;gap:22px;min-height:36px;padding:7px 18px;overflow-x:auto;white-space:nowrap;font:14px/1.4 Georgia,serif}.checkout-theme-announcement{text-align:center;padding:8px 12px;background:#f2f2f2;color:#242424;font-size:12px}@media(max-width:700px){.checkout-theme-header-row{column-gap:6px;grid-template-rows:minmax(54px,auto) minmax(36px,auto)}.checkout-theme-search{margin-left:12px}.checkout-theme-actions{margin-right:14px;gap:8px}.checkout-theme-brand img{max-width:140px;max-height:42px}.checkout-theme-header-row nav{gap:18px;justify-content:safe center}}';
         themeHeader.classList.add('checkout-theme-header');
         themeHeader.replaceChildren(...(banner?[banner,row]:[row]));
       }catch{/* The standalone checkout remains available if theme reading fails. */}
