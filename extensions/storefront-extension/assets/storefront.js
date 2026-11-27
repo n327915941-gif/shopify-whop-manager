@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VERSION = '26.3.2';
+  const VERSION = '26.3.3';
   let previewInstalled = false;
   let redirecting = false;
   let sandboxReadiness = Promise.resolve(false);
@@ -144,17 +144,14 @@
       document.body.append(notice);
     }
     notice.replaceChildren();
-    const message=document.createElement('p');message.textContent=merchantTicket?'Merchant checkout preview could not be opened. Your cart is unchanged. Open a fresh preview from the manager and try again.':'Sandbox checkout could not be opened. Your cart is unchanged. Please try again.';
-    const native=document.createElement('a');native.href='/checkout';native.setAttribute('data-native-checkout-fallback','true');native.textContent='Use standard Shopify checkout instead';
-    native.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();window.location.assign('/checkout');});
-    notice.append(message,native);
+    const message=document.createElement('p');message.textContent='Whop checkout is currently unavailable. Your cart is unchanged. No payment has been taken. Please refresh the page and try again later.';
+    notice.append(message);
   }
   }
   function enableCheckoutPreview() {
   if (previewInstalled) return;
   previewInstalled = true;
   document.addEventListener('click', event => {
-    if(sandboxReady===false)return;
     const button=event.target?.closest?.('button, input[type="submit"], a');
     if (!button || !checkoutButton(button) || !inCart(button)) return;
     event.preventDefault();
@@ -162,7 +159,6 @@
     if (!redirecting) void goToPreview();
   }, true);
   document.addEventListener('submit', event => {
-    if(sandboxReady===false)return;
     const form=event.target;
     const button=event.submitter;
     if (!(form instanceof HTMLFormElement)) return;
@@ -188,10 +184,9 @@
     };
     window.StorefrontManager = Object.freeze({...config});
     let resolveReadiness;
-    if (config.checkoutPreviewRequested) {
-      sandboxReadiness=new Promise(resolve=>{resolveReadiness=resolve;});
-      enableCheckoutPreview();
-    }
+    // An enabled app embed owns cart Checkout navigation even during connection checks.
+    sandboxReadiness=new Promise(resolve=>{resolveReadiness=resolve;});
+    enableCheckoutPreview();
     try {
       const response = await fetch('/a/checkouts/proxy/diagnostic', {
         cache: 'no-store',
@@ -231,7 +226,9 @@
         merchantPreviewReady: merchantReady,
         bindingEnabled: result.whop_binding_enabled === true,
         paymentEnabled: false,
-        checkoutPreviewReady: config.checkoutPreviewRequested === true && (result.checkout_environment==='production'?merchantReady:result.checkout_environment==='sandbox'&&result.sandbox_checkout_ready===true)
+        checkoutPreviewReady: result.checkout_environment==='production'
+          ? (merchantReady || result.production_checkout_navigation_ready===true)
+          : (config.checkoutPreviewRequested === true && result.checkout_environment==='sandbox' && result.sandbox_checkout_ready===true)
       });
     } catch (error) {
       config.connection = 'failed';
@@ -240,7 +237,7 @@
     sandboxReady=config.connection==='verified'&&config.checkoutPreviewReady===true;
     resolveReadiness?.(sandboxReady);
     window.StorefrontManager = Object.freeze({...config});
-    if (sandboxReady&&!merchantReady) {
+    if (sandboxReady&&!merchantReady&&config.checkoutEnvironment==='sandbox') {
       document.querySelectorAll('style[data-sandbox-checkout-style]').forEach(style=>{style.media='all';});
       enableCartQuickpayHiding();
     }
