@@ -48,6 +48,21 @@ assert.equal(ambiguous.manual_reconciliation_required,true);
 assert.equal(ambiguous.automatic_retry_allowed,false);
 const leak=JSON.stringify(ambiguous);
 assert.equal(leak.includes(payment),false);
+const sandboxConfig={
+  whops:{...whops,[profile]:{...whops[profile],sandbox:true}},
+  stores
+};
+const sandboxRoute=routeWhopPaymentEvent(event,profile,sandboxConfig,env);
+assert.equal(sandboxRoute.eligible,false);
+assert.equal(sandboxRoute.reason,'sandbox_variant_order_sync_not_enabled');
+assert.equal(sandboxRoute.order_creation_allowed,false);
+let sandboxImporterCalls=0;
+const sandboxProcessed=await processWhopPaymentEvent(
+  event,profile,sandboxConfig,env,async()=>{sandboxImporterCalls++;});
+assert.equal(sandboxImporterCalls,0);
+assert.equal(sandboxProcessed.order_created,false);
+assert.equal(sandboxProcessed.automatic_retry_allowed,false);
+
 console.log('PASS: verified event routing and opt-in gates, unknown writes require manual reconciliation');
 
 const notFinal=await processWhopPaymentEvent(event,profile,config,env,
