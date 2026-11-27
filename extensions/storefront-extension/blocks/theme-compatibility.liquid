@@ -1,0 +1,23 @@
+{% if block.settings.enabled %}
+  <div
+    data-storefront-theme-compatibility
+    data-page-type="{{ request.page_type | escape }}"
+    data-theme-id="{{ theme.id | escape }}"
+    data-theme-name="{{ theme.name | escape }}"
+    data-design-mode="{{ request.design_mode }}"
+    data-debug="{{ block.settings.debug }}"
+    hidden
+  ></div>
+{% endif %}
+
+{% schema %}
+{
+  "name": "Theme compatibility",
+  "target": "body",
+  "javascript": "theme-compatibility.js",
+  "settings": [
+    {"type":"checkbox","id":"enabled","label":"Enable read-only theme checks","default":true},
+    {"type":"checkbox","id":"debug","label":"Show checks in browser console","default":false}
+  ]
+}
+{% endschema %}
