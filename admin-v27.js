@@ -1252,21 +1252,24 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      '步骤 3：发现金额与 Metadata 匹配的 Whop 配置。保持锁定，需安全核对并恢复原 ch_，不要创建新配置。':
      '步骤 3：尚未完整确认 Whop 结果。当前 ci_ 保持锁定；检查 Sandbox 密钥、权限及分页结果后再继续。';
  });
+ // Replace the deprecated checkout-configuration creator with a guarded
+ // hidden Variant creator. This never enables payment or Shopify orders.
+ sandboxCreateButton.textContent='创建 Whop Sandbox 动态 Plan（不付款）';
  sandboxCreateButton.addEventListener('click',async()=>{
    const cur=checkoutPreflight;
    if(!cur||cur.id!==$('v118intent').value.trim()||cur.store!==$('v100store').value){
      sandboxCreateStatus.textContent='请先对当前 ci_ 意图执行只读预检。';return;
    }
    const amount=(cur.amount/100).toFixed(2);
-   if(!confirm('仅在 Whop Sandbox 创建 $'+amount+
+   if(!confirm('仅在 Whop Sandbox 创建动态 Plan，金额 $'+amount+
        ' USD 的收银配置，不会扣款，也不会创建 Shopify 订单。确定继续吗？'))return;
-   const r=await diagnosticPost('/admin/sandbox-dynamic-checkout-create',{
+   const r=await diagnosticPost('/admin/sandbox-variant-create',{
      store_id:cur.store,intent_id:cur.id,
-     confirm:'CREATE_SANDBOX_CONFIGURATION_ONLY'
+     confirm:'CREATE_SANDBOX_VARIANT_ONLY'
    },sandboxCreateButton,sandboxCreateStatus);
    if(!r)return;
    sandboxCreateStatus.textContent=r.response.ok&&r.data.ok?
-     'Sandbox 配置已创建：'+String(r.data.checkout_id||'')+
+     'Sandbox Plan 已创建并核对：'+String(r.data.variant_id||'')+
        '；金额 $'+(r.data.amount_cents/100).toFixed(2)+
        ' USD。付款和 Shopify 自动建单尚未开放。':
      '创建未完成 HTTP '+r.response.status+': '+String(r.data.reason||r.data.error||'未知错误')+
@@ -1274,11 +1277,11 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        (r.data.provider_error_code?'；Whop 错误代码：'+r.data.provider_error_code:'')+
        (r.data.locked_for_review?'（当前 ci_ 已锁定待核对，勿重复提交）':'');
    if(r.response.ok&&r.data.ok){
-     v135FlowState.textContent='步骤 4：Sandbox 收银配置已创建。下一步回到相同 Shopify Checkout 验证 ci_，再加载同金额 Whop Elements。';
+     v135FlowState.textContent='步骤 4：Sandbox Plan 已创建并校验。付款与 Shopify 建单仍关闭，等待支付绑定机制完成。';
      sandboxCreateButton.disabled=true;
-     v114Toast('Whop Sandbox 收银配置已创建（没有扣款）','success');
+     v114Toast('Whop Sandbox 动态 Plan 已创建（未付款）','success');
    }else{
-     v135FlowState.textContent='步骤 4 创建未通过：不要重复提交相同 ci_。先运行步骤 3 的只读核查，确认失败原因和已有 Whop 配置。';
+     v135FlowState.textContent='步骤 4 创建未通过：不要再次提交相同 ci_。保留锁定并核对 Whop Variants。';
      v114Toast(sandboxCreateStatus.textContent,'warning');
    }
  });
