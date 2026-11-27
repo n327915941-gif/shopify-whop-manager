@@ -31,11 +31,63 @@ export async function readSandboxPaymentStatus({env,storeId,store,profile,intent
       r.payment_amount_cents===r.total_cents&&r.payment_variant_id===r.variant_id&&
       Number.isSafeInteger(r.total_cents)&&r.total_cents>0&&r.currency==='USD';
     const created=paid&&r.state==='order_created'&&/^gid:\/\/shopify\/Order\/\d+$/.test(r.shopify_order_id||'');
+    // Optional buyer receipt: only after the exact ledger payment and Shopify order are verified.
+    // Never return raw Shopify or Whop objects, or full payment credentials.
+    let receipt=null;
+    if(created){
+      const money=m=>{
+        const a=m?.shopMoney;
+        return a?.currencyCode==='USD'&&/^\d+(?:\.\d{1,2})?$/.test(String(a.amount))?
+          Math.round(Number(a.amount)*100):null;
+      };
+      const str=(v,n=250)=>typeof v==='string'?v.slice(0,n):'';
+      const address=a=>a?{name:str(a.name),address1:str(a.address1),address2:str(a.address2),
+        city:str(a.city),province:str(a.province),zip:str(a.zip),country:str(a.country)}:null;
+      try{
+        const query='query($id:ID!){order(id:$id){id name email shippingAddress{name address1 address2 city province zip country} billingAddress{name address1 address2 city province zip country} subtotalPriceSet{shopMoney{amount currencyCode}} totalShippingPriceSet{shopMoney{amount currencyCode}} totalTaxSet{shopMoney{amount currencyCode}} totalDiscountsSet{shopMoney{amount currencyCode}} totalPriceSet{shopMoney{amount currencyCode}} shippingLines(first:50){nodes{title} pageInfo{hasNextPage}} lineItems(first:100){nodes{title variantTitle quantity discountedTotalSet{shopMoney{amount currencyCode}} image{url}} pageInfo{hasNextPage}}}}';
+        const orderRes=await fetcher('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
+          method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000),
+          headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+          body:JSON.stringify({query,variables:{id:r.shopify_order_id}})});
+        if(orderRes.ok){
+          const json=await orderRes.json(),o=json.data?.order;
+          if(!json.errors?.length&&o?.id===r.shopify_order_id&&money(o.totalPriceSet)===r.total_cents&&
+             Array.isArray(o.lineItems?.nodes)&&!o.lineItems.pageInfo?.hasNextPage&&
+             !o.shippingLines?.pageInfo?.hasNextPage){
+            receipt={order_name:str(o.name),email:str(o.email),shipping_address:address(o.shippingAddress),
+              billing_address:address(o.billingAddress),shipping_methods:(o.shippingLines?.nodes||[]).map(x=>str(x.title)),
+              subtotal_cents:money(o.subtotalPriceSet),shipping_cents:money(o.totalShippingPriceSet),
+              tax_cents:money(o.totalTaxSet),discount_cents:money(o.totalDiscountsSet),
+              items:o.lineItems.nodes.map(x=>({title:str(x.title),variant:str(x.variantTitle),
+                quantity:Number.isSafeInteger(x.quantity)?x.quantity:null,total_cents:money(x.discountedTotalSet),
+                image:/^https:\/\/cdn\.shopify\.com\//.test(x.image?.url||'')?x.image.url:null}))};
+          }
+        }
+      }catch{/* Payment confirmation remains valid if optional receipt details are unavailable. */}
+      if(receipt&&profile.api_key&&profile.account_id){
+        try{
+          const pRes=await fetcher('https://sandbox-api.whop.com/api/v1/payments/'+encodeURIComponent(r.payment_id),{
+            method:'GET',redirect:'manual',signal:AbortSignal.timeout(10000),
+            headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-25'}});
+          if(pRes.ok){
+            const p=await pRes.json();
+            if(p.id===r.payment_id&&(p.company?.id??p.company_id??p.account_id)===profile.account_id&&
+               p.status==='paid'&&p.substatus==='succeeded'){
+              const card=p.payment_instrument?.card;
+              const brand=String(card?.brand||p.card_brand||'').toLowerCase();
+              const last4=String(card?.last4||p.card_last4||'');
+              if(/^[a-z0-9_ -]{2,25}$/.test(brand)||/^\d{4}$/.test(last4))
+                receipt.card={brand:/^[a-z0-9_ -]{2,25}$/.test(brand)?brand:null,last4:/^\d{4}$/.test(last4)?last4:null};
+            }
+          }
+        }catch{/* A missing card suffix must never be guessed. */}
+      }
+    }
     return {ok:true,status:200,read_only:true,sandbox:true,intent_id:intentId,
       amount_cents:r.total_cents,currency:'USD',payment_verified:paid,
       shopify_order_created:created,
       state:created?'order_created':paid?'payment_verified':
         r.payment_failure_reason?'review_required':'pending',
-      ...(created?{order_reference:r.shopify_order_id.split('/').at(-1)}:{})};
+      ...(created?{order_reference:r.shopify_order_id.split('/').at(-1),...(receipt?{receipt}:{})}:{})};
   }catch{return fail('STATUS_READ_UNAVAILABLE',503);}
 }
