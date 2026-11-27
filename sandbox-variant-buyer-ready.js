@@ -1,3 +1,4 @@
+import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-snapshot.js';
 import {verifySandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
 // Read-only gate before exposing a payable Sandbox plan to the buyer.
 // Requires a signed Shopify App Proxy caller, same buyer and cart fingerprint,
@@ -84,6 +85,10 @@ export async function inspectSandboxBuyerPlanReadiness({
        record.subtotal_cents+record.shipping_cents+record.tax_cents-
          record.discount_cents!==record.total_cents)
       return deny('BUYER_QUOTE_AMOUNT_EQUATION_INVALID');
+    if(env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&store.whop_sandbox_order_write_enabled===true){
+      const financial=validateSandboxOrderFinancialSnapshot(record);
+      if(!financial.ok)return deny(financial.reason);
+    }
     if(!record.sealed_customer||record.sealed_customer.version!==1)
       return deny('BUYER_ENCRYPTED_SNAPSHOT_MISSING');
     // Recompute the exact hash originally constructed by Shopify checkout-intents.
