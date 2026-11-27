@@ -76,8 +76,11 @@ const fakeSave=async(url,opts)=>{
  assert.match(b.text,/^v1:[0-9a-f]{32}:[0-9a-f]{64}$/);
  savedVerifier=b.text;writes++;return Response.json({success:true});
 };
-const pwd='unit-test-passphrase-2026';
+const pwd='628413';
 assert.equal((await managerAuth(authReq('recover',{proof:'bad',new_password:pwd}),authEnv,'recover',fakeSave)).status,401);
+assert.equal(writes,0);
+assert.equal((await managerAuth(authReq('recover',{proof:qaAdmin,new_password:'12345'}),authEnv,'recover',fakeSave)).status,400);
+assert.equal((await managerAuth(authReq('recover',{proof:qaAdmin,new_password:'      '}),authEnv,'recover',fakeSave)).status,400);
 assert.equal(writes,0);
 assert.equal((await managerAuth(authReq('recover',{proof:qaAdmin,new_password:pwd}),authEnv,'recover',fakeSave)).status,200);
 assert.equal(writes,1);assert.ok(!savedVerifier.includes(pwd));
@@ -90,7 +93,7 @@ assert.notEqual(session_token,qaAdmin);assert.equal(await verifyManagerSession(s
 assert.equal(await verifyManagerSession(setEnv,session_token+'0'),false);
 const managerConfig=await worker.fetch(new Request('https://worker.test/admin/config',{headers:{Authorization:'Bearer '+session_token}}),setEnv);
 assert.equal(managerConfig.status,200);
-assert.equal((await managerAuth(authReq('change',{proof:pwd,new_password:'changed-test-passphrase'},session_token),setEnv,'change',fakeSave)).status,200);
+assert.equal((await managerAuth(authReq('change',{proof:pwd,new_password:'中文A!2字'},session_token),setEnv,'change',fakeSave)).status,200);
 assert.equal(await verifyManagerSession({...setEnv,ADMIN_PASSWORD_VERIFIER:savedVerifier},session_token),false);
 console.log('PASS manager password setup, recovery, rate limiting, session authentication and password-change invalidation');
 const qaSyncEnv={...qaEnv,SHOPIFY_STORES:JSON.stringify({store_01:{...qaStore,whop_embed_test_plan_id:'plan_QA123'}}),WHOP_ORDER_QUEUE:{send:async()=>{throw Error('must never send');}}};
