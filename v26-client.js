@@ -88,8 +88,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   let whopLoader = null;
   let whopMountKey = whopNode ? 'sandbox-preview' : null;
   let whopLoadSequence = 0;
-  // Never restore stale provider-owned or $1 test UI on quote changes.
-  const originalEmbed='<div><strong>Whop Sandbox</strong><small>The verified Shopify checkout intent must match its own saved Plan. Payments remain disabled during correlation testing.</small></div>';
+  // A payment surface is rendered only by the verified, cart-specific Whop flow.
+  const originalEmbed='';
   if(whopNode) {
     // A provider-owned Sandbox preview was rendered on the server.
     // Its Plan is deliberately unrelated to the Shopify cart total.
@@ -180,7 +180,12 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       whopLoader = null;
     }
     const target = q('.embed');
-    if (target) {target.innerHTML = originalEmbed;target.style.height = '';target.removeAttribute('data-provider-mounted');}
+    if (target) {
+      target.replaceChildren();
+      target.style.height = '';
+      target.style.display = 'none';
+      target.removeAttribute('data-provider-mounted');
+    }
     if (payment) for (const selector of ['.payment-choice','.secondary-choice']) {
       const el = payment.querySelector(selector);
       if (el) el.hidden = false;
