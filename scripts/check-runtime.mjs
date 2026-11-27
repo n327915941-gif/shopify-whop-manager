@@ -65,6 +65,21 @@ if(!admin.includes('获得 plan_ 后返回 Shopify Checkout'))
  throw Error('Professional flow still refers to deprecated checkout configuration');
 console.log('PASS buyer checkout recognizes saved plan but keeps payment disabled');
 
+const matches=(source,term)=>source.split(term).length-1;
+if(matches(intents,"variant_amount_cents:existing.state==='variant_created'")!==1 ||
+   matches(dynamic,"if(d.state==='variant_created')")!==1 ||
+   matches(dynamic,"embed.style.display='none'")!==1)
+ throw Error('Plan-only status wiring duplicated or outdated');
+if(!dynamic.includes("embed.replaceChildren();") ||
+   !dynamic.includes("btn.style.display='none'") ||
+   !dynamic.includes("d.variant_amount_cents===d.amount_cents"))
+ throw Error('Plan-only state may display wrong payable checkout');
+if(!client.includes("state:result.state||'quoted'")||
+   !client.includes("sandbox_variant_id:result.sandbox_variant_id||null"))
+ throw Error('Shopify intent result does not reach the payment placeholder');
+console.log('PASS existing cart plan is recognized once and stale test checkout is hidden');
+
+
 if(!whop.includes("billing_type:'one_time'") || !whop.includes("currency:'usd'"))
  throw Error('Sandbox checkout billing contract changed');
 console.log('PASS protected Sandbox checkout structure');
