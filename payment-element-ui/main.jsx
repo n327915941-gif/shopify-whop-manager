@@ -1,6 +1,7 @@
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {PaymentElementPilot} from './PaymentElementPilot.jsx';
+import {OfficialCardTilePreview} from './OfficialCardTilePreview.jsx';
 
 const params=new URLSearchParams(location.search);
 const fromUrl=String(params.get('account')||'');
@@ -9,6 +10,7 @@ const initialAmount=Number(params.get('amount'));
 const embedded=params.get('embed')==='1';
 // Isolated visual QA only until the new field arrangement passes browser acceptance.
 const separateFields=params.get('card_layout')==='separate';
+const officialTilePreview=params.get('card_layout')==='official';
 if(embedded)document.body.dataset.embed='true';
 // The parent origin is supplied server-side from the bound Shopify store.
 // Never accept buyer details from unrelated windows or persist them in a URL.
@@ -99,6 +101,10 @@ function App(){
   const amount=Number.isSafeInteger(initialAmount)&&initialAmount>=100&&
     initialAmount<=10000000?initialAmount:5699;
   const valid=/^biz_[A-Za-z0-9]{3,160}$/.test(account);
+  // Isolated display mode; never attach the confirmation-token callback.
+  if(officialTilePreview&&valid)return <section className="embedded">
+    <OfficialCardTilePreview accountId={account} amount={amount}/>
+  </section>;
   if(embedded){
     return <section className="embedded">
       {settlement?.state==='order_created'?<div className="order-success" role="status" aria-live="polite">
