@@ -1,0 +1,72 @@
+name: Verify actual Shopify cart acceptance
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-production-cart-acceptance.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read deployed route state and calculate actual catalog quotes
+        env:
+          MANAGER_AUTH: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {v26ShopifyQuote} from './v26-shopify-quote.js';
+          const shop='jxm0cd-e8.myshopify.com';
+          const host='https://'+shop;
+          const read=async(url,options={})=>fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(20000)});
+          const diag=await read(host+'/a/checkouts/proxy/diagnostic');
+          if(!diag.ok)throw Error('SIGNED_PROXY_HTTP_'+diag.status);
+          const d=await diag.json();
+          if(d.proxy_verified!==true||d.shop!==shop)throw Error('SIGNED_PROXY_NOT_VERIFIED');
+          console.log(JSON.stringify({signed_proxy_verified:true,environment:d.checkout_environment,production_checkout_enabled:d.production_checkout_enabled}));
+          const response=await read(host+'/products.json?limit=12');
+          if(!response.ok)throw Error('PUBLIC_CATALOG_HTTP_'+response.status);
+          const catalog=await response.json();
+          const variant=catalog.products?.flatMap(p=>p.variants||[]).find(v=>v.available===true&&/^\d{1,20}$/.test(String(v.id)));
+          if(!variant)throw Error('ACTIVE_PUBLIC_VARIANT_UNAVAILABLE');
+          const cart={items:[{variantId:String(variant.id),quantity:1}]};
+          const inputCart={currency:'USD',items:[{variant_id:String(variant.id),quantity:1}]};
+          console.log(JSON.stringify({catalog_variant_available:true,quantity:1,cart_source:'new QA cart from real published product, not merchant browser cart'}));
+          const manager='https://whop-to-shopify.n327915941.workers.dev/admin/production-cart-acceptance';
+          const authenticated=Boolean(process.env.MANAGER_AUTH)&&d.checkout_environment==='production';
+          async function quote(form){
+            if(authenticated){
+              const r=await read(manager,{method:'POST',headers:{Authorization:'Bearer '+process.env.MANAGER_AUTH,'Content-Type':'application/json'},body:JSON.stringify({store_id:'store_01',cart:inputCart,form})});
+              if(r.ok){
+                const a=await r.json();
+                if(a.payment_attempted!==false||a.order_created!==false||a.whop_address_sent!==false)throw Error('ACCEPTANCE_CONTRACT_MISMATCH');
+                if(a.ok&&a.quote)return {source:'authenticated_production_acceptance',q:a.quote,layout_rendered:typeof a.checkout_html==='string'&&a.checkout_html.includes('class="items"'),address_mapping_verified:a.address_mapping_verified===true};
+              }
+              console.log(JSON.stringify({manager_acceptance_http:r.status}));
+            }
+            return {source:'public_storefront_quote',q:await v26ShopifyQuote({domain:shop},cart,form)};
+          }
+          const reports=[];
+          for(const place of [{address1:'200 N Spring St',city:'Los Angeles',provinceCode:'CA',zip:'90012'},{address1:'1221 SW 4th Ave',city:'Portland',provinceCode:'OR',zip:'97204'}]){
+            try{
+              const form={...place,firstName:'Checkout',lastName:'QA',email:'checkout-qa@example.com',address2:'',phone:'',discountCode:'',billingSameAsShipping:true,shippingHandles:[]};
+              const first=await quote(form);
+              const options=first.q.shipping_groups||[];
+              if(!options.length||options.some(g=>!g.options?.length))throw Error('SHIPPING_OPTIONS_UNAVAILABLE');
+              const choice=options.map(g=>g.selected_handle||g.options[0].handle);
+              const result=await quote({...form,shippingHandles:choice});
+              const q=result.q;
+              reports.push({state:place.provinceCode,source:result.source,shipping_options:options.map(g=>g.options.length),shipping_selected:q.shipping_complete,subtotal_cents:q.subtotal_cents,shipping_cents:q.shipping_cents,tax_cents:q.tax_cents,total_cents:q.total_cents,estimated:q.total_estimated,amount_reconciled:q.payment_reconciliation_ready,blockers:q.quote_blockers,layout_rendered:result.layout_rendered??null,address_mapping_verified:result.address_mapping_verified??null});
+            }catch(e){
+              const code=String(e.message||'');
+              reports.push({state:place.provinceCode,verified:false,reason:/^[A-Z_0-9]{3,100}$/.test(code)?code:'STOREFRONT_QUOTE_UNAVAILABLE'});
+            }
+          }
+          console.log(JSON.stringify({actual_quotes:reports,payment_attempted:false,order_created:false,provider_address_submitted:false}));
+          if(!reports.some(r=>r.amount_reconciled===true))throw Error('FINAL_QUOTE_NOT_VERIFIED');
+          JS
