@@ -1,0 +1,60 @@
+// Read-only, store-secret HMAC-authenticated diagnostic for a single sandbox
+// checkout. Never exposes raw provider bodies, customer information or tokens.
+export async function auditSandboxPayment({storeId,store,profile,intentId},fetcher=fetch){
+  const fail=(reason,extra={})=>({ok:false,reason,read_only:true,...extra});
+  if(store?.enabled!==true||store.whop_embed_test_enabled!==true||
+     profile?.enabled!==true||profile.sandbox!==true||
+     !/^ci_[a-f0-9]{56}$/.test(intentId))return fail('SANDBOX_AUDIT_BINDING_INVALID');
+  try{
+    const auth=await fetcher('https://'+store.domain+'/admin/oauth/access_token',{
+      method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        grant_type:'client_credentials',client_id:store.client_id,client_secret:store.client_secret})});
+    if(!auth.ok)return fail('SHOPIFY_AUDIT_AUTH_FAILED');
+    const token=(await auth.json()).access_token;
+    if(!token)return fail('SHOPIFY_AUDIT_AUTH_FAILED');
+    const read=await fetcher('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
+      method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+      headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+      body:JSON.stringify({query:'query($key:String!){shop{metafield(namespace:"whop_checkout",key:$key){value}}}',variables:{key:intentId}})});
+    if(!read.ok)return fail('SHOPIFY_AUDIT_LEDGER_READ_FAILED');
+    const json=await read.json();
+    if(json.errors?.length)return fail('SHOPIFY_AUDIT_LEDGER_READ_FAILED');
+    const r=JSON.parse(json.data?.shop?.metafield?.value||'null');
+    if(r?.v!==2||r.store!==storeId||r.profile!==store.whop_profile||
+       !/^[a-f0-9]{64}$/.test(r.quote_hash||'')||intentId!=='ci_'+r.quote_hash.slice(0,56)||
+       !/^plan_[A-Za-z0-9]+$/.test(r.variant_id||''))return fail('AUDIT_INTENT_INVALID');
+    const url=new URL('https://sandbox-api.whop.com/api/v1/payments');
+    url.searchParams.set('account_id',profile.account_id);
+    url.searchParams.set('variant_id',r.variant_id);
+    url.searchParams.set('first','50');
+    const response=await fetcher(url.toString(),{method:'GET',redirect:'manual',
+      signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+profile.api_key,
+        Accept:'application/json','Api-Version-Date':'2026-11-25'}});
+    const base={state:r.state,amount_cents:r.total_cents,read_only:true,
+      provider_status:response.status,ledger_payment_id:r.payment_id||null,
+      shopify_order_id:r.shopify_order_id||null};
+    if(!response.ok)return fail('WHOP_AUDIT_PAYMENT_LIST_REJECTED',base);
+    const data=await response.json();
+    if(!Array.isArray(data?.data))return fail('WHOP_AUDIT_PAYMENT_LIST_INVALID',base);
+    const rows=data.data.filter(p=>p.account_id===profile.account_id&&
+      p.variant_id===r.variant_id&&/^pay_[A-Za-z0-9]+$/.test(p.id||''));
+    const code=v=>typeof v==='string'&&/^[a-z_]{1,60}$/.test(v)?v:null;
+    const money=m=>m?.currency==='usd'&&/^\d{1,9}(?:\.\d{1,2})?$/.test(String(m.amount))?String(m.amount):null;
+    return {ok:true,...base,matched_count:rows.length,has_more:data.page_info?.has_next_page===true,
+      payments:rows.slice(0,10).map(p=>({id:p.id,status:code(p.status),substatus:code(p.substatus),
+        amount:money(p.presentment_total),charged:money(p.amount_charged),
+        intent_metadata_matches:p.metadata?.shopify_intent_id===intentId,
+        failure_code:code(p.failure_code||p.decline_code||p.error_code)}))};
+  }catch{return fail('SANDBOX_AUDIT_UNAVAILABLE');}
+}
+export async function verifySandboxAuditSignature(store,storeId,intentId,timestamp,signature,now=Math.floor(Date.now()/1000)){
+  if(!store?.client_secret||!/^ci_[a-f0-9]{56}$/.test(intentId)||
+     !/^\d{10}$/.test(timestamp)||Math.abs(now-Number(timestamp))>120||
+     !/^[a-f0-9]{64}$/.test(signature))return false;
+  const enc=new TextEncoder();
+  const key=await crypto.subtle.importKey('raw',enc.encode(store.client_secret),
+    {name:'HMAC',hash:'SHA-256'},false,['verify']);
+  return crypto.subtle.verify('HMAC',key,Uint8Array.from(signature.match(/../g),x=>parseInt(x,16)),
+    enc.encode('sandbox-payment-audit-v1\n'+storeId+'\n'+intentId+'\n'+timestamp));
+}
