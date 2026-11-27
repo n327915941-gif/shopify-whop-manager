@@ -13,6 +13,11 @@ export function routeWhopPaymentEvent(event,profileId,config,env={}){
   return deny('payment_id_missing_or_invalid');
  if(!config?.whops?.[profileId]?.enabled)
   return deny('whop_account_not_enabled');
+ // Sandbox plan-per-cart receipts must not enter the historical v25 import
+ // queue. That importer is unrelated to the ci_/plan_ ledger and cannot
+ // prove checkout ownership or idempotency for dynamic Sandbox orders.
+ if(config.whops[profileId].sandbox===true)
+  return deny('sandbox_variant_order_sync_not_enabled');
  // Whop v1 envelopes use account_id (or company_id on older pinned dates).
  // Reject account-ambiguous paid events before they can enter the queue.
  const owner=event.account_id??event.company_id;
