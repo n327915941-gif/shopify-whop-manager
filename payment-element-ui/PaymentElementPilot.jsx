@@ -15,7 +15,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
   // Whop's CardElement owns PAN/CVC; buyer identity is reused from the
   // upper Shopify form rather than asking for it inside the payment panel.
   const buyerReady=!!checkoutBuyer&&
-    /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(checkoutBuyer.email||'')&&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(checkoutBuyer.email||'')&&
     !!checkoutBuyer.name?.trim()&&
     !!checkoutBuyer.billingAddress?.line1&&
     !!checkoutBuyer.billingAddress?.city&&
