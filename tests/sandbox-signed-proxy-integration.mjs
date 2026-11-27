@@ -211,3 +211,35 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
    assert.equal(JSON.parse(diagnosticEnv.SHOPIFY_STORES)[storeId].whop_profile,'sandbox');
  }finally{globalThis.fetch=previousFetch;}
  console.log('PASS independent account product diagnostic is authorized, read-only and preserves existing binding');
+
+ // Theme diagnostics distinguish storefront access refusal from missing API scopes.
+ const themeUrl='https://manager.example/admin/theme-compatibility?id='+storeId;
+ for(const hasScope of [false,true]){
+   let themeQueries=0,publicReads=0;
+   const original=globalThis.fetch;
+   try{
+     globalThis.fetch=async(url,options={})=>{
+       const u=new URL(String(url));
+       if(u.pathname==='/'||u.pathname==='/cart'){publicReads++;return new Response('Forbidden',{status:403});}
+       if(u.pathname==='/admin/oauth/access_token')return Response.json({access_token:'theme-fixture-token'});
+       assert.match(u.pathname,/graphql\.json$/);
+       const q=JSON.parse(options.body).query;
+       if(q.includes('currentAppInstallation'))return Response.json({data:{currentAppInstallation:{accessScopes:hasScope?[{handle:'read_themes'}]:[]}}});
+       assert.match(q,/themes\(first:2,roles:\[MAIN\]\)/);
+       themeQueries++;
+       return Response.json({data:{themes:{nodes:[{id:'gid://shopify/OnlineStoreTheme/123',name:'Fixture',role:'MAIN'}]}}});
+     };
+     const result=await worker.fetch(new Request(themeUrl,{headers:{Authorization:'Bearer '+env.ADMIN_TOKEN}}),env);
+     assert.equal(result.status,200);
+     const data=await result.json();
+     assert.equal(data.storefront_access_denied,true);
+     assert.equal(data.ok,hasScope);
+     assert.equal(data.admin_theme_check.status,hasScope?'published_theme_verified':'permission_required');
+     assert.equal(data.dynamic_quick_view_verified,false);
+     assert.equal(data.theme_modified,false);
+     assert.equal(themeQueries,hasScope?1:0);
+     assert.equal(publicReads,2);
+     assert.equal(JSON.stringify(data).includes('theme-fixture-token'),false);
+   }finally{globalThis.fetch=original;}
+ }
+ console.log('PASS theme diagnostic respects storefront denial and Admin API permission boundaries');
