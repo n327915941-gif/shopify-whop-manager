@@ -2314,27 +2314,16 @@ export default {
       });
       return reply(out,out.status);
     }
-    // Admin-only: CREATE Sandbox checkout configuration, no payment.
-    // A strict confirmation is required. Never available in the simple dashboard.
+    // Deprecated checkout-configurations creation is denied on purpose.
+    // This endpoint formerly locked ci_ before a Whop API that returned 403.
+    // Never route a new cart through it; use /admin/sandbox-variant-create.
     if(u.pathname==='/admin/sandbox-dynamic-checkout-create' && req.method==='POST'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
-      let body;
-      try{
-        const raw=await req.text();if(raw.length>750)throw Error('too large');
-        body=JSON.parse(raw);
-      }catch{return reply({error:'Invalid JSON'},400);}
-      if(body.confirm!=='CREATE_SANDBOX_CONFIGURATION_ONLY' ||
-         !/^[A-Za-z0-9_-]{1,64}$/.test(String(body.store_id||''))||
-         !/^ci_[a-f0-9]{56}$/.test(String(body.intent_id||'')))
-        return reply({error:'Invalid confirmation or checkout intent'},400);
-      const cfg=config(env),store=cfg.stores[body.store_id];
-      const profile=cfg.whops[store?.whop_profile];
-      if(!store?.enabled||store.whop_embed_test_enabled!==true||profile?.sandbox!==true||!profile.enabled)
-        return reply({error:'Enabled Sandbox checkout association required'},409);
-      const result=await createSandboxDynamicCheckout({
-        storeId:body.store_id,store,profile,intentId:body.intent_id
-      });
-      return reply(result,result.status);
+      return reply({ok:false,read_only:true,
+        reason:'LEGACY_SANDBOX_CHECKOUT_CONFIGURATION_DISABLED',
+        next_endpoint:'/admin/sandbox-variant-create',
+        no_checkout_create_attempted:true,
+        shopify_order_created:false,payment_attempted:false},410);
     }
     // Authorized receipt reconciliation: Sandbox only, never creates a Shopify order.
     if(u.pathname==='/admin/sandbox-dynamic-receipt-verify' && req.method==='POST'){
