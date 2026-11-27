@@ -2129,7 +2129,8 @@ export default {
       catch{return reply({ok:false,reason:'SIGNED_CART_UNAVAILABLE'},400);}
       const outcome=await inspectSandboxBuyerPlanReadiness({
         env,storeId:session.store,store,profile,
-        intentId:String(body.intent_id||''),cart,form:body.buyer
+        intentId:String(body.intent_id||''),cart,form:body.buyer,
+        quoteProof:String(body.quote_proof||'')
       });
       return reply(outcome,outcome.ok?200:409);
     }
