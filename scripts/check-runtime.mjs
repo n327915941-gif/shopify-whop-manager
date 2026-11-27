@@ -163,6 +163,13 @@ if(worker.includes('id="shopify-card-preview"')||
    !dynamic.includes("checkout.create('checkout').mount("))
  throw Error('Only genuine Whop payment fields may be mounted; fake card fields are forbidden');
 console.log('PASS fake card fields removed, genuine Whop Elements mounted after exact plan validation');
+if(!client.includes('lastAutoPreparedQuoteKey')||
+   !client.includes('lastAutoPreparedQuoteKey!==verifiedKey')||
+   !client.includes('lastQuote===data && !prepare.disabled')||
+   !client.includes('prepare.click();'))
+ throw Error('Verified Shopify quotes must initialize genuine Whop checkout automatically without retry loops');
+console.log('PASS real Whop checkout preparation is automatic after final Shopify quote, no fake card fields');
+
 
 if(client.includes("paymentHint.textContent='Step 1:")||
    !client.includes("status.style.display='none';")||
