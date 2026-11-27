@@ -39,6 +39,48 @@ try{
   if(await receiptPage.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2))fail('RECEIPT_MOBILE_OVERFLOW');
   await receiptPage.close();
   console.log('isolated_verified_receipt_renderer_passed: true');
+  stage='isolated_cart_reconciliation';
+  const cartCodeStart=source.indexOf('    // Reconcile only purchased storefront lines');
+  const cartCodeEnd=source.indexOf('    // UI only.',cartCodeStart);
+  if(cartCodeStart<0||cartCodeEnd<=cartCodeStart)fail('CART_RECONCILIATION_CODE_MISSING');
+  const cartPage=await context.newPage();
+  await cartPage.route('**/*',route=>route.abort());
+  const scenarios=await cartPage.evaluate(async code=>{
+    const line=(variant_id,quantity,key)=>({variant_id,quantity,key});
+    const a=line(101,1,'101:a'),b=line(102,2,'102:b'),extra=line(103,1,'103:c');
+    const expected={state:'order_created',shopify_order_created:true,payment_verified:true,
+      purchased_items:[{variant_id:'101',quantity:1},{variant_id:'102',quantity:2}]};
+    const run=async(current,result=expected,before=[a,b],token='same')=>{
+      document.body.innerHTML='<div class="shell"><div data-purchased-variant="101" data-purchased-quantity="1"></div><div data-purchased-variant="102" data-purchased-quantity="2"></div></div><a class="checkout-theme-cart"><span class="checkout-theme-cart-count">3</span></a>';
+      delete document.documentElement.dataset.checkoutCartCount;
+      const q=s=>document.querySelector(s);let reads=0;const writes=[];
+      const fake=async(url,options)=>{
+        if(url==='/cart.js')return {ok:true,json:async()=>reads++===0?{token:'same',items:before}:{token,items:current}};
+        if(url!=='/cart/update.js')throw Error('Unexpected request');
+        const updates=JSON.parse(options.body).updates;writes.push(updates);
+        const count=current.reduce((n,x)=>n+(updates[x.key]??x.quantity),0);
+        return {ok:true,json:async()=>({item_count:count})};
+      };
+      const fn=new Function('q','fetch','result',code+';return (async()=>{cartBeforePayment=captureCart();const ok=await reconcilePaidCart(result);await reconcilePaidCart(result);return ok;})();');
+      const ok=await fn(q,fake,result);
+      return {ok,writes,count:q('.checkout-theme-cart-count')?.textContent||'0'};
+    };
+    return [
+      await run([a,b]),
+      await run([a,{...b,quantity:3},extra]),
+      await run([a,b],{...expected,payment_verified:false}),
+      await run([a,b],expected,[a,b],'different'),
+      await run([a],expected),
+      await run([a,b],{...expected,purchased_items:[{variant_id:'101',quantity:1}]})
+    ];
+  },source.slice(cartCodeStart,cartCodeEnd));
+  await cartPage.close();
+  if(!scenarios[0].ok||scenarios[0].count!=='0'||scenarios[0].writes.length!==1||
+     scenarios[0].writes[0]['101:a']!==0||scenarios[0].writes[0]['102:b']!==0)fail('PAID_CART_NOT_CLEARED');
+  if(!scenarios[1].ok||scenarios[1].count!=='2'||scenarios[1].writes[0]['102:b']!==1||
+     Object.hasOwn(scenarios[1].writes[0],'103:c'))fail('UNPURCHASED_CART_ITEMS_NOT_PRESERVED');
+  if(scenarios.slice(2).some(x=>x.ok||x.writes.length))fail('UNVERIFIED_OR_CHANGED_CART_MUTATED');
+  console.log('isolated_paid_cart_reconciliation_passed: true');
   stage='isolated_payment_progress';
   // Run the actual parent checkout listener with an isolated frame, intercepted
   // network, and deterministic simulated provider responses. No real token or charge.
