@@ -1284,7 +1284,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          const li=document.createElement('li');li.textContent=labels[code]||code;list.append(li);
        }
        row.append(title,desc,envLine,gate,list);
-       const configDetails=document.createElement('details');configDetails.open=true;
+       const configDetails=document.createElement('details');configDetails.open=false;
        const configTitle=document.createElement('summary');configTitle.textContent='付款与订单同步配置明细';configDetails.append(configTitle);
        const configLabels={store_and_account_enabled:'店铺与账户启用',explicit_production_environment:'明确的正式账户',global_auto_sync_enabled:'Cloudflare 全局同步开关',queue_configured:'Cloudflare Queue',unique_whop_mapping:'唯一店铺关联',enable_order_import:'店铺订单导入开关',enable_webhook_order_sync:'店铺 Webhook 同步开关',whop_embed_plan_bound:'Plan ID 配置'};
        for(const [key,value] of Object.entries(store.webhook_order_sync_checks||{})){
@@ -1293,7 +1293,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const globalHint=document.createElement('p');globalHint.textContent='全局变量：'+(data.global_auto_sync_variable||'WHOP_AUTO_ORDER_SYNC_ENABLED')+'；当前 '+(data.global_auto_sync_enabled?'true':'false')+'。配置状态不等于实际付款或建单验证。';configDetails.append(globalHint);
        const planHint=document.createElement('p');planHint.textContent='已保存 Plan：'+(store.whop_embed_plan_id||'未配置')+'；归属需通过下方 Plan 查询核对。';configDetails.append(planHint);
        row.append(configDetails);
-       const syncQa=document.createElement('details');syncQa.open=true;
+       const syncQa=document.createElement('details');syncQa.open=false;
        const qaHeading=document.createElement('summary');qaHeading.textContent='订单同步模拟开关（不修改真实配置）';syncQa.append(qaHeading);
        const qaHelp=document.createElement('p');qaHelp.textContent='仅模拟三个配置开关及就绪条件，不接收真实付款、不发送队列消息、不创建订单。';syncQa.append(qaHelp);
        const qaFlags={};
@@ -1336,6 +1336,24 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          const reason=document.createElement('p');reason.textContent='Production Checkout 隔离测试不可用：当前关联环境为 '+(store.checkout_environment||'未识别')+'，需先绑定已启用的正式 Whop 账户。';row.append(reason);
        }
        if(store.checkout_environment==='production'){
+         const launch=document.createElement('button');launch.type='button';launch.textContent='进入店铺前台验收（不扣款）';
+         const launchStatus=document.createElement('p');launchStatus.setAttribute('role','status');
+         launch.addEventListener('click',async()=>{
+           const t=getToken();if(!t||$('accounts').hidden)return;
+           launch.disabled=true;
+           try{
+             const r=await fetch('/admin/merchant-preview-ticket',{method:'POST',cache:'no-store',redirect:'error',
+               headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify({store_id:store.id})});
+             const d=await r.json();
+             if(!r.ok||d.ok!==true||d.payment_enabled!==false||d.order_creation_enabled!==false||getToken()!==t||$('accounts').hidden)throw Error('Preview unavailable');
+             const url=new URL(d.launch_url);
+             if(url.origin!=='https://'+store.shop||url.pathname!=='/cart'||!url.hash.startsWith('#merchant-preview=mp1.'))throw Error('Unexpected preview URL');
+             const a=document.createElement('a');a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent='打开店铺购物车（15 分钟验收会话）';
+             launchStatus.replaceChildren(a,document.createTextNode(' · 在该标签页点击正常 Checkout。'));
+           }catch{launchStatus.textContent='前台验收启动失败，请检查正式账户关联。';}
+           finally{launch.disabled=false;}
+         });
+         row.append(launch,launchStatus);
          const preview=document.createElement('button');preview.type='button';
          preview.textContent='正式收款入口预检与预览';
          const panel=document.createElement('div');
