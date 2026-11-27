@@ -9,6 +9,11 @@ const WRITE='mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){me
 const CREATE='mutation($order:OrderCreateOrderInput!,$options:OrderCreateOptionsInput){orderCreate(order:$order,options:$options){order{id} userErrors{field message}}}';
 const VERIFY='query($id:ID!){order(id:$id){id test displayFinancialStatus totalPriceSet{shopMoney{amount currencyCode}} metafield(namespace:"whop_sync",key:"payment_id"){value}}}';
 const money=n=>({shopMoney:{amount:(n/100).toFixed(2),currencyCode:'USD'}});
+const exactCents=m=>{
+  if(m?.currencyCode!=='USD'||!/^\d{1,12}(?:\.\d{1,2})?$/.test(String(m.amount)))return null;
+  const [a,b='']=String(m.amount).split('.');
+  return Number(a)*100+Number(b.padEnd(2,'0'));
+};
 const fail=(reason,stage,locked=false)=>({ok:false,reason,stage,sandbox:true,
   shopify_order_created:false,manual_reconciliation_required:locked,automatic_retry_allowed:false});
 export async function createSandboxShopifyTestOrder({env,storeId,store,profile,intentId,paymentId},fetcher=fetch){
@@ -58,11 +63,18 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
         /^(0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/.test(String(x.rate))&&
         Number.isSafeInteger(x.amount_cents)&&x.amount_cents>=0)&&
       tax.lines.reduce((n,x)=>n+x.amount_cents,0)===r.tax_cents?tax.lines:null;
+    const ds=r.discount_snapshot;
+    const verifiedDiscount=r.discount_cents===0?null:
+      ds?.source==='shopify_storefront_cart_code_allocation'&&
+      ds.type==='one_fixed_item_discount'&&/^[A-Za-z0-9_-]{1,100}$/.test(ds.code||'')&&
+      Number.isSafeInteger(ds.amount_cents)&&ds.amount_cents===r.discount_cents&&
+      ds.amount_cents>0&&ds.amount_cents<=r.subtotal_cents&&
+      r.items?.length===1&&r.items[0].variantId===ds.variant_id?ds:false;
     stage='financial_preflight';
     const p=await prepareSandboxPaidOrderEvidence(env,{record:r,receiptEvidence:evidence,storeId,profile:store.whop_profile});
     if(!evidence.ok||!p.payment_receipt_verified||!p.customer_decrypted_and_validated||
       !p.billing_address_decrypted_and_validated||!p.item_price_evidence_verified||
-      !p.shipping_breakdown_verified||!p.total_equation_verified||verifiedTax===null||!p.zero_discount_verified)
+      !p.shipping_breakdown_verified||!p.total_equation_verified||verifiedTax===null||verifiedDiscount===false)
       return fail('ORDER_FINANCIAL_EVIDENCE_INCOMPLETE',stage);
     const c=await openCheckoutCustomer(env,r.quote_hash,r.sealed_customer);
     const address={firstName:c.firstName,lastName:c.lastName,address1:c.address1,address2:c.address2,
@@ -77,10 +89,12 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
       shippingAddress:address,billingAddress:billing,
       lineItems:r.line_price_snapshot.items.map(x=>({variantId:'gid://shopify/ProductVariant/'+x.variantId,
         quantity:x.quantity,priceSet:money(x.unit_price_cents),requiresShipping:true})),
-      taxLines:verifiedTax.map(x=>({title:x.title,rate:Number(x.rate),priceSet:money(x.amount_cents)})),
+      taxLines:verifiedTax.map(x=>({title:x.title,rate:String(x.rate),priceSet:money(x.amount_cents)})),
       shippingLines:r.selected_shipping.map(x=>({title:x.title,priceSet:money(x.price_cents)})),
       metafields:[{namespace:'whop_sync',key:'payment_id',type:'single_line_text_field',value:paymentId}],
       transactions:[{kind:'SALE',status:'SUCCESS',gateway:'Whop',test:true,amountSet:money(r.total_cents)}]};
+    if(verifiedDiscount)order.discountCode={itemFixedDiscountCode:{
+      code:verifiedDiscount.code,amountSet:money(verifiedDiscount.amount_cents)}};
     const cas=async(record,digest)=>{
       const w=await gql(WRITE,{m:[{ownerId:d.shop.id,namespace:'whop_checkout',key:intentId,
         type:'json',value:JSON.stringify(record),compareDigest:digest}]});
@@ -100,7 +114,7 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
     const check=(await gql(VERIFY,{id})).order;
     if(check?.id!==id||check.test!==true||check.displayFinancialStatus!=='PAID'||
       check.metafield?.value!==paymentId||check.totalPriceSet?.shopMoney?.currencyCode!=='USD'||
-      String(check.totalPriceSet?.shopMoney?.amount)!==(r.total_cents/100).toFixed(2))
+      exactCents(check.totalPriceSet?.shopMoney)!==r.total_cents)
       return {...fail('ORDER_READBACK_MISMATCH',stage,true),order_id:id};
     stage='finalize';
     await cas({...pending,state:'order_created',shopify_order_id:id},digest);
