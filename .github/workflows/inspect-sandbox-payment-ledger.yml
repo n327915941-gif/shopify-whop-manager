@@ -52,7 +52,7 @@ jobs:
               if not p['pageInfo']['hasNextPage']: break
               cursor=p['pageInfo']['endCursor']
           print('matching_recent_ledger_rows:',json.dumps(sorted(rows,key=lambda x:x['updated_at'],reverse=True)[:8]))
-          locked=sorted([x for x in rows if x['state']=='payment_confirmation_preparing'],key=lambda x:x['updated_at'],reverse=True)
+          locked=sorted([x for x in rows if x['state'] in ('payment_confirmation_preparing','payment_confirmation_submitted','variant_payment_verified','order_create_preparing','order_created')],key=lambda x:x['updated_at'],reverse=True)
           if locked:
               intent=locked[0]['intent_id']
               stamp=str(int(time.time()))
