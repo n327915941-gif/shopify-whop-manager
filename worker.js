@@ -27,7 +27,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.1.6';
+const VERSION = 'V26.1.7';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -2498,6 +2498,38 @@ export default {
         payload=JSON.parse(raw);
       }catch{return reply({error:'Invalid JSON'},400);}
       const result=await deleteCredentialProfile(env,payload);
+      return reply(result.result,result.status);
+    }
+    // Bind an existing provider-verified Plan without changing financial switches.
+    if(u.pathname==='/admin/production-plan-bind'&&req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!credentialWriteReady(env))return reply({error:'Secure credential editing not configured'},503);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+        return reply({error:'JSON required'},415);
+      let b;
+      try{const raw=await req.text();if(raw.length>1000)throw Error('large');b=JSON.parse(raw);}catch{return reply({error:'Invalid JSON'},400);}
+      if(!b||typeof b!=='object'||Object.keys(b).sort().join(',')!=='confirm,plan_id,store_id'||
+         !/^[A-Za-z0-9_-]{1,64}$/.test(b.store_id||'')||b.confirm!==b.store_id||
+         !/^plan_[A-Za-z0-9]{1,100}$/.test(b.plan_id||''))return reply({error:'Invalid Plan or confirmation'},400);
+      const cfg=config(env),store=own(cfg.stores,b.store_id)?cfg.stores[b.store_id]:null;
+      const profile=store&&cfg.whops[store.whop_profile];
+      if(!store?.enabled||!profile?.enabled||checkoutEnvironment(profile)!=='production')
+        return reply({error:'Explicit Production store required'},409);
+      if(store.enable_order_import===true||store.enable_webhook_order_sync===true)
+        return reply({error:'Disable store order import and webhook sync before changing the bound Plan'},409);
+      try{
+        const r=await fetch(whopApiBase(profile,'production')+'/variants/'+encodeURIComponent(b.plan_id),{
+          method:'GET',redirect:'error',signal:AbortSignal.timeout(12000),
+          headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
+        if(!r.ok)return reply({error:'Plan API verification failed',http_status:r.status},409);
+        const p=await r.json();
+        if(p.id!==b.plan_id||p.account?.id!==profile.account_id||p.product?.id!==profile.product_id||
+           p.billing_type!=='one_time'||String(p.currency||'').toLowerCase()!=='usd'||
+           p.visibility==='archived'||p.active===false||p.available===false)
+          return reply({error:'Plan identity, billing, currency or availability mismatch'},409);
+      }catch{return reply({error:'Plan verification unavailable'},502);}
+      const result=await updateCredential(env,{kind:'shopify',id:b.store_id,confirm:b.store_id,
+        patch:{whop_embed_test_plan_id:b.plan_id}});
       return reply(result.result,result.status);
     }
     if (u.pathname === '/admin/credentials/upsert' && req.method==='POST') {
