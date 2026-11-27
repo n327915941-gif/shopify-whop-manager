@@ -7,7 +7,7 @@ import {WhopElements,Payments,CardElement,
 import {loadWhop} from '@whop/elements';
 
 const elements=loadWhop();
-function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checkoutBuyer}){
+function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checkoutBuyer,disabledByParent=false}){
   const payments=usePayments();
   const [complete,setComplete]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -22,7 +22,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
     !!checkoutBuyer.billingAddress?.state&&
     !!checkoutBuyer.billingAddress?.postalCode;
   const payEnabled=finalVerified&&buyerReady&&complete&&!!payments&&
-    typeof onConfirmationToken==='function'&&!busy;
+    typeof onConfirmationToken==='function'&&!busy&&!disabledByParent;
   async function submit(){
     if(!payEnabled)return;
     setBusy(true);setError('');
@@ -55,7 +55,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
 }
 export function PaymentElementPilot({
   accountId,estimatedAmountCents,verifiedAmountCents=null,
-  checkoutBuyer=null,
+  checkoutBuyer=null,disabledByParent=false,
   onProviderState=()=>{},onConfirmationToken=null
 }){
   const amount=Number.isSafeInteger(verifiedAmountCents)&&
@@ -68,7 +68,7 @@ export function PaymentElementPilot({
     <Payments key={accountId+':'+amount} accountId={accountId}
       currency="usd" amount={amount}>
       <Fields finalVerified={finalVerified} amount={amount}
-        checkoutBuyer={checkoutBuyer}
+        checkoutBuyer={checkoutBuyer} disabledByParent={disabledByParent}
         onProviderState={onProviderState}
         onConfirmationToken={onConfirmationToken}/>
     </Payments>
