@@ -21,6 +21,7 @@ on:
       - 'sandbox-variant-preview.js'
       - 'sandbox-variant-create.js'
       - 'tests/sandbox-variant-preview.mjs'
+      - 'tests/sandbox-variant-create.mjs'
       - 'scripts/check-runtime.mjs'
       - 'package.json'
       - 'sandbox-elements-client.js'
