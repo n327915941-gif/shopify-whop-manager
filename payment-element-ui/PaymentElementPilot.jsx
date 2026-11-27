@@ -1,4 +1,4 @@
-// Genuine Whop-hosted Sandbox fields. Card numbers and CVC never enter app JS.
+// Shared Whop-hosted card fields. Current deployed callers remain Sandbox-only. Card numbers and CVC never enter app JS.
 // A submission is disabled unless the Shopify server has authenticated
 // the exact final amount and supplied a protected confirmation callback.
 import React,{useState} from 'react';
@@ -56,7 +56,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
       const code=String(error?.code||'');
       // Only safe machine-readable error codes; never print payment token or card data.
       const suffix=/^[a-z_]{3,70}$/i.test(code)?' ('+code+')':'';
-      setError('Unable to confirm this Sandbox payment method'+suffix+'. No automatic retry.');
+      setError('Unable to confirm this payment method'+suffix+'. No automatic retry.');
     }finally{setBusy(false);onPaymentPreparation('preparation_finished');}
   }
   return <>
@@ -85,23 +85,24 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
   </>;
 }
 export function PaymentElementPilot({
-  accountId,estimatedAmountCents,verifiedAmountCents=null,
+  accountId,estimatedAmountCents,verifiedAmountCents=null,environment='sandbox',
   checkoutBuyer=null,disabledByParent=false,
   onProviderState=()=>{},onConfirmationToken=null,separateFields=false,onPaymentPreparation=()=>{}
 }){
   const amount=Number.isSafeInteger(verifiedAmountCents)&&
     verifiedAmountCents>0?verifiedAmountCents:estimatedAmountCents;
-  if(!/^biz_[A-Za-z0-9]+$/.test(String(accountId||''))||
+  if(!['sandbox','production'].includes(environment)||!/^biz_[A-Za-z0-9]+$/.test(String(accountId||''))||
      !Number.isSafeInteger(amount)||amount<=0)
     return <p role="status">Payment methods are unavailable.</p>;
-  const finalVerified=verifiedAmountCents===amount;
-  return <WhopElements elements={elements} environment="sandbox">
-    <Payments key={accountId+':'+amount} accountId={accountId}
+  // Production token submission is deliberately not connected to any public route.
+  const finalVerified=environment==='sandbox'&&verifiedAmountCents===amount;
+  return <WhopElements elements={elements} environment={environment}>
+    <Payments key={environment+':'+accountId+':'+amount} accountId={accountId}
       currency="usd" amount={amount} appearance={referenceAppearance}>
       <Fields finalVerified={finalVerified} amount={amount} separateFields={separateFields}
         checkoutBuyer={checkoutBuyer} disabledByParent={disabledByParent}
         onProviderState={onProviderState} onPaymentPreparation={onPaymentPreparation}
-        onConfirmationToken={onConfirmationToken}/>
+        onConfirmationToken={environment==='sandbox'?onConfirmationToken:null}/>
     </Payments>
 
   </WhopElements>;
