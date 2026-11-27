@@ -561,22 +561,31 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  function passwordPanel(recovery){
    const root=document.createElement('details');
    root.id=recovery?'v28recoverPassword':'v28changePassword';
+   root.style.cssText='padding:16px;border:1px solid #dce5ef;border-radius:10px;background:#f8fafc;box-sizing:border-box';
    const summary=document.createElement('summary');summary.textContent=recovery?'忘记密码 / 恢复密码':'设置 / 修改后台登录密码';
    root.append(summary);
    const note=document.createElement('p');note.textContent=recovery?'使用原来的 ADMIN_TOKEN 恢复密码。系统不会显示旧密码。若恢复令牌也丢失，请通过 Cloudflare 后台安全重置。':'首次设置可使用当前已登录的原 ADMIN_TOKEN；以后修改需输入当前密码。设置后可使用自己的密码登录，无须每次输入长令牌。';
-   root.append(note);
+   note.style.cssText='line-height:1.65;margin:12px 0;color:#475569;font-size:13px';root.append(note);
+   const fields=document.createElement('div');fields.style.cssText='display:grid;grid-template-columns:minmax(0,1fr);gap:14px;width:100%;max-width:480px;margin:16px 0';root.append(fields);
    const field=(label,autocomplete)=>{
-     const l=document.createElement('label');l.textContent=label;
+     const l=document.createElement('label');l.style.cssText='display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;margin:0;font-weight:600;font-size:13px';
+     const title=document.createElement('span');title.textContent=label;
      const input=document.createElement('input');input.type='password';input.autocomplete=autocomplete;input.setAttribute('data-sensitive','');input.setAttribute('aria-label',label);input.maxLength=512;
-     l.append(input);root.append(l);return input;
+     input.style.cssText='display:block;width:100%;max-width:none;min-width:0;height:42px;margin:0;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff';
+     l.append(title,input);fields.append(l);return input;
    };
    const proof=field(recovery?'原 ADMIN_TOKEN 恢复令牌':'当前密码 / 原 ADMIN_TOKEN','current-password');
-   const password=field('新密码（至少12个字符）','new-password');password.minLength=12;password.maxLength=128;
-   const confirm=field('再次输入新密码','new-password');confirm.maxLength=128;
+   const password=field('新密码（至少6个字符）','new-password');password.minLength=6;password.maxLength=128;password.placeholder='数字、字母、中文或符号均可';
+   const confirm=field('再次输入新密码','new-password');confirm.maxLength=128;confirm.placeholder='再次输入相同密码';
+   proof.placeholder=recovery?'输入原 ADMIN_TOKEN':'输入当前密码，首次设置可留空';
+   const guidance=document.createElement('p');guidance.style.cssText='font-size:12px;color:#64748b;margin:0;line-height:1.5';guidance.textContent='不要求大小写或特殊符号。建议使用更长且不重复的密码，避免常见数字组合。';fields.append(guidance);
+   const visibility=document.createElement('label');visibility.style.cssText='display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px';
+   const show=document.createElement('input');show.type='checkbox';show.style.cssText='width:16px;height:16px;margin:0;flex:none';show.setAttribute('aria-label','显示密码');
+   show.addEventListener('change',()=>{for(const input of [proof,password,confirm])input.type=show.checked?'text':'password';});visibility.append(show,document.createTextNode('显示密码'));fields.append(visibility);
    const save=document.createElement('button');save.type='button';save.textContent=recovery?'重置密码':'保存新密码';
    const feedback=document.createElement('p');feedback.setAttribute('role','status');
    save.addEventListener('click',async()=>{
-     if(password.value.length<12||password.value.length>128||password.value!==confirm.value){feedback.textContent='请输入至少12个字符的相同新密码。';return;}
+     if(Array.from(password.value).length<6||password.value.length>128||!password.value.trim()||password.value!==confirm.value){feedback.textContent='请输入至少6个字符的相同新密码，不能全为空白。';return;}
      const t=getToken(),value=proof.value||(!recovery&&!t.startsWith('mgr1.')?t:'');
      if(!value){feedback.textContent='请输入当前密码或原恢复令牌。';return;}
      save.disabled=true;feedback.textContent='正在安全保存密码校验值…';
@@ -587,11 +596,12 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const result=await r.json();
        if(r.ok&&result.accepted===true){
          feedback.textContent='Cloudflare 已接受密码更新，尚需部署生效。可使用新密码登录；原 ADMIN_TOKEN 仍可用于紧急恢复。';
-         proof.value='';password.value='';confirm.value='';
+         proof.value='';password.value='';confirm.value='';show.checked=false;for(const input of [proof,password,confirm])input.type='password';
        }else feedback.textContent=String(result.error||'保存失败');
      }catch{feedback.textContent='保存状态未知，请先核对新密码能否登录，不要重复保存。';}
      finally{save.disabled=false;}
    });
+   save.style.cssText='margin:0;min-width:140px;padding:10px 18px;border-radius:8px';feedback.style.cssText='margin:10px 0 0;line-height:1.5;overflow-wrap:anywhere';
    root.append(save,feedback);return root;
  }
  if(loginSection)loginSection.append(passwordPanel(true));
