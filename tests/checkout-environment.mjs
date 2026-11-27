@@ -99,6 +99,13 @@ const managerConfig=await worker.fetch(new Request('https://worker.test/admin/co
 assert.equal(managerConfig.status,200);
 assert.equal((await managerAuth(authReq('change',{proof:pwd,new_password:'中文A!2字'},session_token),setEnv,'change',fakeSave)).status,200);
 assert.equal(await verifyManagerSession({...setEnv,ADMIN_PASSWORD_VERIFIER:savedVerifier},session_token),false);
+const writeProbe=authReq('recover',{proof:qaAdmin,new_password:pwd});
+let attempts=0;
+const timeoutResult=await managerAuth(writeProbe,authEnv,'recover',async()=>{attempts++;throw new DOMException('timeout','TimeoutError');});
+assert.equal(timeoutResult.status,502);assert.equal((await timeoutResult.json()).reason,'SECRET_WRITE_TIMEOUT');assert.equal(attempts,1);
+const rejected=await managerAuth(authReq('recover',{proof:qaAdmin,new_password:pwd}),authEnv,'recover',async()=>Response.json({success:false,errors:[{code:10053,message:'sensitive detail'}]},{status:400}));
+const rejection=await rejected.json();assert.equal(rejection.reason,'SECRET_WRITE_REJECTED');assert.equal(rejection.http_status,400);assert.deepEqual(rejection.cloudflare_error_codes,[10053]);assert.ok(!JSON.stringify(rejection).includes('sensitive detail'));
+console.log('PASS password write timeout is not retried and safe diagnostics omit provider message');
 console.log('PASS manager password setup, recovery, rate limiting, session authentication and password-change invalidation');
 const qaSyncEnv={...qaEnv,SHOPIFY_STORES:JSON.stringify({store_01:{...qaStore,whop_embed_test_plan_id:'plan_QA123'}}),WHOP_ORDER_QUEUE:{send:async()=>{throw Error('must never send');}}};
 const syncUrl='https://worker.test/admin/order-sync-qa?store_id=store_01&global=true&import=true&webhook=true';
