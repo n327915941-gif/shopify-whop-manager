@@ -3752,7 +3752,30 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
 function nativeCheckoutThemeFragment(src){
   return '<div id="native-shopify-checkout" style="width:100%;max-width:none;margin:0 auto">'+
     '<iframe id="native-shopify-checkout-frame" title="Secure checkout powered by Whop" src="'+v26Escape(src)+'" allow="payment *" referrerpolicy="no-referrer" style="display:block;width:100%;height:1250px;max-width:100%;border:0;background:white"></iframe></div>'+
-    '<script>(()=>{const f=document.getElementById("native-shopify-checkout-frame");if(!f)return;window.addEventListener("message",e=>{if(e.origin!==location.origin||e.source!==f.contentWindow)return;const d=e.data;if(d?.kind==="native-checkout-height-v1"&&Number.isFinite(d.height)&&d.height>=200&&d.height<=10000)f.style.height=Math.ceil(d.height)+"px";});})();</script>';
+    String.raw`<script>(()=>{const f=document.getElementById("native-shopify-checkout-frame");if(!f)return;
+    const refreshNativeCart=async()=>{
+      try{
+        const target=document.getElementById('cart-icon-bubble');
+        if(target){
+          const r=await fetch('/?sections=cart-icon-bubble',{credentials:'same-origin',cache:'no-store'});
+          if(r.ok){
+            const sections=await r.json(),markup=sections['cart-icon-bubble'];
+            if(typeof markup==='string'&&markup.length<100000){
+              const t=document.createElement('template');t.innerHTML=markup;
+              const source=t.content.querySelector('#cart-icon-bubble');
+              const section=t.content.querySelector('#shopify-section-cart-icon-bubble');
+              if(source||section)target.replaceChildren(...(source||section).childNodes);
+            }
+          }
+        }
+        document.dispatchEvent(new CustomEvent('cart:refresh',{bubbles:true}));
+        document.dispatchEvent(new CustomEvent('cart:updated',{bubbles:true}));
+      }catch{}
+    };
+    window.addEventListener("message",e=>{if(e.origin!==location.origin||e.source!==f.contentWindow)return;
+      const d=e.data;if(d?.kind==="native-checkout-height-v1"&&Number.isFinite(d.height)&&d.height>=200&&d.height<=10000)f.style.height=Math.ceil(d.height)+"px";
+      if(d?.kind==="native-checkout-cart-updated-v1")void refreshNativeCart();
+    });})();</script>`;
 }
 function v26RenderCartPreview(cart, whop = null, whopStartStatus = null, storeBrand = null) {
   const money=c=>'$'+(c/100).toFixed(2);
