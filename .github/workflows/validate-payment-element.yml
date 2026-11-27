@@ -30,7 +30,9 @@ jobs:
       - name: Inspect installed Whop PaymentElement tokenization types
         working-directory: payment-element-ui
         run: |
-          grep -R -n -E 'createConfirmationToken|usePayments|PaymentsHandle|PaymentElementHandle' node_modules/@whop/elements-react --include='*.d.ts' | head -35 || true
+          grep -R -n -A 18 -B 4 -E 'createConfirmationToken|CreateConfirmationTokenOptions|ConfirmationTokenResult|BillingDetails|PaymentsHandle' node_modules/@whop/elements*/ --include='*.d.ts' --include='*.d.mts' | head -220 || true
+          npm view @whop/elements version
+          npm view @whop/elements-react version
       - name: Bundle official Whop-hosted payment fields
         working-directory: payment-element-ui
         run: npm run build
