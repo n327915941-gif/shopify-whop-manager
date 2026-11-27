@@ -3086,6 +3086,43 @@ export default {
                 themeCheck=Array.isArray(nodes)&&nodes.length===1&&nodes[0].role==='MAIN'&&!result.body?.errors?.length?
                   {status:'published_theme_verified',theme:{id:nodes[0].id,name:nodes[0].name,role:nodes[0].role,updated_at:nodes[0].updatedAt,processing:nodes[0].processing,processing_failed:nodes[0].processingFailed}}:
                   {status:'published_theme_unavailable',http_status:result.http_status};
+                if(themeCheck.status==='published_theme_verified'){
+                  // Authorized theme configuration read: report markers only, never raw file content.
+                  try{
+                    const gid=themeCheck.theme.id;
+                    if(!/^gid:\/\/shopify\/OnlineStoreTheme\/\d+$/.test(gid))throw Error('invalid_theme_id');
+                    const filenames=['config/settings_data.json','templates/product.json','templates/index.json','templates/collection.json','sections/header-group.json','sections/footer-group.json'];
+                    const filesResult=await query('query{theme(id:'+JSON.stringify(gid)+'){id role files(first:6,filenames:'+JSON.stringify(filenames)+'){nodes{filename body{... on OnlineStoreThemeFileBodyText{content}}}}}}');
+                    const theme=filesResult.body?.data?.theme;
+                    const files=theme?.files?.nodes;
+                    if(theme?.id!==gid||theme?.role!=='MAIN'||!Array.isArray(files)||filesResult.body?.errors?.length)throw Error('theme_files_unavailable');
+                    const summaries=[];
+                    for(const file of files){
+                      if(!filenames.includes(file.filename))continue;
+                      const body=file.body?.content;
+                      if(typeof body!=='string'||body.length>1000000){summaries.push({filename:file.filename,parsed:false});continue;}
+                      let parsed;
+                      try{parsed=JSON.parse(body.replace(/^\s*\/\*[\s\S]*?\*\/\s*/,''));}catch{summaries.push({filename:file.filename,parsed:false});continue;}
+                      const embeds=[],features=[];
+                      let visited=0;
+                      function walk(value,depth=0){
+                        if(!value||typeof value!=='object'||depth>24||++visited>20000)return;
+                        if(typeof value.type==='string'&&/^shopify:\/\/apps\/[^/]+\/blocks\/(?:app-embed|theme-compatibility)\//.test(value.type)){
+                          embeds.push({block:value.type.includes('/blocks/theme-compatibility/')?'theme-compatibility':'app-embed',disabled:value.disabled===true,identity_verified:false});
+                        }
+                        for(const [key,v] of Object.entries(value)){
+                          if(typeof v==='boolean'&&/^(show_dynamic_checkout|show_dynamic_checkout_button|enable_dynamic_checkout|show_payment_button|enable_quick_view|enable_quick_add|quick_add|quick_view)$/.test(key))
+                            features.push({setting:key,value:v});
+                          else if(v&&typeof v==='object')walk(v,depth+1);
+                        }
+                      }
+                      walk(file.filename==='config/settings_data.json'?parsed.current:parsed);
+                      summaries.push({filename:file.filename,parsed:true,app_block_candidates:embeds.slice(0,30),known_boolean_settings:features.slice(0,80),scan_truncated:visited>20000||embeds.length>30||features.length>80});
+                    }
+                    themeCheck.configuration={status:summaries.some(x=>x.parsed)?'read_only_scan_completed':'no_parseable_files',files:summaries,coverage:'selected_json_files_known_markers_only',dynamic_behavior_verified:false};
+                  }catch{themeCheck.configuration={status:'theme_files_unavailable'};}
+                }
+
               }
             }
           }
