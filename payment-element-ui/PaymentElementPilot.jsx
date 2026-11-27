@@ -27,20 +27,33 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
     if(!payEnabled)return;
     setBusy(true);setError('');
     try{
-      const result=await payments.createConfirmationToken();
+      const address=checkoutBuyer.billingAddress;
+      // SDK 1.9.0 expects billingDetails and snake_case postal_code.
+      // CardElement does not collect identity. Reuse the Shopify buyer form.
+      const result=await payments.createConfirmationToken({
+        billingDetails:{email:checkoutBuyer.email,name:checkoutBuyer.name,
+          ...(checkoutBuyer.phone?{phone:checkoutBuyer.phone}:{}),
+          address:{country:address.country||'US',line1:address.line1,
+            ...(address.line2?{line2:address.line2}:{}),
+            city:address.city,state:address.state,postal_code:address.postalCode}}
+      });
       const token=String(result?.confirmationToken||'');
       if(!/^ctok_[A-Za-z0-9]{1,160}$/.test(token))
         throw Error('Whop could not confirm this payment method.');
       // Token is passed directly to a caller, never written to logs or DOM.
       await onConfirmationToken(token,checkoutBuyer);
-    }catch{
-      setError('Unable to confirm this Sandbox payment method. No automatic retry.');
+    }catch(error){
+      const code=String(error?.code||'');
+      // Only safe machine-readable error codes; never print payment token or card data.
+      const suffix=/^[a-z_]{3,70}$/i.test(code)?' ('+code+')':'';
+      setError('Unable to confirm this Sandbox payment method'+suffix+'. No automatic retry.');
     }finally{setBusy(false);}
   }
   return <>
     <CardElement onChange={event=>{
       const valid=event?.complete===true;
       setComplete(valid);
+      setError('');
       onProviderState({complete:valid,payable:finalVerified});
     }}/>
     <BrandingElement/>
