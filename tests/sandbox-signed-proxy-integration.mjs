@@ -99,6 +99,19 @@ const disabledToken=await worker.fetch(new Request(tokenUrl,{
 }),env);
 assert.equal(disabledToken.status,409);
 assert.equal((await disabledToken.json()).reason,'SANDBOX_TOKEN_PAYMENT_NOT_ENABLED');
+// Even with both opt-ins enabled, malformed or missing confirmation tokens
+// must fail before Shopify/Whop requests or any payment authorization.
+const malformedToken=await worker.fetch(new Request(tokenUrl,{
+  method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({intent_id:intentId,quote_proof:quoteProof,
+    confirmation_token:'not_a_token'})
+}),{
+  ...env,WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED:'true',
+  SHOPIFY_STORES:JSON.stringify({[storeId]:{
+    ...store,whop_token_payment_enabled:true}})
+});
+assert.equal(malformedToken.status,400);
+assert.equal((await malformedToken.json()).reason,'PAYMENT_TOKEN_PROOF_OR_ID_INVALID');
 const rejectedToken=await worker.fetch(new Request(
   await signedUrl('/proxy/sandbox-payment-token',false),{
     method:'POST',headers:{'Content-Type':'application/json'},
