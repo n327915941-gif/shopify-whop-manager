@@ -2,7 +2,7 @@ name: Verify actual Shopify sandbox provider schema
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/shopify-sandbox-provider-readiness.yml']
+    paths: ['.github/workflows/shopify-sandbox-provider-readiness.yml', 'scripts/inspect-live-sandbox-quote.mjs']
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,6 +10,10 @@ jobs:
   inspect:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Check configured test store's actual API scopes and schemas without creating orders
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -77,8 +81,14 @@ jobs:
               return missing
           missing=verify(admin,ah,types)
           missing+=verify(storefront,sf,{'CartCodeDiscountAllocation':['code','discountedAmount','sourceDiscountApplication'],'BaseCartDiscountApplication':['value'],'CartDeliveryGroup':['discountAllocations'],'CartCost':['totalAmount','subtotalAmount','totalAmountEstimated']})
-          # Deprecated Storefront tax/duty fields are absent in this API version. Admin draft calculation is required.\n          print('storefront_tax_and_duty_fields_required: False')
+          # Deprecated Storefront tax/duty fields are absent in this API version. Admin draft calculation is required.
+          print('storefront_tax_and_duty_fields_required: False')
           print('missing_schema_fields:',','.join(missing) or 'none')
           if missing or not required.issubset(scopes) or shop['shop']['currencyCode']!='USD': raise SystemExit('Actual Shopify sandbox provider requirements are incomplete')
           print('actual_shopify_schema_and_scopes_verified: True')
           PY
+      - name: Execute actual Shopify quote without any order or charge
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/inspect-live-sandbox-quote.mjs
