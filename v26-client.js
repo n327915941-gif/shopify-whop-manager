@@ -32,6 +32,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   status.setAttribute('role','status');
   status.setAttribute('aria-live','polite');
   status.dataset.state='waiting';
+  status.style.display='none';
   shipping.after(status);
   const calculate=document.createElement('button');
   calculate.type='button';
@@ -52,7 +53,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const prepareInfo=document.createElement('p');
   prepareInfo.id='v115-prepare-status';
   prepareInfo.setAttribute('role','status');
-  prepareInfo.style.cssText='font-size:12px;line-height:1.55;color:#536579;overflow-wrap:anywhere;margin:8px 0';
+  prepareInfo.style.cssText='display:none;font-size:12px;line-height:1.55;color:#536579;overflow-wrap:anywhere;margin:8px 0';
   prepare.after(prepareInfo);
   const zipHint=document.createElement('p');
   zipHint.id='v27-zip-hint';
@@ -66,15 +67,18 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const paymentHint=document.createElement('div');
   paymentHint.id='v102-payment-hint';
   paymentHint.setAttribute('role','status');
-  paymentHint.textContent='Step 1: enter your contact and delivery details. Step 2: calculate shipping. Step 3: verify the total to load Whop checkout.';
+  paymentHint.textContent='';
+  paymentHint.style.display='none';
   payment?.before(paymentHint);
   const setStatus=(message,state='waiting')=>{
     status.textContent=message;
     status.dataset.state=state;
+    status.style.display=message?'block':'none';
   };
   const setPaymentHint=(message,state='waiting')=>{
     paymentHint.textContent=message;
     paymentHint.dataset.state=state;
+    paymentHint.style.display=message?'block':'none';
   };
   const methods = new Map();
   let shippingHandles = [];
