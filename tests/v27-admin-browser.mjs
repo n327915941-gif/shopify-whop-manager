@@ -49,6 +49,43 @@ try{
  assert.equal(await page.locator('body').getAttribute('data-v27-mode'),'professional');
  assert.equal(await page.locator('#v27-auth-section').isVisible(),false);
  assert.equal(await page.locator('#simulationCheck').isVisible(),true);
+
+ // Test actual dynamic result nodes, copying full text rather than visible content.
+ await page.evaluate(()=>{
+   window.__copiedFixture=[];
+   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+     writeText:async value=>{window.__copiedFixture.push(value);}
+   }});
+   const parent=document.getElementById('accounts');
+   const pre=document.createElement('pre');pre.id='copy-fixture-json';
+   pre.textContent=JSON.stringify({ok:true,lines:Array.from({length:100},(_,i)=>'line '+i)},null,2)+'\n';
+   parent.append(pre);
+   const area=document.createElement('textarea');area.id='copy-fixture-editor';area.value='  abc\n123\n';
+   parent.append(area);
+   const sensitive=document.createElement('textarea');sensitive.id='copy-fixture-secret';sensitive.setAttribute('data-sensitive','');parent.append(sensitive);
+   const blank=document.createElement('pre');blank.id='copy-fixture-blank';parent.append(blank);
+ });
+ const jsonBox=page.locator('.v136-copy-box').filter({has:page.locator('#copy-fixture-json')});
+ await jsonBox.waitFor({state:'visible'});
+ assert.equal(await jsonBox.locator('button').count(),2);
+ const copyButton=jsonBox.getByRole('button',{name:'复制完整结果'});
+ await copyButton.click();
+ assert.equal(await copyButton.textContent(),'已复制 ✓');
+ assert.equal(await page.evaluate(()=>window.__copiedFixture[0]),await page.locator('#copy-fixture-json').textContent());
+ const editorBox=page.locator('.v136-copy-box').filter({has:page.locator('#copy-fixture-editor')});
+ await editorBox.getByRole('button',{name:'复制文本内容'}).click();
+ assert.equal(await page.evaluate(()=>window.__copiedFixture[1]),'  abc\n123\n');
+ assert.equal(await page.locator('#copy-fixture-secret').getAttribute('data-v136-copy'),null);
+ const blankBox=page.locator('.v136-copy-box').filter({has:page.locator('#copy-fixture-blank')});
+ await blankBox.waitFor({state:'attached'});
+ assert.equal(await blankBox.isVisible(),false);
+ await page.locator('#copy-fixture-blank').evaluate(el=>{el.textContent='new result';});
+ await blankBox.waitFor({state:'visible'});
+ await blankBox.getByRole('button',{name:'复制完整结果'}).click();
+ assert.equal(await page.evaluate(()=>window.__copiedFixture[2]),'new result');
+ await page.locator('#copy-fixture-blank').evaluate(el=>{el.hidden=true;});
+ await blankBox.waitFor({state:'hidden'});
+ console.log('PASS dynamic JSON and multiline copy, exact whitespace, blank results and sensitive field exclusion');
  await page.locator('#v27logout').click();
  assert.equal(await page.locator('#v27-auth-section').isVisible(),true,'show login after logout');
  console.log('PASS: dashboard simple and professional views, login auto hidden, session preserved, logout, write disabled without separate token');
