@@ -9,6 +9,8 @@ automatically_update_urls_on_dev = false
 [access_scopes]
 scopes = "write_orders,read_orders,read_products,write_customers,read_customers,write_app_proxy,write_draft_orders"
 
+optional_scopes = ["read_themes"]
+
 [auth]
 redirect_urls = []
 
