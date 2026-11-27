@@ -17,6 +17,7 @@ check('sandbox-variant-create.js');
 check('sandbox-variant-payment-readonly.js');
 check('sandbox-variant-receipt-ledger.js');
 check('sandbox-shopify-order-readiness.js');
+check('shopify-line-price-snapshot.js');
 check('whop-webhook-signature.js');
 check('whop-order-webhook-gate.js');
 const whop=check('whop-dynamic-checkout.js');
@@ -117,3 +118,5 @@ await import('../tests/whop-order-webhook-gate.mjs');
 await import('../tests/sandbox-variant-receipt-ledger.mjs');
 
 await import('../tests/sandbox-shopify-order-readiness.mjs');
+
+await import('../tests/shopify-line-price-snapshot.mjs');
