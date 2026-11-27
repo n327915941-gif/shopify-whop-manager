@@ -28,7 +28,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.2.0';
+const VERSION = 'V26.2.1';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -3079,6 +3079,34 @@ export default {
         automatic_shopify_paid_order_creation_enabled:candidates.some(x=>x.order_write_armed),
         payment_webhook_order_sync_enabled:candidates.some(x=>x.order_write_armed),
         reason:'SANDBOX_PAYMENT_AND_ORDER_CHAIN_REQUIRES_ACTUAL_BUYER_PAYMENT_TEST'});
+    }
+    // Separate storefront navigation QA, never intercepts native Checkout.
+    // Signed Shopify proxy, real cart variant readback, no buyer or payment fields.
+    if(u.pathname==='/proxy/checkout'&&u.searchParams.get('production_qa')==='1'){
+      if(req.method!=='GET'||u.searchParams.getAll('production_qa').length!==1||
+         u.searchParams.getAll('data').length>1)return reply({error:'Invalid QA request'},400);
+      const proof=await proxyCheck(u,env);
+      if(!proof.ok)return proof;
+      const status=await proof.json(),cfg=config(env),store=cfg.stores[status.store];
+      const profile=store&&cfg.whops[store.whop_profile];
+      if(status.proxy_verified!==true||!store?.enabled||!profile?.enabled||checkoutEnvironment(profile)!=='production')
+        return reply({error:'Production QA store binding required'},409);
+      const prefix='/a/checkouts/proxy/checkout?production_qa=1';
+      const css='body{font:15px system-ui,sans-serif;background:#f6f8fb;color:#172333;margin:0}main{max-width:720px;margin:36px auto;padding:24px;background:white;border:1px solid #dce5ef;border-radius:12px}h1{font-size:25px}p{line-height:1.6}button{padding:12px 20px;background:#20548a;color:white;border:0;border-radius:7px;cursor:pointer}table{width:100%;border-collapse:collapse}td,th{padding:12px 6px;border-bottom:1px solid #e2e8f0;text-align:left}a{color:#20548a} .notice{padding:12px;background:#fff4d9;border-radius:8px}';
+      const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+        'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
+      const wrap=body=>'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Checkout QA · 不扣款</title><style>'+css+'</style></head><body><main><h1>Production Checkout · 前台隔离测试</h1><p class="notice">仅测试购物车导航与商品金额读取。此页不是收银页，不采集客户或银行卡信息，不扣款，不创建订单。</p>'+body+'<p><a href="/cart">返回购物车</a></p></main></body></html>';
+      if(!u.searchParams.has('data')){
+        return new Response(wrap('<p>从当前 Shopify 浏览器购物车读取商品，然后进入独立结账验证页。</p><button id="qa-checkout" type="button">Checkout（不扣款测试）</button><p id="qa-status" role="status"></p><script>document.getElementById("qa-checkout").onclick=async()=>{const b=document.getElementById("qa-checkout"),s=document.getElementById("qa-status");b.disabled=true;try{const r=await fetch("/cart.js",{credentials:"same-origin",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("无法读取购物车");const c=await r.json();if(!Array.isArray(c.items)||!c.items.length||c.items.length>20)throw Error("购物车需包含1–20件商品");const p={currency:c.currency,totalCents:c.total_price,items:c.items.map(i=>({variant_id:String(i.variant_id),quantity:i.quantity}))};const data=btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(p))));location.assign("'+prefix+'&data="+encodeURIComponent(data));}catch(e){s.textContent=e.message;b.disabled=false;}};</script>'),{headers});
+      }
+      try{
+        const cart=v26ParseCart(u.searchParams.get('data')),verified=await v26CartSnapshot(store,cart);
+        const money=c=>'USD '+(c/100).toFixed(2);
+        const rows=verified.items.map(i=>'<tr><td>'+v26Escape(i.title)+' · '+v26Escape(i.variant)+'</td><td>'+i.quantity+'</td><td>'+money(i.cents*i.quantity)+'</td></tr>').join('');
+        const claimed=verified.claimedSubtotal;
+        const body='<p role="status">前台跳转成功；App Proxy 签名通过，商品由 Shopify Admin API 独立核验。</p><table><thead><tr><th>商品</th><th>数量</th><th>基础金额</th></tr></thead><tbody>'+rows+'</tbody></table><p><strong>商品基础合计：'+money(verified.total)+'</strong></p><p>购物车申报金额：'+(claimed===null?'未提供':money(claimed))+'；'+(claimed===verified.total?'与基础金额一致':'与基础金额不一致，可能有优惠或其他调整')+'。</p><p>运费、税费、优惠和最终应付金额尚未核验，不用于付款。</p><p>正式组件显示测试仍在管理员后台进行。</p>';
+        return new Response(wrap(body),{headers});
+      }catch{return new Response(wrap('<p role="alert">商品读取或金额核验失败。请返回购物车检查商品后重试。</p>'),{status:400,headers});}
     }
     // V26 signed cart preview. App Proxy performs HMAC verification first.
     if (u.pathname === '/proxy/checkout' && u.searchParams.has('signature')) {
