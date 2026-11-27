@@ -1,37 +1,70 @@
-// Experimental isolated Whop PaymentElement pilot. NOT used by the live
-// checkout until sandbox provider integration and server confirmation pass.
-// All card inputs are Whop-hosted; this application must never read PAN/CVC.
-import React from 'react';
-import {WhopElements,Payments,PaymentElement,BrandingElement}
-  from '@whop/elements-react';
+// Genuine Whop-hosted Sandbox fields. Card numbers and CVC never enter app JS.
+// A submission is disabled unless the Shopify server has authenticated
+// the exact final amount and supplied a protected confirmation callback.
+import React,{useState} from 'react';
+import {WhopElements,Payments,PaymentElement,EmailElement,
+  BrandingElement,usePayments} from '@whop/elements-react';
 import {loadWhop} from '@whop/elements';
 
 const elements=loadWhop();
+function Fields({onProviderState,onConfirmationToken,finalVerified,amount}){
+  const payments=usePayments();
+  const [complete,setComplete]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const payEnabled=finalVerified&&complete&&!!payments&&
+    typeof onConfirmationToken==='function'&&!busy;
+  async function submit(){
+    if(!payEnabled)return;
+    setBusy(true);setError('');
+    try{
+      const result=await payments.createConfirmationToken();
+      const token=String(result?.confirmationToken||'');
+      if(!/^ctok_[A-Za-z0-9]{1,160}$/.test(token))
+        throw Error('Whop could not confirm this payment method.');
+      // Token is passed directly to a caller, never written to logs or DOM.
+      await onConfirmationToken(token);
+    }catch{
+      setError('Unable to confirm this Sandbox payment method. No automatic retry.');
+    }finally{setBusy(false);}
+  }
+  return <>
+    <EmailElement/>
+    <PaymentElement onChange={event=>{
+      const valid=event?.complete===true;
+      setComplete(valid);
+      onProviderState({complete:valid,payable:finalVerified});
+    }}/>
+    <BrandingElement/>
+    <button className="pay" type="button" disabled={!payEnabled}
+      onClick={()=>void submit()}>
+      {busy?'Processing Sandbox payment…':
+        finalVerified?'Pay USD '+(amount/100).toFixed(2):
+        'Verify final Shopify amount before paying'}
+    </button>
+    {error&&<p role="alert">{error}</p>}
+  </>;
+}
 export function PaymentElementPilot({
   accountId,estimatedAmountCents,verifiedAmountCents=null,
-  onProviderState=()=>{}
+  onProviderState=()=>{},onConfirmationToken=null
 }){
   const amount=Number.isSafeInteger(verifiedAmountCents)&&
-    verifiedAmountCents>0?verifiedAmountCents:
-    estimatedAmountCents;
+    verifiedAmountCents>0?verifiedAmountCents:estimatedAmountCents;
   if(!/^biz_[A-Za-z0-9]+$/.test(String(accountId||''))||
      !Number.isSafeInteger(amount)||amount<=0)
     return <p role="status">Payment methods are unavailable.</p>;
   const finalVerified=verifiedAmountCents===amount;
-  return (
-    <WhopElements elements={elements} environment="sandbox">
-      <Payments accountId={accountId} currency="usd" amount={amount}>
-        <PaymentElement onChange={(event)=>onProviderState({
-          complete:event?.complete===true,
-          payable:finalVerified
-        })}/>
-        <BrandingElement/>
-      </Payments>
-      {!finalVerified&&<p role="status">
-        Shipping and tax are being calculated. Card details are securely
-        collected by Whop; payment confirmation is disabled until the
-        final Shopify total is verified.
-      </p>}
-    </WhopElements>
-  );
+  return <WhopElements elements={elements} environment="sandbox">
+    <Payments key={accountId+':'+amount} accountId={accountId}
+      currency="usd" amount={amount}>
+      <Fields finalVerified={finalVerified} amount={amount}
+        onProviderState={onProviderState}
+        onConfirmationToken={onConfirmationToken}/>
+    </Payments>
+    {!finalVerified&&<p role="status">
+      Card details are hosted by Whop. Payment submission is disabled
+      until Shopify confirms the final payable total.
+    </p>}
+  </WhopElements>;
 }
