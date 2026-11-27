@@ -19,7 +19,7 @@ jobs:
           const r=await fetch(base+'/a/checkouts/proxy/diagnostic',{redirect:'error',signal:AbortSignal.timeout(20000)});
           const d=await r.json();
           const signed=r.ok&&d.proxy_verified===true&&d.shop==='jxm0cd-e8.myshopify.com';
-          console.log(JSON.stringify({http:r.status,signed_proxy_verified:signed,environment:d.checkout_environment,production_checkout_enabled:d.production_checkout_enabled,sandbox_checkout_ready:d.sandbox_checkout_ready}));
+          console.log(JSON.stringify({http:r.status,signed_proxy_verified:signed,environment:d.checkout_environment,production_checkout_navigation_ready:d.production_checkout_navigation_ready,production_checkout_enabled:d.production_checkout_enabled,sandbox_checkout_ready:d.sandbox_checkout_ready}));
           if(!signed)throw Error('SIGNED_PROXY_NOT_VERIFIED');
           const cart=await fetch(base+'/cart',{signal:AbortSignal.timeout(20000)});
           const html=await cart.text();
@@ -49,7 +49,7 @@ jobs:
           if(!process.env.MANAGER_AUTH){console.log('authenticated_manager_check: requires merchant browser session');process.exit(0);}
           const base='https://whop-to-shopify.n327915941.workers.dev';
           for(const [path,keys] of [
-            ['/admin/production-preflight?id=store_01',['environment','technical_preflight_passed','shopify_http_status','whop_http_status','whop_ownership_status','technical_blockers','production_checkout_enabled']],
+            ['/admin/production-preflight?id=store_01',['environment','technical_preflight_passed','shopify_http_status','whop_http_status','whop_ownership_status','technical_blockers','formal_payment_authorization','production_checkout_enabled','whop_payment_read_verified','whop_payment_charge_verified']],
             ['/admin/whop-plan-check?id=store_01',['configured','connected','http_status','account_match','product_match','one_time','currency','provider_variant_status','production_hosted_purchase_url_verified']],
             ['/admin/payment-sync/status',['global_auto_sync_enabled','queue_configured']]
           ]){
