@@ -26,8 +26,8 @@ function fixture({recordOverride={},badReadback=false,failCreate=false,casConfli
   const fetcher=async(url,opt={})=>{
     calls++;
     if(url.endsWith('/oauth/access_token'))return Response.json({access_token:'token'});
-    if(url.endsWith('/variants/plan_Test'))return Response.json(variant);
-    if(url.endsWith('/payments/pay_Test'))return Response.json(payment);
+    if(url.endsWith('/variants/plan_Test'))return Response.json({...variant,initial_price:ledger.total_cents/100,metadata:{...metadata,shopify_total_cents:String(ledger.total_cents)}});
+    if(url.endsWith('/payments/pay_Test'))return Response.json({...payment,presentment_total:{amount:(ledger.total_cents/100).toFixed(2),currency:'usd'}});
     if(!url.endsWith('/graphql.json'))throw Error('unexpected');
     const {query,variables}=JSON.parse(opt.body);
     if(query.includes('shop{id currencyCode'))return Response.json({data:{shop:{id:'gid://shopify/Shop/1',currencyCode:'USD',metafield:{value:JSON.stringify(ledger),compareDigest:digest}}}});
@@ -43,13 +43,14 @@ function fixture({recordOverride={},badReadback=false,failCreate=false,casConfli
       assert.equal(variables.order.test,true);
       assert.equal(variables.options.inventoryBehaviour,'BYPASS');
       assert.equal(variables.options.sendReceipt,false);
-      assert.equal(variables.order.transactions[0].amountSet.shopMoney.amount,'71.99');
+      assert.equal(variables.order.transactions[0].amountSet.shopMoney.amount,(ledger.total_cents/100).toFixed(2));
       assert.equal(variables.order.shippingLines[0].priceSet.shopMoney.amount,'15.00');
+      if(ledger.tax_cents)assert.deepEqual(variables.order.taxLines,[{title:'Ohio sales tax',rate:0.05,priceSet:{shopMoney:{amount:'1.00',currencyCode:'USD'}}}]);
       if(failCreate)return new Response('',{status:500});
       return Response.json({data:{orderCreate:{order:{id:orderId},userErrors:[]}}});
     }
     if(query.includes('order(id:'))return Response.json({data:{order:{id:orderId,test:true,displayFinancialStatus:'PAID',
-      totalPriceSet:{shopMoney:{amount:badReadback?'72.00':'71.99',currencyCode:'USD'}},metafield:{value:paymentId}}}});
+      totalPriceSet:{shopMoney:{amount:badReadback?'999.99':(ledger.total_cents/100).toFixed(2),currencyCode:'USD'}},metafield:{value:paymentId}}}});
     throw Error('unexpected query');
   };
   return {fetcher,stats:()=>({ledger,writes,creates,calls})};
@@ -73,6 +74,18 @@ for(const settings of [{badReadback:true},{failCreate:true},{casConflict:true}])
 const taxed=fixture({recordOverride:{tax_cents:100}});
 assert.equal((await run(args,taxed.fetcher)).ok,false);
 assert.equal(taxed.stats().creates,0);
+const verifiedTax=fixture({recordOverride:{tax_cents:100,total_cents:7299,
+  variant_amount_cents:7299,payment_amount_cents:7299,
+  tax_line_snapshot:{source:'shopify_admin_draft_calculate',lines:[
+    {title:'Ohio sales tax',rate:'0.05',amount_cents:100}]}}});
+assert.equal((await run(args,verifiedTax.fetcher)).ok,true);
+assert.equal(verifiedTax.stats().creates,1);
+const invalidTax=fixture({recordOverride:{tax_cents:100,total_cents:7299,
+  variant_amount_cents:7299,payment_amount_cents:7299,
+  tax_line_snapshot:{source:'shopify_admin_draft_calculate',lines:[
+    {title:'Ohio sales tax',rate:'0.05',amount_cents:99}]}}});
+assert.equal((await run(args,invalidTax.fetcher)).ok,false);
+assert.equal(invalidTax.stats().creates,0);
 const disabled=fixture();
 assert.equal((await run({...args,env:{}},disabled.fetcher)).ok,false);
 assert.equal(disabled.stats().calls,0);
