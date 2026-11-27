@@ -113,6 +113,45 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     zip:val('input[placeholder="ZIP code"]'),
     phone:val('input[aria-label="Phone number (United States +1)"]')
   });
+  // Default to reusing delivery details; show distinct billing fields only on opt-out.
+  const paymentSection=payment?.closest('section');
+  const billingPanel=document.createElement('div');
+  billingPanel.id='checkout-billing-address';
+  billingPanel.style.cssText='margin:18px 0 12px';
+  billingPanel.innerHTML=
+    '<label class="check" style="display:flex;align-items:center;gap:10px;cursor:pointer">'+
+    '<input id="billing-same-as-shipping" type="checkbox" checked '+
+    'style="width:18px;height:18px;flex:none;accent-color:#155a91">'+
+    '<span>Billing address is the same as shipping address</span></label>'+
+    '<div id="billing-address-fields" hidden style="margin-top:14px">'+
+    '<h3 style="font-size:16px;margin:0 0 12px">Billing address</h3>'+
+    '<label class="field"><span>Full name</span><input id="billing-name" autocomplete="billing name" placeholder="Full name"></label>'+
+    '<label class="field"><span>Address</span><input id="billing-line1" autocomplete="billing address-line1" placeholder="Billing address"></label>'+
+    '<label class="field"><span>Apartment, suite, etc. (optional)</span><input id="billing-line2" autocomplete="billing address-line2" placeholder="Apartment, suite, etc."></label>'+
+    '<div class="row-three">'+
+    '<label class="field"><span>City</span><input id="billing-city" autocomplete="billing address-level2" placeholder="City"></label>'+
+    '<label class="field"><span>State</span><select id="billing-state" aria-label="Billing state" autocomplete="billing address-level1"></select></label>'+
+    '<label class="field"><span>ZIP code</span><input id="billing-zip" autocomplete="billing postal-code" placeholder="Billing ZIP code"></label>'+
+    '</div></div>';
+  paymentSection?.append(billingPanel);
+  const sameBilling=q('#billing-same-as-shipping');
+  const billingFields=q('#billing-address-fields');
+  const billingState=q('#billing-state');
+  const shippingState=q('select[aria-label="State"]');
+  if(billingState&&shippingState)billingState.innerHTML=shippingState.innerHTML;
+  sameBilling?.addEventListener('change',()=>{
+    billingFields.hidden=sameBilling.checked;
+    for(const el of billingFields.querySelectorAll('input,select'))el.required=!sameBilling.checked;
+    sendWhopBilling();
+  });
+  const explicitBilling=()=>({
+    line1:val('#billing-line1').slice(0,250),
+    line2:val('#billing-line2').slice(0,250),
+    city:val('#billing-city').slice(0,250),
+    state:val('#billing-state').slice(0,250),
+    postalCode:val('#billing-zip').slice(0,250),
+    country:'US'
+  });
   function complete(f) {
     return f.email.includes('@') && f.lastName && f.address1 && f.city && f.provinceCode && f.zip.length >= 3;
   }
@@ -123,11 +162,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const billingFromShipping=()=>{
     const f=fieldData();
     const clean=k=>String(f[k]||'').trim().slice(0,250);
+    const same=sameBilling?.checked!==false;
     return {email:clean('email').toLowerCase(),
-      name:[clean('firstName'),clean('lastName')].filter(Boolean).join(' '),
-      billingAddress:{line1:clean('address1'),line2:clean('address2'),
+      name:same?[clean('firstName'),clean('lastName')].filter(Boolean).join(' '):
+        (val('#billing-name').slice(0,250)||[clean('firstName'),clean('lastName')].filter(Boolean).join(' ')),
+      billingAddress:same?{line1:clean('address1'),line2:clean('address2'),
         city:clean('city'),state:clean('provinceCode'),
-        postalCode:clean('zip'),country:'US'},
+        postalCode:clean('zip'),country:'US'}:explicitBilling(),
       phone:clean('phone')};
   };
   const sendWhopBilling=()=>{
@@ -135,7 +176,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     whopFrame.contentWindow.postMessage({
       kind:'shopify-whop-buyer-details-v1',
       buyer:billingFromShipping(),
-      billingSameAsShipping:true
+      billingSameAsShipping:sameBilling?.checked!==false
     },whopFrameOrigin);
   };
   if(whopFrame){
