@@ -1,5 +1,6 @@
 import {enhanceAdminHtml} from './admin-v27.js';
 import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
+import {verifyWhopWebhookSignature} from './whop-webhook-signature.js';
 import {credentialWriteReady,updateCredential,deleteCredentialProfile} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
@@ -1700,74 +1701,17 @@ async function webhookDiagnostic(req,env,id) {
       error: 'Unknown or disabled profile'
     },404);
   }
-  const wid = req.headers.get('webhook-id');
-  const ts = req.headers.get('webhook-timestamp');
-  const sig = req.headers.get('webhook-signature');
-  if (
-    !wid ||
-    !ts ||
-    !sig ||
-    !/^\d+$/.test(ts) ||
-    !Number.isSafeInteger(Number(ts)) ||
-    Math.abs(Date.now()/1000 - Number(ts)) > 300
-  ) {
-    return reply({
-      error: 'Missing or expired signature headers'
-    },401);
-  }
+  const wid=req.headers.get('webhook-id');
+  const ts=req.headers.get('webhook-timestamp');
+  const sig=req.headers.get('webhook-signature');
   try {
-    const raw = new Uint8Array(
-      await req.arrayBuffer()
-    );
-    if (raw.length > 1048576) {
-      return reply({
-        error: 'Payload too large'
-      },413);
-    }
-    const enc = new TextEncoder();
-    const prefix = enc.encode(
-      wid + '.' + ts + '.'
-    );
-    const signed = new Uint8Array(
-      prefix.length + raw.length
-    );
-    signed.set(prefix);
-    signed.set(raw,prefix.length);
-    const key = await crypto.subtle.importKey(
-      'raw',
-      enc.encode(c.whops[id].webhook_secret),
-      {
-        name: 'HMAC',
-        hash: 'SHA-256'
-      },
-      false,
-      ['verify']
-    );
-    let verified = false;
-    for (const part of sig.trim().split(/\s+/)) {
-      const [v,b] = part.split(',');
-      if (v !== 'v1' || !b) continue;
-      try {
-        if (
-          await crypto.subtle.verify(
-            'HMAC',
-            key,
-            Uint8Array.from(
-              atob(b),
-              x => x.charCodeAt(0)
-            ),
-            signed
-          )
-        ) {
-          verified = true;
-          break;
-        }
-      } catch {}
-    }
-    if (!verified) {
-      return reply({
-        error: 'Invalid webhook signature'
-      },401);
+    const raw=new Uint8Array(await req.arrayBuffer());
+    const auth=await verifyWhopWebhookSignature({
+      id:wid,timestamp:ts,signature:sig,raw,
+      secret:c.whops[id].webhook_secret
+    });
+    if(!auth.ok){
+      return reply({error:auth.reason},401);
     }
     let event;
     try {
