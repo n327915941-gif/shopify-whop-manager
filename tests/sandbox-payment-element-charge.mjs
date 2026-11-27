@@ -27,7 +27,7 @@ const payment={id:'pay_Test',status:'paid',substatus:'succeeded',
   presentment_total:{currency:'usd',amount:'71.99'},
   presentment_refunded_amount:{currency:'usd',amount:'0.00'},
   refunded_at:null,auto_refunded:false,metadata:{}};
-async function simulate(buyer,{paymentHttpStatus=200}={}){
+async function simulate(buyer,{paymentHttpStatus=200,variantOverride=null}={}){
   const sealed_customer=await sealCheckoutCustomer(env,hash,buyer);
   let ledger={v:2,store:storeId,profile:'sandbox',state:'variant_created',
     quote_hash:hash,currency:'USD',total_cents:7199,
@@ -50,7 +50,7 @@ async function simulate(buyer,{paymentHttpStatus=200}={}){
       return Response.json({data:{shop:{id:'gid://shopify/Shop/1',
         metafield:{value:JSON.stringify(ledger),compareDigest:digest}}}});
     }
-    if(target.endsWith('/variants/plan_Test'))return Response.json(variant);
+    if(target.endsWith('/variants/plan_Test'))return Response.json(variantOverride||variant);
     if(target.endsWith('/payments/pay_Test'))return Response.json(payment);
     if(target.endsWith('/api/v1/payments')&&opts.method==='POST'){
       paymentPosts++;preClaimState=ledger.state;
@@ -120,6 +120,21 @@ const bad=await createSandboxPaymentFromToken({...a.request,
   quoteProof:'invalid'},a.fetcher,now);
 assert.equal(bad.ok,false);
 assert.equal(a.paymentPosts,1);
+// Missing or conflicting store/amount/one-time Plan metadata is rejected
+// before Shopify payment claim or any outbound charge.
+for(const brokenVariant of [
+  {...variant,metadata:{...metadata,shopify_store_id:'store_Other'}},
+  {...variant,metadata:{...metadata,shopify_total_cents:'7200'}},
+  {...variant,metadata:{...metadata,shopify_currency:'EUR'}},
+  {...variant,billing_type:'recurring'}
+]){
+  const rejected=await simulate({...shipping,billingSameAsShipping:true},
+    {variantOverride:brokenVariant});
+  assert.equal(rejected.result.ok,false);
+  assert.equal(rejected.result.reason,'WHOP_VARIANT_NOT_SAME_ORDER_OR_AMOUNT');
+  assert.equal(rejected.writes,0);
+  assert.equal(rejected.paymentPosts,0);
+}
 // A non-success Whop response has an uncertain settlement outcome.
 // Shopify CAS must remain locked, and a repeated browser attempt must not
 // send a second payment POST even when the provider reports HTTP 500.
