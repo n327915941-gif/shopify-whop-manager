@@ -45,6 +45,8 @@ export function inspectSandboxShopifyOrderReadiness({record,receiptEvidence}){
   const pricesVerified=prices?.source==='shopify_storefront_cart_line_cost'&&
     Array.isArray(prices.items)&&Array.isArray(items)&&
     prices.items.length===items.length&&
+    new Set(items.map(item=>String(item.variantId))).size===items.length&&
+    new Set(prices.items.map(row=>String(row.variantId))).size===prices.items.length&&
     prices.subtotal_cents===record?.subtotal_cents&&
     items.every(item=>prices.items.some(row=>
       row.variantId===item.variantId && row.quantity===item.quantity &&
