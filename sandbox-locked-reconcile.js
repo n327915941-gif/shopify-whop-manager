@@ -1,5 +1,53 @@
 // Read-only reconciliation of a locked, per-cart Sandbox checkout claim.
 // Never creates a checkout, unlocks a Shopify intent, or marks an order paid.
+
+// Independent read-only check: an inaccessible checkout-configurations endpoint
+// must not be confused with an invalid Sandbox key or missing plan read scope.
+// This probe never creates a variant and never implies the locked claim is safe.
+async function inspectSandboxVariants(profile,fetcher){
+  const result={endpoint:'v1/variants',read_only:true,
+    account_verified:false,product_verified:false,checkout_creation_verified:false};
+  try{
+    const url=new URL('https://sandbox-api.whop.com/api/v1/variants');
+    url.searchParams.set('account_id',profile.account_id);
+    url.searchParams.set('first','50');
+    const response=await fetcher(url.toString(),{
+      method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
+      headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
+        'Api-Version-Date':'2026-11-25'}
+    });
+    result.http_status=response.status;
+    if(!response.ok){
+      result.conclusion=response.status===401?'SANDBOX_KEY_UNAUTHORIZED':
+        response.status===403?'VARIANT_READ_ACCESS_DENIED':
+        response.status===400||response.status===422?'VARIANT_QUERY_REJECTED':
+        'VARIANT_READ_UNAVAILABLE';
+      return result;
+    }
+    const body=await response.json();
+    if(!Array.isArray(body?.data)){
+      result.conclusion='VARIANT_RESPONSE_UNEXPECTED';
+      return result;
+    }
+    // A valid scoped response verifies read access, not necessarily ownership:
+    // an empty list cannot prove product/account ownership.
+    result.variant_read_succeeded=true;
+    result.account_read_scope_available=true;
+    result.account_verified=body.data.some(v=>v?.account?.id===profile.account_id);
+    result.product_verified=body.data.some(v=>
+      v?.account?.id===profile.account_id && v?.product?.id===profile.product_id);
+    result.has_more_pages=body.page_info?.has_next_page===true;
+    result.conclusion=result.product_verified?'ACCOUNT_AND_PRODUCT_SEEN_IN_VARIANTS':
+      result.has_more_pages?'PRODUCT_NOT_SEEN_ON_FIRST_PAGE':
+      body.data.length===0?'EMPTY_ACCOUNT_VARIANT_LIST':
+      'PRODUCT_NOT_FOUND_IN_VARIANT_LIST';
+    return result;
+  }catch(error){
+    result.conclusion=error?.name==='TimeoutError'?'VARIANT_READ_TIMEOUT':
+      'VARIANT_READ_FAILED';
+    return result;
+  }
+}
 const QUERY='query($key:String!){shop{metafield(namespace:"whop_checkout",key:$key){value}}}';
 export async function inspectLockedSandboxCheckout({storeId,store,profile,intentId},fetcher=fetch){
   if(!/^ci_[a-f0-9]{56}$/.test(String(intentId))||
@@ -60,9 +108,11 @@ export async function inspectLockedSandboxCheckout({storeId,store,profile,intent
         list.status===404?'WHOP_SANDBOX_CHECKOUT_LIST_ENDPOINT_UNAVAILABLE':
         list.status===429?'WHOP_SANDBOX_RATE_LIMITED':
         'WHOP_SANDBOX_CHECKOUT_LIST_HTTP_'+list.status;
+      const variants_read_diagnostic=await inspectSandboxVariants(profile,fetcher);
       return {ok:false,status:[400,401,403,404,422,429].includes(list.status)?
         list.status:502,reason,provider_status:list.status,
         provider_error_code:providerCode,diagnostic_stage:'whop_checkout_list',
+        variants_read_diagnostic,
         request_environment:'sandbox',request_api:'v1/checkout_configurations',
         suspected_causes:list.status===401?
           ['invalid_or_expired_sandbox_key','wrong_api_environment']:
