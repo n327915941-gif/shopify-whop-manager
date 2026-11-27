@@ -5,6 +5,8 @@ on:
     paths:
       - 'extensions/storefront-extension/**'
       - 'tests/theme-compatibility.mjs'
+      - 'tests/storefront-sandbox-entry.mjs'
+      - 'tests/v98-cart-wallet-visibility.mjs'
       - '.github/workflows/theme-compatibility.yml'
   workflow_dispatch:
 permissions:
