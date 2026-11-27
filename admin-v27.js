@@ -987,7 +987,18 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        desc.textContent='Whop '+store.whop_profile+
         ' · 嵌入计划 '+(store.whop_embed_plan_bound?'已绑定':'未绑定')+
         ' · '+state;
-       row.append(title,desc);
+       const envLine=document.createElement('p');
+       envLine.textContent='当前关联环境：'+(store.checkout_environment==='sandbox'?'Sandbox（测试）':store.checkout_environment==='production'?'正式账户':'未识别')+
+         ' · 沙盒付款 '+(store.sandbox_payment_configured?'配置就绪':'未启用')+
+         ' · 沙盒建单 '+(store.sandbox_order_configured?'配置就绪':'未启用');
+       const gate=document.createElement('p');
+       gate.textContent=store.production_checkout_enabled?'正式结账已启用':'正式结账尚未开放（不会自动启用）';
+       const labels={PRODUCTION_PROFILE_REQUIRED:'需绑定独立正式 Whop 账户',PRODUCTION_PAYMENT_PATH_NOT_RELEASED:'正式付款链路待发布',PRODUCTION_PAYMENT_PERMISSION_NOT_VERIFIED:'正式收款权限待核验',PRODUCTION_ORDER_READBACK_NOT_VERIFIED:'正式订单独立回读待核验',MERCHANT_LIVE_ACCEPTANCE_REQUIRED:'需商户确认正式环境验收'};
+       const list=document.createElement('ul');
+       for(const code of store.production_checkout_blockers||[]){
+         const li=document.createElement('li');li.textContent=labels[code]||code;list.append(li);
+       }
+       row.append(title,desc,envLine,gate,list);
        output.append(row);
      }
      if(!data.stores?.length)output.textContent='暂无 Shopify 店铺';
