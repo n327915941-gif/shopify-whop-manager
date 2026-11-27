@@ -34,20 +34,33 @@ import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
 const VERSION = 'V26.2.2';
 const MERCHANT_PREVIEW_CLIENT='<script>'+String.raw`
-(()=>{const q=s=>document.querySelector(s),val=s=>q(s)?.value?.trim()||'',money=n=>Number.isSafeInteger(n)?'USD '+(n/100).toFixed(2):'Not calculated';
-const ship=q('#v26-shipping'),status=document.createElement('p');status.setAttribute('role','status');ship.after(status);
-let timer,rev=0,handles=[];
-function form(){return {email:val('input[placeholder="Email"]'),firstName:val('input[placeholder="First name"]'),lastName:val('input[placeholder="Last name"]'),address1:val('input[placeholder="Address"]'),address2:val('input[placeholder="Apartment, suite, etc."]'),city:val('input[placeholder="City"]'),provinceCode:val('select[aria-label="State"]'),zip:val('input[placeholder="ZIP code"]'),shippingHandles:handles,discountCode:''};}
-async function quote(){const f=form(),r=++rev;if(!f.email.includes('@')||!f.lastName||!f.address1||!f.city||!f.provinceCode||!f.zip)return;
+(()=>{
+const q=s=>document.querySelector(s),val=s=>q(s)?.value?.trim()||'',money=n=>Number.isSafeInteger(n)?'USD '+(n/100).toFixed(2):'Not calculated';
+const ship=q('#v26-shipping');if(!ship)return;
+const status=document.createElement('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.style.cssText='font-size:12px;color:#536579;margin:8px 0';ship.after(status);
+let timer,rev=0,handles=[],controller;
+const fields={email:'input[placeholder="Email"]',firstName:'input[placeholder="First name"]',lastName:'input[placeholder="Last name"]',address1:'input[placeholder="Address"]',address2:'input[placeholder="Apartment, suite, etc."]',city:'input[placeholder="City"]',provinceCode:'select[aria-label="State"]',zip:'input[placeholder="ZIP code"]',phone:'input[autocomplete="tel"]'};
+const form=()=>Object.fromEntries(Object.entries(fields).map(([k,s])=>[k,val(s)]));
+const rows=[...document.querySelectorAll('.totalrow')],grand=q('.grand span:last-child'),initialTotal=grand?.textContent;
+const setRow=(label,value)=>{const row=rows.find(x=>x.textContent.trim().startsWith(label));if(row)row.lastElementChild.textContent=value;};
+function reset(){setRow('Shipping','Enter shipping address');setRow('Estimated taxes','Not calculated');if(grand)grand.textContent=initialTotal;ship.textContent='Enter your shipping address to calculate delivery options.';status.textContent='';}
+async function quote(){
+const f=form(),r=++rev;controller?.abort();controller=new AbortController();
+if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)||!f.lastName||!f.address1||!f.city||!f.provinceCode||!f.zip)return;
 status.textContent='Calculating with Shopify…';
-try{const res=await fetch(location.pathname+location.search,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)});const d=await res.json();if(r!==rev)return;if(!res.ok)throw Error(d.error||'Quote unavailable');
-ship.replaceChildren();const picks=[];for(const group of d.shipping_groups||[]){const select=document.createElement('select');select.setAttribute('aria-label','Shipping method');const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select shipping method';select.append(placeholder);for(const option of group.options){const el=document.createElement('option');el.value=option.handle;el.textContent=option.title+' · '+money(option.price_cents);select.append(el);}select.value=group.selected_handle||'';picks.push(select);ship.append(select);select.addEventListener('change',()=>{if(picks.every(x=>x.value)){handles=picks.map(x=>x.value);quote();}});}
-const rows=[...document.querySelectorAll('.totalrow')];for(const [label,amount] of [['Subtotal',d.subtotal_cents],['Shipping',d.shipping_cents],['Estimated taxes',d.tax_cents]]){const row=rows.find(x=>x.textContent.trim().startsWith(label));if(row)row.lastElementChild.textContent=money(amount);}
-const total=q('.grand span:last-child');if(total)total.textContent=money(d.total_cents)+(d.total_estimated?' (estimated)':'');
-status.textContent=d.quote_verified?'Shopify quote reconciled. Payment disabled.':'Quote not verified: '+(d.quote_blockers||[]).join(', ');
-}catch(e){if(r===rev)status.textContent='Quote unavailable. Payment disabled.';}}
-for(const input of document.querySelectorAll('.left input,.left select'))input.addEventListener('change',()=>{handles=[];rev++;clearTimeout(timer);timer=setTimeout(quote,500);});
-const head=q('header.top');if(head){head.style.visibility='visible';head.removeAttribute('aria-hidden');}
+try{const res=await fetch(location.pathname+location.search,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...f,shippingHandles:handles,discountCode:''}),signal:controller.signal});const d=await res.json();if(r!==rev)return;if(!res.ok||d.payment_enabled!==false)throw Error('Quote unavailable');
+ship.replaceChildren();const picks=[];for(const group of d.shipping_groups||[]){const select=document.createElement('select');select.setAttribute('aria-label','Shipping method');select.style.cssText='width:100%;padding:10px;border:1px solid #ddd;border-radius:6px;background:#fff;margin:4px 0';
+const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select shipping method';select.append(placeholder);
+for(const option of group.options||[]){const el=document.createElement('option');el.value=option.handle;el.textContent=option.title+' · '+money(option.price_cents);select.append(el);}
+select.value=group.selected_handle||(group.options?.length===1?group.options[0].handle:'');picks.push(select);ship.append(select);
+select.addEventListener('change',()=>{if(picks.every(x=>x.value)){handles=picks.map(x=>x.value);void quote();}});}
+if(!picks.length)ship.textContent='No shipping methods available for this address.';
+setRow('Subtotal',money(d.subtotal_cents));setRow('Shipping',money(d.shipping_cents));setRow('Estimated taxes',money(d.tax_cents));
+if(grand)grand.textContent=money(d.total_cents)+(d.total_estimated?' (estimated)':'');
+status.textContent=d.quote_verified?'Shipping and taxes calculated. Payment is not available yet.':'Amounts may be estimated. Payment is not available yet.';
+const choices=picks.map(x=>x.value);if(picks.length&&choices.every(Boolean)&&JSON.stringify(choices)!==JSON.stringify(handles)&&(d.shipping_groups||[]).some(g=>!g.selected_handle)){handles=choices;void quote();}
+}catch(e){if(r===rev){reset();status.textContent='Unable to calculate delivery. Check your address and try again.';}}}
+for(const selector of Object.values(fields)){const input=q(selector);if(!input)continue;const change=()=>{handles=[];rev++;controller?.abort();clearTimeout(timer);reset();timer=setTimeout(quote,650);};input.addEventListener('input',change);input.addEventListener('change',change);}
 })();`+'</script>';
 const reply = (data, status = 200) =>
   Response.json(data, {
@@ -2633,6 +2646,21 @@ export default {
         const store=cfg.stores[meta.store];
         if(!store?.enabled) return reply({error:'Shopify store unavailable'},404);
         const cart=v26ParseCart(u.searchParams.get('data'));
+        const boundProfile=cfg.whops[store.whop_profile];
+        if(checkoutEnvironment(boundProfile)==='production'){
+          if(!boundProfile?.enabled||body.prepare_intent===true||body.confirmation_token||body.payment_id)
+            return reply({error:'Payment and intent creation disabled',payment_enabled:false},409);
+          const form={...body,discountCode:''};
+          let q=await v26ShopifyQuote(store,cart,form);
+          if(q.shipping_complete&&(q.total_estimated||q.requires_admin_tax_calculation||(q.tax_cents>0&&!q.tax_line_snapshot))){
+            try{q=await v103DraftQuote(store,cart,form,q);}
+            catch{q.quote_blockers=[...(q.quote_blockers||[]),'DRAFT_CALCULATION_UNAVAILABLE'];}
+          }
+          return reply({shipping_groups:q.shipping_groups,shipping_cents:q.shipping_cents,tax_cents:q.tax_cents,
+            subtotal_cents:q.subtotal_cents,total_cents:q.total_cents,total_estimated:q.total_estimated,
+            quote_verified:q.payment_reconciliation_ready===true,quote_blockers:q.quote_blockers,
+            payment_enabled:false,automatic_order_sync:false});
+        }
         let result=await v26ShopifyQuote(store,cart,body);
         // A Storefront cart can remain estimated even after shipping selection.
         // Only genuine Whop sandbox profiles may try an independent Shopify Admin
@@ -3287,6 +3315,7 @@ export default {
         return new Response(v26RenderCartPreview(verified,null,null,{
           name:s.name,domain:s.domain,paymentPreviewAccount:firstPaintAccount,nativeBody,
           liveCheckoutUnavailable:release.environment!=='sandbox',
+          productionQuoteOnly:release.environment==='production'&&sandboxProfile?.enabled===true,
           tokenPayEnabled:env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&
             s.whop_token_payment_enabled===true
         }),{
@@ -4636,9 +4665,9 @@ body{color:var(--checkout-ink)}
   // when the merchant has rebound the shop to a non-sandbox account.
   if(storeBrand?.liveCheckoutUnavailable){
     rendered=rendered
-      .replace('<div class="payment-slot">','<div role="alert" data-live-checkout-unavailable="true" style="padding:14px;border:1px solid #dce5ee;border-radius:9px;background:#f5f7fa;color:#334155;font-size:13px;line-height:1.6;margin:12px 0"><strong>Payment is currently unavailable on this page.</strong><p style="margin:8px 0">No payment has been taken. Return to your cart to use the store\'s available checkout options.</p><a href="/cart" style="color:#005bd3">Return to cart</a></div><div class="payment-slot" hidden>')
+      .replace('<div class="payment-slot">','<div role="alert" data-live-checkout-unavailable="true" style="padding:14px;border:1px solid #dce5ee;border-radius:9px;background:#f5f7fa;color:#334155;font-size:13px;line-height:1.6;margin:12px 0"><strong>Payment is currently unavailable on this page.</strong><p style="margin:8px 0">No payment has been taken. Please return to your cart or try again later.</p><a href="/cart" style="color:#005bd3">Return to cart</a></div><div class="payment-slot" hidden>')
       .replace('<p class="terms">Payment is securely processed by Whop.</p>','<p class="terms">No payment has been processed.</p>');
   }
   const nativeBridge=storeBrand?.nativeBody?'<script>(()=>{if(parent===window)return;const publish=()=>{const h=Math.ceil(document.body.getBoundingClientRect().height);if(h>=200&&h<=10000)parent.postMessage({kind:"native-checkout-height-v1",height:h},location.origin);};document.querySelectorAll("a[href^=\\\"/\\\"]").forEach(a=>a.target="_top");const observer=new ResizeObserver(publish);observer.observe(document.body);window.addEventListener("load",publish);publish();})();</script>':'';
-  return rendered.replace('</body>', () => (storeBrand?.liveCheckoutUnavailable?'':V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT)+nativeBridge+'</body>');
+  return rendered.replace('</body>', () => (storeBrand?.liveCheckoutUnavailable?(storeBrand?.productionQuoteOnly?MERCHANT_PREVIEW_CLIENT:''):V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT)+nativeBridge+'</body>');
 }
