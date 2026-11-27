@@ -90,6 +90,40 @@ async function signedUrl(path,valid=true,extra={}){
   params.set('signature',valid?signature:'0'.repeat(64));
   return 'https://worker.test'+path+'?'+params.toString();
 }
+// The same low-volume provider-backed address autocomplete must work in
+// both checkout modes even when Production payment is still disabled.
+{
+ const previousFetch=globalThis.fetch;
+ const calls=[];
+ const addressEnv={...env,ADDRESS_LOOKUP_LIMITER:{limit:async()=>({success:true})}};
+ const productionEnv={...addressEnv,WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox:false}})};
+ const request=async(input,valid=true)=>new Request(await signedUrl('/proxy/address-suggestions',valid),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({input})});
+ globalThis.fetch=async url=>{
+   const u=new URL(url);calls.push(u);
+   if(u.hostname==='photon.komoot.io')return Response.json({features:[{properties:{countrycode:'US',housenumber:'123',street:'Test Road',city:'Austin',state:'Texas',postcode:'78701'}}]});
+   if(u.hostname==='api.geoapify.com')return Response.json({results:[{country_code:'us',housenumber:'123',street:'Test Road',city:'Austin',state_code:'TX',postcode:'78701'}]});
+   throw Error('Unexpected address provider');
+ };
+ try{
+   for(const e of [addressEnv,productionEnv]){
+     const res=await worker.fetch(await request('123 Test'),e);
+     assert.equal(res.status,200);const data=await res.json();
+     assert.equal(data.enabled,true);assert.equal(data.source,'photon');
+     assert.deepEqual(data.suggestions[0].address,{street:'123 Test Road',city:'Austin',state:'TX',zip:'78701',unit:''});
+   }
+   assert.equal(calls.length,2);
+   const geo=await (await worker.fetch(await request('123 Test'),{...productionEnv,GEOAPIFY_API_KEY:'fixture-key'})).json();
+   assert.equal(geo.source,'geoapify');assert.equal(geo.suggestions[0].address.state,'TX');
+   assert.equal(calls.length,3);
+   assert.equal((await worker.fetch(await request('123 Test',false),productionEnv)).status,401);
+   assert.equal((await worker.fetch(await request('123 Test'),{...productionEnv,ADDRESS_LOOKUP_LIMITER:{limit:async()=>({success:false})}})).status,429);
+   assert.equal((await (await worker.fetch(await request('123 Test'),{...productionEnv,PHOTON_ADDRESS_FALLBACK_DISABLED:'true'})).json()).enabled,false);
+   assert.equal((await (await worker.fetch(await request('123 Test'),{...productionEnv,ADDRESS_LOOKUP_LIMITER:undefined})).json()).enabled,false);
+   assert.equal((await (await worker.fetch(await request('123 Test\nbuyer@example.com'),productionEnv)).json()).suggestions.length,0);
+   assert.equal(calls.length,3);
+ }finally{globalThis.fetch=previousFetch;}
+}
+console.log('PASS shared Sandbox and Production address suggestions: provider priority, same normalized results, signed requests and rate limit');
 // Merchant preview tickets authorize only a short-lived read-only route.
 {
  const live={...env,WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox:false}})};

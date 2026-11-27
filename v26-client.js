@@ -1103,13 +1103,16 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     addressInput.setAttribute('role','combobox');addressInput.setAttribute('aria-autocomplete','list');
     addressInput.setAttribute('aria-controls',menu.id);addressInput.setAttribute('aria-expanded','false');
     let addressTimer=null,addressRevision=0,choices=[],active=-1,addressController=null,providerEnabled=true;
+    const addressStatus=document.createElement('span');
+    addressStatus.setAttribute('role','status');addressStatus.setAttribute('aria-live','polite');
+    const setAddressStatus=value=>{addressStatus.textContent=value;};
     const cancelLookup=()=>{++addressRevision;clearTimeout(addressTimer);addressController?.abort();addressController=null;};
     const close=()=>{menu.hidden=true;menu.replaceChildren();choices=[];active=-1;addressInput.setAttribute('aria-expanded','false');addressInput.removeAttribute('aria-activedescendant');};
     const selectAddress=entry=>{
       const a=entry.address;
       const city=q('input[placeholder="City"]'),state=q('select[aria-label="State"]'),unit=q('.left input[placeholder="Apartment, suite, etc."]');
       if(!a||!city||!state||![...state.options].some(o=>o.value===a.state))return;
-      cancelLookup();clearTimeout(zipTimer);
+      cancelLookup();clearTimeout(zipTimer);setAddressStatus('');
       addressInput.value=a.street;city.value=a.city;city.dataset.v27Autofilled='false';
       state.value=a.state;zipInput.value=a.zip;zipLast=a.zip;
       if(unit&&a.unit&&!unit.value.trim())unit.value=a.unit;
@@ -1129,6 +1132,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       const attribution=document.createElement('div');
       attribution.style.cssText='padding:5px 12px;color:#64748b;font-size:11px';
       attribution.textContent=entries.some(e=>e.source==='geoapify')?'Address data: Geoapify / OpenStreetMap contributors':entries.some(e=>e.source==='photon')?'Address data: Photon / OpenStreetMap contributors':'Confirm your address before ordering';
+      if(entries.some(e=>e.source==='geoapify')){
+        const geoLink=document.createElement('a');geoLink.href='https://www.geoapify.com/';geoLink.textContent=' · Geoapify';geoLink.target='_blank';geoLink.rel='noopener noreferrer';attribution.append(geoLink);
+      }
       if(entries.some(e=>e.source)){
         const link=document.createElement('a');link.href='https://www.openstreetmap.org/copyright';link.textContent=' · Attribution';link.target='_blank';link.rel='noopener noreferrer';attribution.append(link);
       }
@@ -1139,29 +1145,32 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     const searchAddress=()=>{
       cancelLookup();
       const input=addressInput.value.trim(),local=localEntry(),rev=addressRevision;
-      render(local);
-      if(local.length||!providerEnabled||input.length<5||input.length>160||!/^\d+[A-Za-z]?\s+\S/.test(input)||/[@\r\n]/.test(input))return;
+      render(local);setAddressStatus('');
+      if(local.length||!providerEnabled||input.length<5||input.length>160||!/^\d+[A-Za-z]?(?:[-/]\d+)?\s+\S/.test(input)||/[@\r\n]/.test(input))return;
       addressTimer=setTimeout(async()=>{
         const controller=new AbortController();addressController=controller;
+        setAddressStatus('Searching addresses…');
         const timer=setTimeout(()=>controller.abort(),6500);
         try{
           const response=await fetch('/a/checkouts/proxy/address-suggestions',{
             method:'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,
             headers:{'Content-Type':'application/json'},body:JSON.stringify({input})
           });
-          if(!response.ok)return;
-          const data=await response.json();
-          if(data.enabled===false)providerEnabled=false;
           if(rev!==addressRevision||addressInput.value.trim()!==input||document.activeElement!==addressInput)return;
+          if(!response.ok){setAddressStatus('Address suggestions temporarily unavailable. Enter address manually.');return;}
+          const data=await response.json();
+          if(rev!==addressRevision||addressInput.value.trim()!==input||document.activeElement!==addressInput)return;
+          if(data.enabled===false){providerEnabled=false;setAddressStatus('Address lookup unavailable. Enter address manually.');return;}
           const entries=(Array.isArray(data.suggestions)?data.suggestions:[]).filter(e=>e?.address&&typeof e.label==='string'&&['photon','geoapify'].includes(e.source)).slice(0,5);
-          render(entries);
-        }catch{}finally{clearTimeout(timer);if(addressController===controller)addressController=null;}
+          render(entries);setAddressStatus(entries.length?'':'No matching addresses. Continue typing or enter manually.');
+        }catch{if(rev===addressRevision&&document.activeElement===addressInput)setAddressStatus('Address suggestions temporarily unavailable. Enter address manually.');}finally{clearTimeout(timer);if(addressController===controller)addressController=null;}
       },850);
     };
     const disclosure=document.createElement('div');
     disclosure.style.cssText='font-size:11px;color:#64748b;margin:-7px 0 9px';
     disclosure.textContent='Address suggestions use third-party map data. You can also enter your address manually.';
-    wrap.after(disclosure);
+    addressStatus.style.cssText='display:block;font-size:11px;color:#64748b';
+    disclosure.append(addressStatus);wrap.after(disclosure);
     addressInput.addEventListener('input',searchAddress);
     addressInput.addEventListener('focus',searchAddress);
     addressInput.addEventListener('keydown',e=>{
@@ -1173,7 +1182,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         addressInput.setAttribute('aria-activedescendant',menu.children[active].id);
       }else if(e.key==='Enter'){e.preventDefault();selectAddress(choices[Math.max(0,active)]);}
     });
-    addressInput.addEventListener('blur',()=>{cancelLookup();setTimeout(()=>{if(document.activeElement!==addressInput)close();},150);});
+    addressInput.addEventListener('blur',()=>{cancelLookup();setAddressStatus('');setTimeout(()=>{if(document.activeElement!==addressInput)close();},150);});
     document.addEventListener('pointerdown',e=>{if(!wrap.contains(e.target)){cancelLookup();close();}});
   }
   // End address autocomplete. Discount codes are disabled for this checkout.

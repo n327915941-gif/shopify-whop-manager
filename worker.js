@@ -3194,23 +3194,24 @@ export default {
           reason:String(error?.message||'DYNAMIC_CHECKOUT_PREFLIGHT_FAILED').slice(0,120)},409);
       }
     }
-    // Free address search. Photon public demo is for low-volume sandbox QA only.
-    // Production can use a merchant's Geoapify free-plan key, or manual input.
+    // Shared address lookup, independent of payment release. Prefer configured
+    // Geoapify. Photon fallback is best-effort, low-volume only (no SLA).
+    // The same conservative limiter applies in either checkout environment.
     if(u.pathname==='/proxy/address-suggestions'&&req.method==='POST'){
       const checked=await proxyCheck(u,env);
       if(!checked.ok)return checked;
       const info=await checked.json();
       if(info.proxy_verified!==true)return reply({error:'Unauthorized proxy'},401);
       const geo=typeof env.GEOAPIFY_API_KEY==='string'&&env.GEOAPIFY_API_KEY.length>0;
-      const sandbox=info.sandbox_checkout_ready===true;
-      if((!geo&&!sandbox)||typeof env.ADDRESS_LOOKUP_LIMITER?.limit!=='function')
+      const supported=info.sandbox_checkout_ready===true||info.production_checkout_navigation_ready===true;
+      if(!supported||(!geo&&env.PHOTON_ADDRESS_FALLBACK_DISABLED==='true')||typeof env.ADDRESS_LOOKUP_LIMITER?.limit!=='function')
         return reply({enabled:false,suggestions:[]});
       try{
         if(Number(req.headers.get('content-length')||0)>1000)return reply({error:'Invalid address lookup'},400);
         const raw=await req.text();
         if(raw.length>1000)return reply({error:'Invalid address lookup'},400);
-        const body=JSON.parse(raw),input=String(body.input||'').trim().replace(/\s+/g,' ');
-        if(input.length<5||input.length>160||!/^\d+[A-Za-z]?(?:[-/]\d+)?\s+\S/.test(input)||/[@\r\n]/.test(input))
+        const body=JSON.parse(raw),original=typeof body?.input==='string'?body.input:'',input=original.trim().replace(/\s+/g,' ');
+        if(input.length<5||input.length>160||!/^\d+[A-Za-z]?(?:[-/]\d+)?\s+\S/.test(input)||/[@\r\n]/.test(original))
           return reply({enabled:true,suggestions:[]});
         const limit=await env.ADDRESS_LOOKUP_LIMITER.limit({key:'address-search'});
         if(!limit.success)return reply({error:'Address lookup busy'},429);
@@ -3222,7 +3223,7 @@ export default {
           url.searchParams.set('q',input);url.searchParams.set('countrycode','US');url.searchParams.set('layer','house');
         }
         url.searchParams.set('limit','8');url.searchParams.set('lang','en');
-        const res=await fetch(url.toString(),{redirect:'error',signal:AbortSignal.timeout(4500),headers:{Accept:'application/json','User-Agent':'ShopifyWhopCheckout/1.0 (sandbox address suggestions)'}});
+        const res=await fetch(url.toString(),{redirect:'error',signal:AbortSignal.timeout(4500),headers:{Accept:'application/json','User-Agent':'ShopifyWhopCheckout/1.0 (address suggestions)'}});
         if(!res.ok)return reply({error:'Address lookup unavailable'},502);
         const json=await res.json();
         const states='Alabama:AL|Alaska:AK|Arizona:AZ|Arkansas:AR|California:CA|Colorado:CO|Connecticut:CT|Delaware:DE|District of Columbia:DC|Florida:FL|Georgia:GA|Hawaii:HI|Idaho:ID|Illinois:IL|Indiana:IN|Iowa:IA|Kansas:KS|Kentucky:KY|Louisiana:LA|Maine:ME|Maryland:MD|Massachusetts:MA|Michigan:MI|Minnesota:MN|Mississippi:MS|Missouri:MO|Montana:MT|Nebraska:NE|Nevada:NV|New Hampshire:NH|New Jersey:NJ|New Mexico:NM|New York:NY|North Carolina:NC|North Dakota:ND|Ohio:OH|Oklahoma:OK|Oregon:OR|Pennsylvania:PA|Rhode Island:RI|South Carolina:SC|South Dakota:SD|Tennessee:TN|Texas:TX|Utah:UT|Vermont:VT|Virginia:VA|Washington:WA|West Virginia:WV|Wisconsin:WI|Wyoming:WY';
