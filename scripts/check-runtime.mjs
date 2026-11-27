@@ -23,6 +23,8 @@ check('shopify-line-price-snapshot.js');
 check('sandbox-variant-buyer-ready.js');
 check('sandbox-variant-buyer-create.js');
 check('payment-element-confirmation-gate.js');
+check('whop-billing-from-shopify.js');
+check('sandbox-payment-element-charge.js');
 check('sandbox-buyer-quote-proof.js');
 check('sandbox-variant-webhook-receipt.js');
 check('whop-webhook-signature.js');
@@ -255,3 +257,5 @@ if(!whopBuyerClient.includes("event.origin!==allowedParentOrigin")||
 console.log('PASS Shopify email/name/shipping reused as billing without exposing it via URL or logs');
 
 await import('../tests/payment-element-confirmation-gate.mjs');
+
+await import('../tests/whop-billing-from-shopify.mjs');
