@@ -11,6 +11,7 @@ import {previewSandboxVariant} from './sandbox-variant-preview.js';
 import {createSandboxCartVariant} from './sandbox-variant-create.js';
 import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.js';
 import {admitSandboxVariantReceipt} from './sandbox-variant-receipt-ledger.js';
+import {inspectSandboxShopifyOrderReadiness} from './sandbox-shopify-order-readiness.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
@@ -2324,7 +2325,10 @@ export default {
         const out=inspectSandboxVariantPayment({
           payment,variant,record,profile,intentId,storeId,paymentId
         });
-        return reply(out,200);
+        const order_readiness=inspectSandboxShopifyOrderReadiness({
+          record,receiptEvidence:out
+        });
+        return reply({...out,order_readiness},200);
       }catch{
         return reply({ok:false,reason:'VARIANT_PAYMENT_READONLY_INSPECTION_FAILED',
           read_only:true,shopify_order_created:false},503);
