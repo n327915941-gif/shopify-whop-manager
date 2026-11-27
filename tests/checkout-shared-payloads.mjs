@@ -8,8 +8,15 @@ const customer={email:'fixture@example.com'},address={city:'Fixture'},billing={c
 const whopBuyer={email:customer.email,shipping_address:address};
 const intentId='ci_'+'a'.repeat(56),paymentId='pay_Fixture';
 for(const environment of ['sandbox','production']){
- const profile={sandbox:environment==='sandbox',account_id:'biz_Fixture'};
- const request=buildCheckoutPaymentRequest({environment,profile,record,confirmationToken:'ctok_Fixture',whopBuyer,intentId,storeId:'store_01'});
+ const profile={enabled:true,sandbox:environment==='sandbox',account_id:'biz_Fixture',product_id:'prod_Fixture'};
+ const boundRecord=environment==='production'?{...record,environment,account_id:profile.account_id,product_id:profile.product_id,store:'store_01',variant_amount_cents:record.total_cents}:record;
+ const request=buildCheckoutPaymentRequest({environment,profile,record:boundRecord,confirmationToken:'ctok_Fixture',whopBuyer,intentId,storeId:'store_01'});
+ if(environment==='production'){
+   assert.equal(request.body.metadata.shopify_checkout_environment,'production');
+   assert.equal(request.body.metadata.shopify_currency,'USD');
+   for(const patch of [{store:'store_other'},{account_id:'biz_Other'},{variant_amount_cents:12499},{environment:'sandbox'},{product_id:'prod_Other'}])
+     assert.throws(()=>buildCheckoutPaymentRequest({environment,profile,record:{...boundRecord,...patch},confirmationToken:'ctok_Fixture',whopBuyer,intentId,storeId:'store_01'}),/PRODUCTION_PAYMENT_QUOTE_BINDING_MISMATCH/);
+ }
  assert.equal(request.url,environment==='sandbox'?'https://sandbox-api.whop.com/api/v1/payments':'https://api.whop.com/api/v1/payments');
  assert.equal(request.idempotencyKey,'shopify-'+environment+'-ctok-'+intentId);
  assert.equal(request.body.metadata.shopify_total_cents,'12500');
