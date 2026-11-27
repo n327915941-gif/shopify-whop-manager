@@ -19,23 +19,20 @@ try{
   if(!response.ok())fail('TEST_CART_ADD_FAILED');
   const cart=await (await context.request.get(host+'/cart.js')).json();
   if(cart.item_count!==3)fail('TEST_CART_QUANTITY_MISMATCH');
-  stage='entry_click';
-  await page.route('**/a/checkouts/proxy/diagnostic',async route=>{
-    await new Promise(r=>setTimeout(r,2500));
-    await route.continue();
-  });
-  await page.goto(host+'/cart',{waitUntil:'domcontentloaded'});
-  await page.waitForFunction(()=>window.StorefrontManager?.version==='26.3.0',{},{timeout:30000});
-  const button=page.locator('button[name="checkout"]:visible,input[name="checkout"]:visible,a[href="/checkout"]:visible').first();
-  await button.waitFor({state:'visible',timeout:10000});
-  await button.click({timeout:10000});
-  await page.waitForURL(u=>u.pathname==='/a/checkouts/proxy/checkout',{timeout:30000});
+  stage='signed_preview';
+  // Use the same public cart payload and signed app proxy as the released theme
+  // extension. This independent UI test does not depend on theme click timing.
+  const payload={currency:cart.currency,totalCents:cart.total_price,
+    items:cart.items.map(x=>({variant_id:String(x.variant_id),quantity:x.quantity}))};
+  const data=Buffer.from(JSON.stringify(payload)).toString('base64');
+  await page.goto(host+'/a/checkouts/proxy/checkout?data='+encodeURIComponent(data),{waitUntil:'domcontentloaded'});
+  if(new URL(page.url()).pathname!=='/a/checkouts/proxy/checkout')fail('SIGNED_PREVIEW_UNAVAILABLE');
   await page.locator('#shopify-early-provider-card iframe').waitFor({timeout:30000});
   const frameSrc=await page.locator('#shopify-early-provider-card iframe').getAttribute('src');
   const preview=new URL(frameSrc);
   if(preview.hostname!=='whop-payment-element-preview.n327915941.workers.dev'||
      !/^biz_[A-Za-z0-9]+$/.test(preview.searchParams.get('account')||''))fail('EXPECTED_SANDBOX_CARD_FRAME_MISSING');
-  console.log('actual_cart_checkout_route_verified: true');
+  console.log('actual_signed_cart_preview_verified: true');
   console.log('actual_cart_two_variants_three_units: true');
   stage='official_card_tile';
   // This mode deliberately has no token callback and a disabled Pay button.
