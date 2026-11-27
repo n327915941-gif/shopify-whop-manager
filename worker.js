@@ -3565,19 +3565,30 @@ export default {
       const [shopify,whop]=await Promise.all([test('shopify',store),test('whop',profile)]);
       // Independently verify Payment API read permission using the current
       // server-side key. Discard payment contents and never attempt a charge.
-      let paymentRead={status:'not_checked',http_status:null,verified:false};
+      let paymentRead={status:'not_checked',http_status:null,verified:false,diagnostic:null,api_version:'2026-11-25'};
       if(environment==='production'&&whop.connected&&whop.account_ownership_verified){
         try{
           const url=whopApiBase(profile,'production')+'/payments?'+new URLSearchParams({account_id:profile.account_id,first:'1'});
           const r=await fetch(url,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{
-            Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
+            Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':paymentRead.api_version}});
           paymentRead.http_status=r.status;
           if(r.ok){
             const data=await r.json();
             paymentRead.verified=Array.isArray(data?.data);
             paymentRead.status=paymentRead.verified?'verified':'unexpected_response';
-          }else paymentRead.status=r.status===401?'unauthorized':r.status===403?'permission_denied':'http_'+r.status;
-        }catch{paymentRead.status='unavailable';}
+          }else{
+            paymentRead.status=r.status===401?'unauthorized':r.status===403?'permission_denied':'http_'+r.status;
+            // Classify upstream errors without returning raw messages, credentials, or payment data.
+            const data=await r.json().catch(()=>null);
+            const error=data?.error;
+            const hint=[error?.code,error?.type,error?.message,typeof error==='string'?error:''].filter(x=>typeof x==='string').join(' ').slice(0,2000);
+            paymentRead.diagnostic=/scope|permission|not permitted|not allowed/i.test(hint)?'PROVIDER_PERMISSION_DENIED':
+              /api.version|unsupported.version|invalid.version/i.test(hint)?'PROVIDER_API_VERSION_REJECTED':
+              /invalid.api.key|invalid.token|expired.token|revoked|invalid.credential/i.test(hint)?'PROVIDER_CREDENTIAL_REJECTED':
+              /account_id.*required|account.*not found|account.*mismatch/i.test(hint)?'PROVIDER_ACCOUNT_REJECTED':
+              'PROVIDER_ERROR_UNCLASSIFIED';
+          }
+        }catch{paymentRead.status='unavailable';paymentRead.diagnostic='PROVIDER_READ_UNAVAILABLE';}
       }
       const required=['read_products','read_orders','write_orders','write_draft_orders'];
       const scopes=typeof shopify.scope==='string'?shopify.scope.split(',').map(x=>x.trim()):null;
@@ -3596,7 +3607,8 @@ export default {
         whop_product_access:whop.connected,whop_http_status:whop.http_status??null,
         whop_ownership_status:whop.ownership_status??'unknown',technical_preflight_passed:blockers.length===0,
         whop_payment_read_verified:paymentRead.verified,whop_payment_read_http_status:paymentRead.http_status,
-        whop_payment_read_status:paymentRead.status,whop_payment_charge_verified:false,
+        whop_payment_read_status:paymentRead.status,whop_payment_read_diagnostic:paymentRead.diagnostic,
+        whop_payment_read_api_version:paymentRead.api_version,whop_payment_charge_verified:false,
         technical_blockers:blockers,formal_payment_authorization:'not_verified',
         production_checkout_enabled:false,payment_attempted:false,order_created:false});
     }

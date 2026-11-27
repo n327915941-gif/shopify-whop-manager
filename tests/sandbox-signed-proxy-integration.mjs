@@ -430,7 +430,8 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
        if(String(url).startsWith('https://api.whop.com/api/v1/payments?')){
          assert.equal(options.method,'GET');
          assert.equal(new URL(url).searchParams.get('account_id'),profile.account_id);
-         return paymentStatus===200?Response.json({data:[]}):Response.json({error:'forbidden'},{status:paymentStatus});
+         assert.equal(options.headers['Api-Version-Date'],'2026-11-25');
+         return paymentStatus===200?Response.json({data:[]}):Response.json({error:{type:'forbidden',message:'Missing permission payment:basic:read',code:'fixture-private-detail'}},{status:paymentStatus});
        }
        assert.equal(String(url),'https://api.whop.com/api/v1/products/'+profile.product_id);
        assert.equal(options.method??'GET','GET');
@@ -462,6 +463,9 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
      assert.deepEqual(implied.missing_shopify_scopes,[]);
      assert.equal(implied.whop_payment_read_verified,false);
      assert.equal(implied.whop_payment_read_http_status,403);
+     assert.equal(implied.whop_payment_read_diagnostic,'PROVIDER_PERMISSION_DENIED');
+     assert.equal(implied.whop_payment_read_api_version,'2026-11-25');
+     assert.doesNotMatch(JSON.stringify(implied),/fixture-private-detail|Missing permission payment:basic:read/);
      scope='read_products,read_orders';owner='biz_Other';
      const blocked=await check();
      assert.equal(blocked.technical_preflight_passed,false);
