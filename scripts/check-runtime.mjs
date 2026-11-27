@@ -32,6 +32,19 @@ if(!worker.includes("u.pathname==='/proxy/sandbox-payment-token'")||
    !worker.includes('createSandboxPaymentFromToken({'))
  throw Error('Explicit Sandbox token payment endpoint must be signed and gated by global and store opt-ins');
 console.log('PASS signed Sandbox token route remains disabled without explicit opt-ins');
+
+
+
+check('sandbox-buyer-quote-proof.js');
+check('sandbox-variant-webhook-receipt.js');
+check('whop-webhook-signature.js');
+check('whop-order-webhook-gate.js');
+const whop=check('whop-dynamic-checkout.js');
+const client=check('v26-client.js');
+check('checkout-intents.js');
+check('checkout-customer.js');
+const isolated=check('sandbox-elements-client.js');
+const dynamic=check('sandbox-dynamic-elements-client.js');
 const tokenIframe=readFileSync('payment-element-ui/main.jsx','utf8');
 const tokenPilot=readFileSync('payment-element-ui/PaymentElementPilot.jsx','utf8');
 if(!worker.includes('data-sandbox-token-pay-enabled="true"')||
@@ -46,18 +59,6 @@ if(!worker.includes('data-sandbox-token-pay-enabled="true"')||
    !tokenPilot.includes('!busy&&!disabledByParent'))
  throw Error('Origin-bound Whop token handoff, verified cart amount, and no-retry protection missing');
 console.log('PASS staged token checkout maintains hosted card fields and one-time buyer action');
-
-
-check('sandbox-buyer-quote-proof.js');
-check('sandbox-variant-webhook-receipt.js');
-check('whop-webhook-signature.js');
-check('whop-order-webhook-gate.js');
-const whop=check('whop-dynamic-checkout.js');
-const client=check('v26-client.js');
-check('checkout-intents.js');
-check('checkout-customer.js');
-const isolated=check('sandbox-elements-client.js');
-const dynamic=check('sandbox-dynamic-elements-client.js');
 for(const [name,source,marker] of [
   ['manager browser script',admin,'const EXTRA_JS=String.raw'],
   ['checkout browser script',client,'export const V26_CLIENT_SCRIPT = String.raw'],
