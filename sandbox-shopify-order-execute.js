@@ -1,3 +1,4 @@
+import {checkoutEnvironment,whopApiBase} from './checkout-environment.js';
 import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-snapshot.js';
 // Opt-in Sandbox test order writer. Never creates a payment or production order.
 // Exact receipt + immutable snapshot -> CAS claim -> one orderCreate -> readback.
@@ -20,7 +21,7 @@ const fail=(reason,stage,locked=false)=>({ok:false,reason,stage,sandbox:true,
 export async function createSandboxShopifyTestOrder({env,storeId,store,profile,intentId,paymentId},fetcher=fetch){
   if(env?.WHOP_SANDBOX_ORDER_WRITE_ENABLED!=='true'||store?.whop_sandbox_order_write_enabled!==true||
     store?.enabled!==true||store?.whop_embed_test_enabled!==true||profile?.enabled!==true||
-    profile?.sandbox!==true||!/^ci_[a-f0-9]{56}$/.test(intentId||'')||
+    checkoutEnvironment(profile)!=='sandbox'||!/^ci_[a-f0-9]{56}$/.test(intentId||'')||
     !/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId||''))
     return fail('SANDBOX_ORDER_WRITE_DISABLED_OR_INVALID','gate');
   let stage='auth',locked=false;
@@ -51,7 +52,7 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
     if(!financial.ok)return fail(financial.reason,'financial_preflight');
     stage='provider_read';
     const get=async(type,id)=>{
-      const p=await fetcher('https://sandbox-api.whop.com/api/v1/'+type+'/'+encodeURIComponent(id),{
+      const p=await fetcher(whopApiBase(profile,'sandbox')+'/'+type+'/'+encodeURIComponent(id),{
         headers:{Authorization:'Bearer '+profile.api_key,'Api-Version-Date':'2026-11-25'},
         redirect:'manual',signal:AbortSignal.timeout(15000)});
       if(!p.ok)throw Error('provider');return p.json();
