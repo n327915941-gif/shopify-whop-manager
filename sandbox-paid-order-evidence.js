@@ -45,7 +45,7 @@ export async function prepareSandboxPaidOrderEvidence(env,{
     text(customer.billingName)&&text(customer.billingAddress1)&&
     text(customer.billingCity)&&
     /^[A-Z]{2}$/.test(String(customer.billingProvinceCode||''))&&
-    /^\\d{5}(?:-\\d{4})?$/.test(String(customer.billingZip||''))&&
+    /^\d{5}(?:-\d{4})?$/.test(String(customer.billingZip||''))&&
     (!customer.billingAddress2||customer.billingAddress2.length<=250)
   );
   if(!billingVerified)return fail('DECRYPTED_BILLING_ADDRESS_INVALID',
