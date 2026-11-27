@@ -6,6 +6,17 @@ const FIELDS = {
   whop:['name','note','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id','sandbox']
 };
 const SENSITIVE=new Set(['client_secret','api_key','webhook_secret','client_id','storefront_access_token']);
+// Opaque authenticated revision of the entire record, including sensitive fields.
+// A client can verify deployment propagation without ever receiving raw secrets.
+export async function credentialRecordRevision(env,kind,id,record){
+  if(typeof env.ADMIN_TOKEN!=='string'||!env.ADMIN_TOKEN)return null;
+  const sort=v=>Array.isArray(v)?v.map(sort):
+    v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,sort(v[k])])):v;
+  const enc=new TextEncoder();
+  const key=await crypto.subtle.importKey('raw',enc.encode(env.ADMIN_TOKEN),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const digest=await crypto.subtle.sign('HMAC',key,enc.encode(JSON.stringify(['credential-revision-v1',kind,id,sort(record)])));
+  return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+}
 function objectValue(v) {return v !== null && typeof v === 'object' && !Array.isArray(v);}
 function safeCloudflareFailure(response,payload) {
   // Cloudflare errors can include sensitive request context: never echo messages.
@@ -212,11 +223,12 @@ export async function updateCredential(env,body,requestFetch=fetch) {
         return {ok:false,status:409,result:{error:'This Whop Account ID is already registered in the same environment'}};
   }
   const name=SAFE_KIND[kind];
+  const expected_revision=await credentialRecordRevision(env,kind,id,next[id]);
   if(kind==='shopify'){
     const updated=await writeShopifyPlainText(env,env.SHOPIFY_STORES,JSON.stringify(next),requestFetch);
     if(!updated.ok)return updated;
     return {ok:true,status:200,result:{...updated.result,id,
-      fields_updated:Object.keys(patch)}};
+      fields_updated:Object.keys(patch),expected_revision}};
   }
   let response;
   try {
@@ -233,6 +245,6 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   try{result=await response.json();}catch{result=null;}
   if(!response.ok || result?.success!==true)
     return {ok:false,status:502,result:safeCloudflareFailure(response,result)};
-  return {ok:true,status:200,result:{success:true,secret:name,id,fields_updated:Object.keys(patch),
+  return {ok:true,status:200,result:{success:true,secret:name,id,fields_updated:Object.keys(patch),expected_revision,
     note:'Cloudflare saved encrypted secret; refresh configuration after deployment'}};
 }
