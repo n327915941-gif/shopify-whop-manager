@@ -4,6 +4,7 @@ import {sealCheckoutCustomer} from '../checkout-customer.js';
 import {issueSandboxBuyerQuoteProof} from '../sandbox-buyer-quote-proof.js';
 import {createProductionPaymentFromToken} from '../sandbox-payment-element-charge.js';
 import {settleProductionCheckout} from '../production-checkout-settlement.js';
+import worker from '../worker.js';
 globalThis.crypto??=webcrypto;
 const hash='c'.repeat(64),intentId='ci_'+hash.slice(0,56),storeId='fixture',paymentId='pay_Fixture';
 const store={enabled:true,domain:'fixture.myshopify.com',whop_profile:'fixture',client_id:'fixture',client_secret:'fixture'};
@@ -82,3 +83,53 @@ assert.equal((await createProductionPaymentFromToken(noRelease,denied.fetcher,no
 assert.equal((await settleProductionCheckout(noRelease,denied.fetcher)).ok,false);
 assert.equal(denied.stats().calls,0);
 console.log('PASS isolated Production token payment -> independently verified receipt -> one paid order -> exact readback; duplicates and mismatches blocked');
+
+
+// Exercise actual signed storefront route -> durable queue -> order -> buyer
+// status, not just the underlying executor functions. Every external call
+// is intercepted by the synthetic fixture; no real credentials are present.
+const cart={currency:'USD',totalCents:5000,items:[{variant_id:'123',quantity:1}]};
+async function signedRoute(path,valid=true){
+ const p=new URLSearchParams({shop:store.domain,timestamp:String(Math.floor(Date.now()/1000)),path_prefix:'/a/checkouts',data:Buffer.from(JSON.stringify(cart)).toString('base64')});
+ const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(store.client_secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const sig=Buffer.from(await crypto.subtle.sign('HMAC',key,enc.encode([...p].map(([k,v])=>k+'='+v).sort().join('')))).toString('hex');
+ p.set('signature',valid?sig:'0'.repeat(64));
+ return 'https://worker.test'+path+'?'+p.toString();
+}
+const routeFixture=fixture(),queued=[];
+const routeEnv={...env,SHOPIFY_STORES:JSON.stringify({[storeId]:store}),WHOP_ACCOUNTS:JSON.stringify({fixture:{...profile,webhook_secret:'whsec_fixture'}}),WHOP_ORDER_QUEUE:{send:async x=>queued.push(x)}};
+const originalFetch=globalThis.fetch;
+globalThis.fetch=routeFixture.fetcher;
+try{
+ const request=async(path,body,valid=true)=>new Request(await signedRoute(path,valid),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const tokenBody={intent_id:intentId,quote_proof:quoteProof,confirmation_token:args.confirmationToken};
+ const statusBody={intent_id:intentId,quote_proof:quoteProof};
+ const tokenPath='/proxy/production-payment-token',statusPath='/proxy/production-payment-status';
+ assert.equal((await worker.fetch(await request(tokenPath,tokenBody,false),routeEnv)).status,401);
+ assert.equal((await worker.fetch(await request(tokenPath,tokenBody),{...routeEnv,WHOP_PRODUCTION_RELEASE:undefined})).status,409);
+ assert.equal((await worker.fetch(await request(tokenPath,tokenBody),{...routeEnv,WHOP_ORDER_QUEUE:undefined})).status,409);
+ assert.equal(routeFixture.stats().calls,0);
+ const submitted=await worker.fetch(await request(tokenPath,tokenBody),routeEnv),result=await submitted.json();
+ assert.equal(submitted.status,200,JSON.stringify(result));
+ assert.equal(result.receipt_reconciliation_queued,true);
+ assert.equal(queued.length,1);assert.equal(queued[0].kind,'verified_whop_production_variant_v1');
+ assert.equal(routeFixture.stats().posts,1);assert.equal(routeFixture.stats().orders,0);
+ assert.equal((await worker.fetch(await request(tokenPath,tokenBody),routeEnv)).status,409);
+ const pending=await (await worker.fetch(await request(statusPath,statusBody),routeEnv)).json();
+ assert.equal(pending.shopify_order_created,false);
+ assert.equal(pending.payment_verified,false);
+ let ack=0;
+ const message=body=>({body,attempts:1,ack:()=>ack++,retry:()=>{throw Error('unexpected retry');}});
+ await worker.queue({messages:[message(queued[0])]},routeEnv);
+ assert.equal(ack,1);assert.equal(routeFixture.stats().orders,1);
+ assert.equal(routeFixture.stats().ledger.state,'order_created');
+ await worker.queue({messages:[message(queued[0])]},routeEnv);
+ assert.equal(ack,2);assert.equal(routeFixture.stats().orders,1);
+ const confirmed=await (await worker.fetch(await request(statusPath,statusBody),routeEnv)).json();
+ assert.equal(confirmed.sandbox,false);assert.equal(confirmed.payment_verified,true);
+ assert.equal(confirmed.shopify_order_created,true);assert.equal(confirmed.order_reference,'123');
+ assert.deepEqual(confirmed.purchased_items,[{variant_id:'123',quantity:1}]);
+ assert.equal((await worker.fetch(await request(statusPath,{...statusBody,quote_proof:'invalid'}),routeEnv)).status,400);
+ assert.equal(routeFixture.stats().posts,1);
+}finally{globalThis.fetch=originalFetch;}
+console.log('PASS signed Production buyer route -> queue -> paid order -> buyer status; disabled release and duplicate events cannot charge or create another order');

@@ -110,8 +110,8 @@ function checkoutRouteReadiness(store,profile,env){
   const sandboxExecutionReady=sandboxReady&&blockers.length===0;
   return {environment:release.environment,sandboxReady,sandboxExecutionReady,checks,blockers,
     entry:sandboxReady?'whop_sandbox':release.environment==='production'?'whop_production_unavailable':'whop_checkout_unavailable',
-    productionCheckoutEnabled:release.production_checkout_enabled,
-    productionReason:release.environment==='production'?release.reason:null};
+    productionCheckoutEnabled:productionPaymentReleaseReady(store,profile,env),
+    productionReason:release.environment==='production'?(productionPaymentReleaseReady(store,profile,env)?'PRODUCTION_RELEASE_CONFIGURED':'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED'):null};
 }
 // Isolated, synthetic QA only. No provider charge, token, or order APIs.
 function productionQaQuote(input){
@@ -3716,7 +3716,9 @@ export default {
         whop_payment_detail_read_verified:paymentDetail.verified,whop_payment_detail_read_http_status:paymentDetail.http_status,
         whop_payment_detail_read_status:paymentDetail.status,whop_payment_charge_verified:false,
         technical_blockers:blockers,formal_payment_authorization:'not_verified',
-        production_checkout_enabled:false,payment_attempted:false,order_created:false});
+        production_release_configured:checkoutReleaseState(profile,store,env).production_release_configured===true,
+        production_queue_configured:typeof env.WHOP_ORDER_QUEUE?.send==='function',
+        production_checkout_enabled:productionPaymentReleaseReady(store,profile,env),payment_attempted:false,order_created:false});
     }
     // Merchant-facing order/payment integration status: no tokens returned.
     if (u.pathname === '/admin/payment-sync/status') {
@@ -3747,10 +3749,10 @@ export default {
             env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&s.whop_token_payment_enabled===true,
           sandbox_order_configured:storeEnabled&&account?.sandbox===true&&s.whop_embed_test_enabled===true&&queue&&
             env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&s.whop_sandbox_order_write_enabled===true,
-          production_checkout_enabled:false,
+          production_checkout_enabled:productionPaymentReleaseReady(s,account,env),
           production_checkout_blockers:[
             ...(account?.sandbox!==false?['PRODUCTION_PROFILE_REQUIRED']:[]),
-            'PRODUCTION_PAYMENT_PATH_NOT_RELEASED',
+            ...(!productionPaymentReleaseReady(s,account,env)?['PRODUCTION_PAYMENT_PATH_NOT_RELEASED']:[]),
             'PRODUCTION_PAYMENT_PERMISSION_NOT_VERIFIED',
             'PRODUCTION_ORDER_READBACK_NOT_VERIFIED',
             'MERCHANT_LIVE_ACCEPTANCE_REQUIRED'
