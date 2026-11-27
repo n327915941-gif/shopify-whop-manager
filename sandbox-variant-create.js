@@ -1,3 +1,4 @@
+import {checkoutEnvironment,whopApiBase} from './checkout-environment.js';
 // Admin-only Whop Sandbox variant creation backed by Shopify CAS.
 // Creates a hidden one-time plan only; payment, ledger unlock and order import
 // are NOT enabled. Unknown provider outcomes stay permanently review-locked.
@@ -41,7 +42,7 @@ const result=(status,reason,extra={})=>({
 export async function createSandboxCartVariant({storeId,store,profile,intentId},fetcher=fetch){
   if(!/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
      !store?.enabled||!store?.whop_embed_test_enabled||
-     !profile?.enabled||profile?.sandbox!==true)
+     !profile?.enabled||checkoutEnvironment(profile)!=='sandbox')
     return result(409,'SANDBOX_VARIANT_BINDING_REQUIRED');
   let stage='shopify_ledger';
   try{
@@ -74,7 +75,7 @@ export async function createSandboxCartVariant({storeId,store,profile,intentId},
     stage='provider_create';
     let response;
     try{
-      response=await fetcher('https://sandbox-api.whop.com/api/v1/variants',{
+      response=await fetcher(whopApiBase(profile,'sandbox')+'/variants',{
         method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
         headers:{Authorization:'Bearer '+profile.api_key,
           'Content-Type':'application/json',Accept:'application/json',
@@ -111,7 +112,7 @@ export async function createSandboxCartVariant({storeId,store,profile,intentId},
     stage='provider_verify';
     let readback;
     try{
-      readback=await fetcher('https://sandbox-api.whop.com/api/v1/variants/'+candidate.id,{
+      readback=await fetcher(whopApiBase(profile,'sandbox')+'/variants/'+candidate.id,{
         method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
         headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
           'Api-Version-Date':'2026-11-25'}
