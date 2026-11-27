@@ -114,7 +114,8 @@ for(const environment of ['sandbox','production']){
  const insufficient=await run({decline_code:'insufficient_funds',failure_message:'never-expose-provider-message'});
  assert.equal(insufficient.failure.decline_code,'insufficient_funds');
  assert.equal(JSON.stringify(insufficient).includes('never-expose-provider-message'),false);
- for(const code of ['suspected_fraud','stolen_card','never-expose-provider-message'])assert.equal((await run({decline_code:code})).failure.decline_code,null);assert.equal(f.failure.terminal_uncollected,false);
+ for(const code of ['suspected_fraud','stolen_card','never-expose-provider-message'])assert.equal((await run({decline_code:code})).failure.decline_code,null);
+ assert.equal(f.failure.terminal_uncollected,false);
  assert.equal(JSON.stringify(f).includes('never-expose-provider-message'),false);
  const terminal=await run({status:'void',substatus:'canceled'});
  assert.equal(terminal.state,'payment_failed');assert.equal(terminal.failure.terminal_uncollected,true);
@@ -151,6 +152,6 @@ assert.equal(banner.children[0].textContent,'Insufficient funds');
 assert.match(banner.children[1].textContent,/sufficient funds/);
 ui.showPaymentOutcome('payment_failed',{decline_code:'suspected_fraud'});
 assert.equal(banner.children[0].textContent,'Payment unsuccessful');
-assert.match(V26_CLIENT_SCRIPT,/paymentAttemptLocked\|\|prepare\.disabled/);
+assert.match(V26_CLIENT_SCRIPT,/if\(\s*quoteOnly\s*\|\|\s*paymentAttemptLocked\s*\|\|\s*prepare\.disabled\s*\|\|\s*!lastQuote\?\.payment_reconciliation_ready\s*\)\s*return;/);
 assert.match(V26_CLIENT_SCRIPT,/tokenAttempted\|\|tokenInFlight/);
 console.log('PASS failed-payment form restoration, single accessible outcome and retained payment lock; unknown outcomes remain frozen');
