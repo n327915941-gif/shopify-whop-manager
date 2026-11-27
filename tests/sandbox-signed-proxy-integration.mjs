@@ -419,7 +419,7 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
    const liveProfile={...profile,sandbox:false};
    const liveEnv={...env,SHOPIFY_STORES:JSON.stringify({[storeId]:liveStore}),
      WHOP_ACCOUNTS:JSON.stringify({sandbox:liveProfile})};
-   let calls=0,scope='read_products,read_orders,write_orders,write_draft_orders',owner=profile.account_id,paymentStatus=200;
+   let calls=0,scope='read_products,read_orders,write_orders,write_draft_orders',owner=profile.account_id,paymentStatus=200,hasReceipt=false,detailOwner=profile.account_id;
    try{
      globalThis.fetch=async(url,options={})=>{
        calls++;
@@ -431,7 +431,12 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
          assert.equal(options.method,'GET');
          assert.equal(new URL(url).searchParams.get('account_id'),profile.account_id);
          assert.equal(options.headers['Api-Version-Date'],'2026-11-25');
-         return paymentStatus===200?Response.json({data:[]}):Response.json({error:{type:'forbidden',message:'Missing permission payment:basic:read',code:'fixture-private-detail'}},{status:paymentStatus});
+         return paymentStatus===200?Response.json({data:hasReceipt?[{id:'pay_FixtureRead',account_id:profile.account_id,product_id:profile.product_id}]:[]}):Response.json({error:{type:'forbidden',message:'Missing permission payment:basic:read',code:'fixture-private-detail'}},{status:paymentStatus});
+       }
+       if(String(url)==='https://api.whop.com/api/v1/payments/pay_FixtureRead'){
+         assert.equal(options.method,'GET');
+         return Response.json({id:'pay_FixtureRead',account_id:detailOwner,product_id:profile.product_id,
+           status:'paid',substatus:'succeeded',customer_email:'private-fixture@example.com',client_secret:'private-fixture-value'});
        }
        assert.equal(String(url),'https://api.whop.com/api/v1/products/'+profile.product_id);
        assert.equal(options.method??'GET','GET');
@@ -456,6 +461,17 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
      assert.equal(first.whop_payment_read_verified,true);
      assert.equal(first.whop_payment_read_http_status,200);
      assert.equal(first.whop_payment_charge_verified,false);
+     assert.equal(first.whop_payment_detail_read_status,'no_matching_payment_available');
+     hasReceipt=true;
+     const detail=await check();
+     assert.equal(detail.whop_payment_detail_read_verified,true);
+     assert.equal(detail.whop_payment_detail_read_http_status,200);
+     assert.equal(detail.whop_payment_charge_verified,false);
+     assert.doesNotMatch(JSON.stringify(detail),/pay_FixtureRead|private-fixture/);
+     detailOwner='biz_Other';
+     const wrongDetail=await check();
+     assert.equal(wrongDetail.whop_payment_detail_read_verified,false);
+     assert.equal(wrongDetail.whop_payment_detail_read_status,'identity_mismatch');
      paymentStatus=403;
      scope='read_products,write_orders,write_draft_orders';
      const implied=await check();
@@ -471,7 +487,7 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
      assert.equal(blocked.technical_preflight_passed,false);
      assert.deepEqual(blocked.missing_shopify_scopes,['write_orders','write_draft_orders']);
      assert.ok(blocked.technical_blockers.includes('WHOP_PRODUCT_OWNERSHIP_UNVERIFIED'));
-     assert.equal(calls,8);
+     assert.equal(calls,16);
    }finally{globalThis.fetch=original;}
  }
  console.log('PASS production technical preflight distinguishes read-only access, missing scopes and ownership from formal authorization');

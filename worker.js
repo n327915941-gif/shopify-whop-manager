@@ -3566,6 +3566,7 @@ export default {
       // Independently verify Payment API read permission using the current
       // server-side key. Discard payment contents and never attempt a charge.
       let paymentRead={status:'not_checked',http_status:null,verified:false,diagnostic:null,api_version:'2026-11-25'};
+      let paymentDetail={status:'not_checked',http_status:null,verified:false};
       if(environment==='production'&&whop.connected&&whop.account_ownership_verified){
         try{
           const url=whopApiBase(profile,'production')+'/payments?'+new URLSearchParams({account_id:profile.account_id,first:'1'});
@@ -3576,6 +3577,26 @@ export default {
             const data=await r.json();
             paymentRead.verified=Array.isArray(data?.data);
             paymentRead.status=paymentRead.verified?'verified':'unexpected_response';
+            // Historical payments prove read access only, never a new checkout's payment.
+            // Do not return any payment ID, buyer information or payment client secret.
+            if(paymentRead.verified){
+              const item=data.data.find(p=>p?.account_id===profile.account_id&&p?.product_id===profile.product_id&&/^pay_[A-Za-z0-9]{1,100}$/.test(String(p.id||'')));
+              if(!item)paymentDetail.status='no_matching_payment_available';
+              else{
+                try{
+                  const detail=await fetch(whopApiBase(profile,'production')+'/payments/'+encodeURIComponent(item.id),{
+                    method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{
+                    Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':paymentRead.api_version}});
+                  paymentDetail.http_status=detail.status;
+                  if(detail.ok){
+                    const p=await detail.json();
+                    paymentDetail.verified=p?.id===item.id&&p?.account_id===profile.account_id&&p?.product_id===profile.product_id&&
+                      p?.sandbox!==true&&p?.test!==true&&p?.livemode!==false;
+                    paymentDetail.status=paymentDetail.verified?'verified':'identity_mismatch';
+                  }else paymentDetail.status='http_'+detail.status;
+                }catch{paymentDetail.status='unavailable';}
+              }
+            }
           }else{
             paymentRead.status=r.status===401?'unauthorized':r.status===403?'permission_denied':'http_'+r.status;
             // Classify upstream errors without returning raw messages, credentials, or payment data.
@@ -3608,7 +3629,9 @@ export default {
         whop_ownership_status:whop.ownership_status??'unknown',technical_preflight_passed:blockers.length===0,
         whop_payment_read_verified:paymentRead.verified,whop_payment_read_http_status:paymentRead.http_status,
         whop_payment_read_status:paymentRead.status,whop_payment_read_diagnostic:paymentRead.diagnostic,
-        whop_payment_read_api_version:paymentRead.api_version,whop_payment_charge_verified:false,
+        whop_payment_read_api_version:paymentRead.api_version,
+        whop_payment_detail_read_verified:paymentDetail.verified,whop_payment_detail_read_http_status:paymentDetail.http_status,
+        whop_payment_detail_read_status:paymentDetail.status,whop_payment_charge_verified:false,
         technical_blockers:blockers,formal_payment_authorization:'not_verified',
         production_checkout_enabled:false,payment_attempted:false,order_created:false});
     }
