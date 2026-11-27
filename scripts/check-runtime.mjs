@@ -318,3 +318,6 @@ if(!worker.includes("u.pathname==='/proxy/sandbox-payment-status'")||
 console.log('PASS checkout settlement confirmation uses authenticated read-only status and exact submitted intent');
 
 await import('../tests/card-network-art.mjs');
+
+check('production-whop-payment-readback.js');
+await import('../tests/production-whop-payment-readback.mjs');
