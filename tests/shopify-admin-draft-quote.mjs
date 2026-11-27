@@ -54,6 +54,11 @@ taxDraft.taxLines=[{title:'State tax',rate:0.05,priceSet:money('10.00')}];
 const exactFinal={...quote,total_estimated:false,tax_cents:1000,duty_cents:0,total_cents:23796};
 const taxFetch=async url=>url.includes('/oauth/')?Response.json({access_token:'test'}):Response.json(taxResult);
 const enriched=await v103DraftQuote(store,cart,form,exactFinal,taxFetch);
+const currentApi=await v103DraftQuote(store,cart,form,{...exactFinal,
+  tax_cents:null,duty_cents:null,requires_admin_tax_calculation:true},taxFetch);
+assert.equal(currentApi.payment_reconciliation_ready,true);
+assert.equal(currentApi.requires_admin_tax_calculation,false);
+assert.equal(currentApi.tax_cents,1000);
 assert.deepEqual(enriched.tax_line_snapshot,{source:'shopify_admin_draft_calculate',lines:[
   {title:'State tax',rate:'0.05',amount_cents:1000}]});
 await assert.rejects(()=>v103DraftQuote(store,cart,form,{...exactFinal,total_cents:23795},taxFetch),
