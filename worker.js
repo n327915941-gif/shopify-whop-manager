@@ -2228,6 +2228,22 @@ export default {
         env,storeId:signed.store,store,profile,intentId,
         quoteProof:proof,confirmationToken:token
       });
+      // Reconcile a server-confirmed payment via the same durable queue.
+      // Webhooks remain authoritative and any duplicate is CAS-deduplicated.
+      // Never retry the charge if the queue acknowledgement fails.
+      if(outcome.ok===true&&outcome.payment_status==='paid'&&
+         env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&
+         store.whop_sandbox_order_write_enabled===true){
+        try{
+          await env.WHOP_ORDER_QUEUE.send({kind:'verified_whop_sandbox_variant_v1',
+            profile:store.whop_profile,payment_id:outcome.payment_id,
+            account_id:profile.account_id,message_id:'token:'+intentId});
+          outcome.receipt_reconciliation_queued=true;
+        }catch{
+          outcome.receipt_reconciliation_queued=false;
+          outcome.manual_reconciliation_required=true;
+        }
+      }
       return reply(outcome,outcome.status);
     }
     // A Whop Elements completion callback is only a payment *claim*.
