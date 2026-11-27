@@ -260,7 +260,7 @@ await import('../tests/sandbox-shopify-order-claim-plan.mjs');
 
 const paymentElementPilot=readFileSync('payment-element-ui/PaymentElementPilot.jsx','utf8');
 if(!paymentElementPilot.includes("from '@whop/elements-react'")||
-   !paymentElementPilot.includes('<CardElement onChange=')||
+   !paymentElementPilot.includes('<CardElement onReady=')||
    paymentElementPilot.includes('<EmailElement')||
    paymentElementPilot.includes('<PaymentElement onChange=')||
    !paymentElementPilot.includes('<BrandingElement/>')||
