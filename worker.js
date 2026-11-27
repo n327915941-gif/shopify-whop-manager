@@ -3053,8 +3053,47 @@ export default {
         }catch{return {path,available:false,reason:'STOREFRONT_UNAVAILABLE'};}
       };
       const pages=await Promise.all(['/', '/cart'].map(inspect));
-      return reply({ok:pages.some(p=>p.available),store_id:storeId,shop:store.domain,
+      // A denied storefront request is not a failed theme. Use the authorized
+      // Admin API for metadata only; do not circumvent storefront restrictions.
+      let themeCheck={status:'not_needed'};
+      if(pages.some(p=>!p.available)){
+        try{
+          const auth=await fetch('https://'+store.domain+'/admin/oauth/access_token',{
+            method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000),
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({grant_type:'client_credentials',client_id:store.client_id,client_secret:store.client_secret})});
+          if(!auth.ok)themeCheck={status:'shopify_auth_unavailable',http_status:auth.status};
+          else{
+            const grant=await auth.json();
+            const token=grant.access_token;
+            if(typeof token!=='string'||!token)themeCheck={status:'shopify_auth_unavailable'};
+            else{
+              const query=async query=>{
+                const r=await fetch('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
+                  method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000),
+                  headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+                  body:JSON.stringify({query})});
+                return {http_status:r.status,body:r.ok?await r.json():null};
+              };
+              const scopes=await query('query{currentAppInstallation{accessScopes{handle}}}');
+              const handles=scopes.body?.data?.currentAppInstallation?.accessScopes;
+              if(!Array.isArray(handles))themeCheck={status:'scope_check_unavailable',http_status:scopes.http_status};
+              else if(!handles.some(x=>x.handle==='read_themes'||x.handle==='write_themes'))
+                themeCheck={status:'permission_required',required_scope:'read_themes'};
+              else{
+                const result=await query('query{themes(first:2,roles:[MAIN]){nodes{id name role processing processingFailed updatedAt}}}');
+                const nodes=result.body?.data?.themes?.nodes;
+                themeCheck=Array.isArray(nodes)&&nodes.length===1&&nodes[0].role==='MAIN'&&!result.body?.errors?.length?
+                  {status:'published_theme_verified',theme:{id:nodes[0].id,name:nodes[0].name,role:nodes[0].role,updated_at:nodes[0].updatedAt,processing:nodes[0].processing,processing_failed:nodes[0].processingFailed}}:
+                  {status:'published_theme_unavailable',http_status:result.http_status};
+              }
+            }
+          }
+        }catch{themeCheck={status:'admin_api_unavailable'};}
+      }
+      return reply({ok:pages.some(p=>p.available)||themeCheck.status==='published_theme_verified',store_id:storeId,shop:store.domain,
         read_only:true,coverage:'server_rendered_html_markers_only',
+        storefront_access_denied:pages.some(p=>p.http_status===403),admin_theme_check:themeCheck,
         dynamic_quick_view_verified:false,pages,theme_modified:false,payment_attempted:false});
     }
     // Merchant-facing order/payment integration status: no tokens returned.
