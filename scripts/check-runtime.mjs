@@ -54,6 +54,17 @@ if(!worker.includes('DYNAMIC_SANDBOX_ELEMENTS_CLIENT') ||
    !dynamic.includes('shopify-dynamic-quote-invalidated'))
  throw Error('Sandbox Elements payment or quote invalidation wiring missing');
 if(!admin.includes('v134inspectLocked'))throw Error('Locked-checkout read-only UI missing');
+const intents=readFileSync('checkout-intents.js','utf8');
+if(!intents.includes("variant_amount_cents:existing.state==='variant_created'")||
+   !client.includes('variant_amount_cents:result.variant_amount_cents??null')||
+   !dynamic.includes("d.state==='variant_created'")||
+   !dynamic.includes('d.variant_amount_cents===d.amount_cents')||
+   !dynamic.includes('Payment remains disabled until server-side receipt binding'))
+ throw Error('Safe plan-only buyer checkout status wiring missing');
+if(!admin.includes('获得 plan_ 后返回 Shopify Checkout'))
+ throw Error('Professional flow still refers to deprecated checkout configuration');
+console.log('PASS buyer checkout recognizes saved plan but keeps payment disabled');
+
 if(!whop.includes("billing_type:'one_time'") || !whop.includes("currency:'usd'"))
  throw Error('Sandbox checkout billing contract changed');
 console.log('PASS protected Sandbox checkout structure');
