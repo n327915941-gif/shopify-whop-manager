@@ -49,6 +49,13 @@ try{
  assert.equal(await page.locator('body').getAttribute('data-v27-mode'),'professional');
  assert.equal(await page.locator('#v27-auth-section').isVisible(),false);
  assert.equal(await page.locator('#simulationCheck').isVisible(),true);
+ const productionShortcut=page.locator('#v125quickNav').getByRole('button',{name:'Production 结账测试',exact:true});
+ assert.equal(await productionShortcut.count(),1,'final navigation retains Production QA shortcut');
+ assert.equal(await productionShortcut.isVisible(),true);
+ await page.route('**/admin/payment-sync/status',route=>route.fulfill({json:{stores:[{id:'store_01',shop:'test-store.myshopify.com',whop_profile:'whop_01',checkout_environment:'production',production_checkout_enabled:false}]}}));
+ await productionShortcut.click();
+ await page.getByRole('button',{name:'正式收款入口预检与预览',exact:true}).waitFor({state:'visible'});
+ await page.unroute('**/admin/payment-sync/status');
 
  // Test actual dynamic result nodes, copying full text rather than visible content.
  await page.evaluate(()=>{
