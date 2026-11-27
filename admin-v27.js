@@ -1264,7 +1264,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
              if(plan?.plan_id)line('Plan ID',plan.plan_id);
              if(plan?.reason)line('Plan 检测说明',plan.reason==='NO_WHOP_PLAN_CONFIGURED'?'尚未配置 Plan ID':String(plan.reason));
              if(plan?.configured===false){
-               line('关联商品 Plan 查询',String(plan.candidates_check||'未检查'));
+               line('关联商品 Plan 查询',String(plan.candidates_check||'未检查')+(Number.isInteger(plan.candidates_http_status)?' · HTTP '+plan.candidates_http_status:''));
                for(const candidate of plan.candidate_plans||[]){
                  line('可选 Plan',candidate.id+' · '+String(candidate.billing_type||'未知')+' · '+String(candidate.initial_price??'未知')+' '+String(candidate.currency||''));
                }
@@ -1338,10 +1338,11 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                    const qaNote=document.createElement('p');qaNote.textContent='输入测试购物车金额，点击 Checkout 加载正式 Whop 组件，再执行模拟提交。不要输入真实卡号。此入口仅在管理后台使用，不替换消费者结账。';
                    const fields=[['subtotal_cents','商品小计（美分）',4999],['shipping_cents','运费（美分）',700],['tax_cents','税费（美分）',0],['discount_cents','优惠（美分）',0]];
                    const inputs={};qaBox.append(qaTitle,qaNote);
+                   const amountGrid=document.createElement('div');amountGrid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0';qaBox.append(amountGrid);
                    for(const [key,label,initial] of fields){
                      const l=document.createElement('label');l.textContent=label;
                      const input=document.createElement('input');input.type='number';input.min='0';input.max='10000000';input.step='1';input.value=String(initial);
-                     input.setAttribute('aria-label',label);inputs[key]=input;l.append(input);qaBox.append(l);
+                     input.setAttribute('aria-label',label);inputs[key]=input;l.style.cssText='display:flex;flex-direction:column;gap:5px;min-width:0';input.style.cssText='width:100%;box-sizing:border-box;min-width:0';l.append(input);amountGrid.append(l);
                    }
                    const enter=document.createElement('button');enter.type='button';enter.textContent='Checkout（隔离测试）';
                    const submit=document.createElement('button');submit.type='button';submit.textContent='模拟付款提交（不扣款）';submit.disabled=true;
@@ -1380,7 +1381,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                      }catch{if(g===generation)qaStatus.textContent='模拟提交失败。';}
                      finally{if(g===generation&&fixture)submit.disabled=false;}
                    });
-                   qaBox.append(enter,submit,qaStatus,frame);panel.append(qaBox);
+                   const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin:12px 0';actions.append(enter,submit);
+                   const standalone=document.createElement('a');standalone.href=url.href;standalone.target='_blank';standalone.rel='noopener noreferrer';standalone.textContent='在独立窗口检查组件';
+                   frame.addEventListener('load',()=>{if(!frame.hidden)standalone.href=frame.src;});
+                   qaBox.append(actions,qaStatus,standalone,frame);panel.append(qaBox);
                  }
                }catch{}
              }else line('Production Checkout 隔离测试','无法生成正式组件链接：'+(componentResult.status==='rejected'?String(componentResult.reason?.message||'读取失败'):String(component?.reason||'返回值未通过验证')));
