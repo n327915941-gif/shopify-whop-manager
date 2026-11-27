@@ -1,3 +1,4 @@
+import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-snapshot.js';
 // Opt-in Sandbox test order writer. Never creates a payment or production order.
 // Exact receipt + immutable snapshot -> CAS claim -> one orderCreate -> readback.
 // All uncertain writes remain locked for manual reconciliation.
@@ -46,6 +47,8 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
       return fail('ORDER_LEDGER_IDENTITY_INVALID',stage);
     if(r.state==='order_created')return {ok:true,reused:true,shopify_order_created:true,order_id:r.shopify_order_id};
     if(r.state!=='variant_payment_verified')return fail('ORDER_ALREADY_CLAIMED_OR_NOT_PAID',stage,true);
+    const financial=validateSandboxOrderFinancialSnapshot(r);
+    if(!financial.ok)return fail(financial.reason,'financial_preflight');
     stage='provider_read';
     const get=async(type,id)=>{
       const p=await fetcher('https://sandbox-api.whop.com/api/v1/'+type+'/'+encodeURIComponent(id),{
