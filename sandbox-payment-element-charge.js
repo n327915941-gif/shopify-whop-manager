@@ -42,7 +42,7 @@ async function cas(store,owner,key,record,digest,fetcher){
 function cents(m){
   if(String(m?.currency||'').toLowerCase()!=='usd')return null;
   const raw=String(m?.amount??'');
-  if(!/^(?:0|[1-9][0-9]{0,8})(?:\\.[0-9]{1,2})?$/.test(raw))return null;
+  if(!/^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?$/.test(raw))return null;
   const [whole,part='']=raw.split('.');
   return Number(whole)*100+Number(part.padEnd(2,'0'));
 }
