@@ -1,0 +1,64 @@
+name: Verify existing sandbox card receipt
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-existing-sandbox-card-receipt.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read known test order and masked Whop card data only
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.error,decimal
+          def call(url,headers,body=None):
+              req=urllib.request.Request(url,headers={**headers,'User-Agent':'undici'},data=json.dumps(body).encode() if body is not None else None)
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as res:return json.load(res)
+              except urllib.error.HTTPError as exc:raise SystemExit('HTTP '+str(exc.code))
+          cf=call('https://api.cloudflare.com/client/v4/accounts/'+os.environ['CF_ACCOUNT']+'/workers/scripts/whop-to-shopify/settings',{'Authorization':'Bearer '+os.environ['CF_API_TOKEN']})
+          b={x['name']:x for x in cf['result']['bindings']}
+          stores=json.loads(b['SHOPIFY_STORES']['text'])
+          candidates=[(k,v) for k,v in stores.items() if v.get('domain')=='jxm0cd-e8.myshopify.com' and v.get('whop_embed_test_enabled') is True and v.get('enabled') is True]
+          if len(candidates)!=1:raise SystemExit('Test store binding unavailable')
+          sid,s=candidates[0]
+          host='https://'+s['domain']
+          token=call(host+'/admin/oauth/access_token',{'Content-Type':'application/json'},{'grant_type':'client_credentials','client_id':s['client_id'],'client_secret':s['client_secret']})['access_token']
+          def gql(query,variables):
+              data=call(host+'/admin/api/2026-10/graphql.json',{'Content-Type':'application/json','X-Shopify-Access-Token':token},{'query':query,'variables':variables})
+              if data.get('errors') or not data.get('data'):raise SystemExit('GraphQL read rejected')
+              return data['data']
+          oid='gid://shopify/Order/7140645273671'
+          order=gql('query($id:ID!){order(id:$id){id test displayFinancialStatus totalPriceSet{shopMoney{amount currencyCode}} metafield(namespace:"whop_sync",key:"payment_id"){value}}}',{'id':oid})['order']
+          if not order or order['id']!=oid or order['test'] is not True or order['displayFinancialStatus']!='PAID':raise SystemExit('EXISTING_TEST_ORDER_NOT_VERIFIED')
+          amount=order['totalPriceSet']['shopMoney']
+          if amount['currencyCode']!='USD' or decimal.Decimal(amount['amount'])*100!=25898:raise SystemExit('ORDER_AMOUNT_MISMATCH')
+          records=[];cursor=None
+          for _ in range(10):
+              page=gql('query($cursor:String){shop{metafields(first:100,namespace:"whop_checkout",after:$cursor){nodes{value} pageInfo{hasNextPage endCursor}}}}',{'cursor':cursor})['shop']['metafields']
+              for node in page['nodes']:
+                  try:r=json.loads(node['value'])
+                  except Exception:continue
+                  if r.get('shopify_order_id')==oid and r.get('store')==sid and r.get('profile')==s['whop_profile']:records.append(r)
+              if not page['pageInfo']['hasNextPage']:break
+              cursor=page['pageInfo']['endCursor']
+          if len(records)!=1:raise SystemExit('ORDER_LEDGER_NOT_UNIQUE')
+          r=records[0];pid=r.get('payment_id','')
+          import re
+          if not re.fullmatch(r'pay_[A-Za-z0-9]{1,100}',pid) or r.get('state')!='order_created' or pid!=order['metafield']['value'] or r.get('total_cents')!=25898:raise SystemExit('ORDER_LEDGER_MISMATCH')
+          w=json.loads(b['WHOP_ACCOUNTS']['text'])[s['whop_profile']]
+          if w.get('sandbox') is not True or w.get('enabled') is not True:raise SystemExit('NOT_SANDBOX')
+          p=call('https://sandbox-api.whop.com/api/v1/payments/'+pid,{'Authorization':'Bearer '+w['api_key'],'Api-Version-Date':'2026-11-25','Accept':'application/json'})
+          card=(p.get('payment_instrument') or {}).get('card') or {}
+          checks={'payment_id':p.get('id')==pid,'account':p.get('account_id')==w['account_id'],'paid':p.get('status')=='paid' and p.get('substatus')=='succeeded','variant':p.get('variant_id')==r.get('variant_id'),'brand':card.get('brand')=='visa','last4':card.get('last4')=='4242'}
+          print('actual_sandbox_card_acceptance:',json.dumps(checks))
+          if not all(checks.values()):raise SystemExit('ACTUAL_CARD_DATA_NOT_VERIFIED')
+          print('Masked card: VISA •••• 4242')
+          print('read_only: True; no new charge or order')
+          PY
