@@ -254,6 +254,30 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     let verifiedTokenPlan=null;
     let tokenAttempted=false;
     let tokenInFlight=false;
+    // Status polling is read-only and never retries a payment POST.
+    const pollSettlement=async plan=>{
+      const deadline=Date.now()+90000;
+      while(Date.now()<deadline){
+        try{
+          const url=new URL(location.href);
+          url.pathname='/a/checkouts/proxy/sandbox-payment-status';
+          const response=await fetch(url.pathname+url.search,{
+            method:'POST',credentials:'same-origin',cache:'no-store',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({intent_id:plan.intent,quote_proof:plan.proof})
+          });
+          const result=await response.json();
+          if(response.ok&&result.ok===true&&result.intent_id===plan.intent&&
+             result.amount_cents===plan.amount){
+            messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,
+              state:result.state,order_reference:result.order_reference||null});
+            if(result.state==='order_created'||result.state==='review_required')return;
+          }else if(response.status===401)break;
+        }catch{}
+        await new Promise(resolve=>setTimeout(resolve,3000));
+      }
+      messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'pending_timeout'});
+    };
     const messageFrame=data=>whopFrame.contentWindow?.postMessage(data,whopFrameOrigin);
     window.addEventListener('shopify-whop-token-plan-invalidated',()=>{
       verifiedTokenPlan=null;
@@ -320,6 +344,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
             intent_id:plan.intent,ok:result?.ok===true,
             reason:result?.reason||null,
             payment_id:result?.ok===true?result.payment_id||null:null});
+          if(result?.ok===true)void pollSettlement(plan);
         }
       })();
     });
