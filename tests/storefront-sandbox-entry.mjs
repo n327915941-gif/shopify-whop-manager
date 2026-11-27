@@ -53,16 +53,10 @@ const disabled=simulation({requested:false});disabled.finish();await flush();
 assert.notEqual(disabled.click().prevented,true,'merchant opt-out leaves native checkout alone');
 console.log('PASS sandbox storefront: immediate click, single navigation, signed readiness, explicit failure, disabled embed');
 
-const prodQa=simulation({requested:false,ready:false,production:true,qa:true});
-prodQa.finish();await flush();await flush();
-assert.equal(prodQa.click().prevented,true);await flush();await flush();
-assert.equal(prodQa.navigations.length,1);
-assert.match(prodQa.navigations[0],/^\/a\/checkouts\/proxy\/checkout\?production_qa=1&data=/);
-assert.equal(prodQa.requests.filter(x=>x==='/cart.js').length,1);
-const ordinaryProd=simulation({requested:false,ready:false,production:true});
-ordinaryProd.finish();await flush();
-assert.notEqual(ordinaryProd.click().prevented,true);assert.equal(ordinaryProd.navigations.length,0);
-const wrongEnvironment=simulation({requested:false,ready:false,qa:true});
-wrongEnvironment.finish();await flush();
-assert.notEqual(wrongEnvironment.click().prevented,true);
-console.log('PASS explicit Production cart QA mode is nonpayable and normal checkout remains unchanged');
+for(const qa of [false,true]){
+ const x=simulation({requested:false,ready:false,production:true,qa});
+ x.finish();await flush();
+ assert.notEqual(x.click().prevented,true);
+ assert.equal(x.navigations.length,0);
+}
+console.log('PASS retired Production QA fragment leaves native checkout unchanged');
