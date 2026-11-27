@@ -91,7 +91,7 @@ function checkoutRouteReadiness(store,profile,env){
   const sandboxReady=release.sandbox_ready;
   const sandboxExecutionReady=sandboxReady&&blockers.length===0;
   return {environment:release.environment,sandboxReady,sandboxExecutionReady,checks,blockers,
-    entry:sandboxReady?'whop_sandbox':release.environment==='production'?'shopify_native_production':'shopify_native',
+    entry:sandboxReady?'whop_sandbox':release.environment==='production'?'whop_production_unavailable':'whop_checkout_unavailable',
     productionCheckoutEnabled:release.production_checkout_enabled,
     productionReason:release.environment==='production'?release.reason:null};
 }
@@ -1800,11 +1800,12 @@ async function proxyCheck(u,env) {
     shop: s.domain,
     whop_binding_enabled:
       c.whops[s.whop_profile].enabled,
-    // Public, signed read-only readiness for the merchant's opt-in Sandbox
-    // storefront entry point; never advertise production checkout eligibility.
+    // Signed navigation status is separate from permission to execute payments.
+    // Production may open the unavailable checkout page without enabling payment.
     sandbox_checkout_ready:routing.sandboxReady,
     checkout_environment:routing.environment,
     checkout_entry:routing.entry,
+    production_checkout_navigation_ready:routing.environment==='production'&&s.enabled===true&&c.whops[s.whop_profile].enabled===true,
     production_checkout_enabled:routing.productionCheckoutEnabled,
     database_required: false,
     payment_enabled: false,
