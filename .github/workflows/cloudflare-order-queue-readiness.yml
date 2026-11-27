@@ -1,0 +1,44 @@
+name: Inspect Cloudflare order queue readiness
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cloudflare-order-queue-readiness.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read redacted Cloudflare Worker and queue configuration
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.error
+          base='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CF_ACCOUNT']
+          def get(path):
+              try:
+                  req=urllib.request.Request(base+path,headers={'Authorization':'Bearer '+os.environ['CF_API_TOKEN']})
+                  with urllib.request.urlopen(req,timeout=20) as res: return json.load(res)
+              except urllib.error.HTTPError as exc:
+                  print('Cloudflare read status:',exc.code)
+                  return {}
+              except Exception:
+                  print('Cloudflare read unavailable')
+                  return {}
+          settings=get('/workers/scripts/whop-to-shopify/settings')
+          bindings=settings.get('result',{}).get('bindings',[])
+          target=[x for x in bindings if x.get('name')=='WHOP_ORDER_QUEUE']
+          print('worker_settings_verified:',settings.get('success') is True)
+          print('order_queue_binding_configured:',len(target)==1 and target[0].get('type')=='queue')
+          # No account identifiers, credential values or raw API response are printed.
+          if len(target)==1 and target[0].get('type')=='queue':
+              print('bound_queue_name:',target[0].get('queue_name','unavailable'))
+          queues=get('/queues')
+          print('queue_list_access:',queues.get('success') is True)
+          matches=[q for q in queues.get('result',[]) if q.get('queue_name')=='whop-to-shopify-orders']
+          print('dedicated_order_queue_exists:',len(matches)==1)
+          PY
