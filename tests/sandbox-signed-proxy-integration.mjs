@@ -106,6 +106,45 @@ async function signedUrl(path,valid=true){
  }
  assert.equal(apiCalls,before);
 }
+// Production merchant acceptance reads actual catalog in deployment; fixture
+// here checks authentication and that only Shopify quote operations are issued.
+{
+ const before=globalThis.fetch;
+ const liveEnv={...env,WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox:false}})};
+ const url='https://worker.test/admin/production-cart-acceptance';
+ const data={store_id:storeId,cart:{currency:'USD',total_price:5699,items:[{variant_id:123,quantity:1}]}};
+ const form={...buyer,billingSameAsShipping:true,shippingHandles:[]};
+ const headers={Authorization:'Bearer '+env.ADMIN_TOKEN,'Content-Type':'application/json'};
+ let calls=0;
+ try{
+   globalThis.fetch=async (url,options={})=>{
+     calls++;
+     assert.match(String(url),/^https:\/\/example\.myshopify\.com\//);
+     if(String(url).endsWith('/admin/oauth/access_token'))return Response.json({access_token:'fixture'});
+     const q=JSON.parse(options.body).query;
+     if(q.includes('nodes(ids:'))return Response.json({data:{shop:{currencyCode:'USD'},nodes:[{id:'gid://shopify/ProductVariant/123',title:'Variant',price:'56.99',product:{title:'Actual catalog fixture',status:'ACTIVE'}}]}});
+     assert.match(q,/cartCreate/);assert.doesNotMatch(q,/orderCreate|draftOrderCreate/);
+     const money=amount=>({amount,currencyCode:'USD'});
+     return Response.json({data:{cartCreate:{userErrors:[],cart:{id:'fixture-cart',lines:{edges:[{node:{quantity:1,merchandise:{id:'gid://shopify/ProductVariant/123'},cost:{amountPerQuantity:money('56.99'),subtotalAmount:money('56.99')},discountAllocations:[]}}]},deliveryGroups:{edges:[{node:{id:'fixture-group',deliveryOptions:[{handle:'Standard',title:'Standard',estimatedCost:money('7.00')}],selectedDeliveryOption:null,discountAllocations:[]}}]},cost:{subtotalAmount:money('56.99'),totalAmount:money('56.99'),totalAmountEstimated:true}}}}});
+   };
+   const send=(payload,requestHeaders=headers,e=liveEnv)=>worker.fetch(new Request(url,{method:'POST',headers:requestHeaders,body:JSON.stringify(payload)}),e);
+   assert.equal((await send(data,{})).status,401);
+   assert.equal((await send(data,headers,env)).status,409);
+   assert.equal(calls,0);
+   const layout=await (await send(data)).json();
+   assert.equal(layout.ok,true);assert.equal(layout.subtotal_cents,5699);
+   assert.match(layout.checkout_html,/Actual catalog fixture/);
+   assert.doesNotMatch(layout.checkout_html,/id="shopify-early-provider-card"/);
+   const r=await (await send({...data,form})).json();
+   assert.equal(r.ok,true);assert.equal(r.address_mapping_verified,true);
+   assert.equal(r.quote.shipping_complete,false);
+   assert.equal(r.quote.payment_reconciliation_ready,false);
+   assert.equal(r.payment_attempted,false);assert.equal(r.order_created,false);
+   assert.equal(r.whop_address_sent,false);assert.equal(r.customer_persisted,false);
+   assert.doesNotMatch(JSON.stringify(r),/test@example.com|123 Test Road/);
+   assert.equal(calls,5);
+ }finally{globalThis.fetch=before;}
+}
 // Token-payment route is staged but must be inert until both explicit opt-ins
 // are enabled. A valid signed Shopify URL alone cannot authorize a charge.
 const tokenUrl=await signedUrl('/proxy/sandbox-payment-token');
