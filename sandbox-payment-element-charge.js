@@ -46,6 +46,13 @@ function cents(m){
   const [whole,part='']=raw.split('.');
   return Number(whole)*100+Number(part.padEnd(2,'0'));
 }
+function planPriceCents(value){
+  const raw=String(value??'');
+  if(!/^(?:0|[1-9][0-9]{0,6})(?:\.[0-9]{1,2})?$/.test(raw))
+    return null;
+  const [whole,fraction='']=raw.split('.');
+  return Number(whole)*100+Number(fraction.padEnd(2,'0'));
+}
 export async function createSandboxPaymentFromToken({
   env,storeId,store,profile,intentId,quoteProof,confirmationToken
 },fetcher=fetch,now=Math.floor(Date.now()/1000)){
@@ -101,7 +108,7 @@ export async function createSandboxPaymentFromToken({
        variant.metadata?.shopify_total_cents!==String(record.total_cents)||
        variant.metadata?.shopify_currency!=='USD'||
        variant.billing_type!=='one_time'||
-       Math.round(Number(variant.initial_price)*100)!==record.total_cents)
+       planPriceCents(variant.initial_price)!==record.total_cents)
       return fail(409,'WHOP_VARIANT_NOT_SAME_ORDER_OR_AMOUNT',stage);
     stage='shopify_cas_claim';
     const preparing={...record,state:'payment_confirmation_preparing',
