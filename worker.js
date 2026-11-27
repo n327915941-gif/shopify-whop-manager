@@ -2633,6 +2633,28 @@ export default {
         error: 'Method not allowed'
       },405);
     }
+    // Authenticated launch link for the separate, zero-charge Whop Sandbox
+    // PaymentElement preview. Uses the store's bound Whop account ID only;
+    // never exposes API keys, webhook secrets or customer details.
+    if(u.pathname==='/admin/payment-element-preview-link' && req.method==='GET'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      const storeId=String(u.searchParams.get('store_id')||'');
+      if(!/^[A-Za-z0-9_-]{1,64}$/.test(storeId))
+        return reply({ok:false,reason:'STORE_ID_INVALID'},400);
+      const cfg=config(env),store=cfg.stores[storeId];
+      const profile=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||!store.whop_embed_test_enabled||
+         !profile?.enabled||profile.sandbox!==true)
+        return reply({ok:false,reason:'SANDBOX_STORE_BINDING_REQUIRED'},409);
+      const preview=new URL('https://whop-payment-element-preview.n327915941.workers.dev/');
+      preview.searchParams.set('account',profile.account_id);
+      preview.searchParams.set('amount','5699');
+      return reply({ok:true,preview_url:preview.toString(),
+        account_id:profile.account_id,
+        sandbox:true,read_only:true,payment_attempted:false,
+        shopify_order_created:false,
+        note:'Real Whop-hosted card field preview. Payment submission is disabled.'});
+    }
     // No D1/KV: shop-owned metafields persist a CAS-guarded checkout intent.
     if(u.pathname==='/admin/checkout-pipeline-status' && req.method==='GET'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
