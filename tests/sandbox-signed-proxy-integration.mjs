@@ -182,6 +182,7 @@ async function signedUrl(path,valid=true,extra={}){
      assert.equal((await publicQuote(payload)).status,409);
    }
    assert.equal(calls,beforeBlocked,'Production writes blocked before any external API request');
+   calls=0; // Independent acceptance fixture below counts its own API calls.
    const layout=await (await send(data)).json();
    assert.equal(layout.ok,true);assert.equal(layout.subtotal_cents,5699);
    assert.match(layout.checkout_html,/Actual catalog fixture/);
