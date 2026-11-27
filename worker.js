@@ -3803,6 +3803,17 @@ body{color:var(--checkout-ink)}
 .shell #whop-card-brands.reference-card-heading{margin:12px 0 0!important;padding:12px 14px;border:1px solid #d9d9df;border-radius:12px 12px 0 0;background:#f2f3fc;min-height:50px}
 .reference-card-heading>span:first-child{display:flex;align-items:center;gap:12px;font-weight:500!important}
 .reference-selected-dot{display:inline-block;width:18px;height:18px;border-radius:50%;border:6px solid #005bd3;background:white;flex:none}
+.official-network-strip{display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;flex-wrap:nowrap}
+.official-network-icon{display:block;width:36px;height:24px;object-fit:contain;flex:none;border-radius:3px}
+.official-network-more-wrap{position:relative;display:inline-flex;flex:none}
+.official-network-more{display:grid;place-items:center;min-width:29px;height:24px;border:1px solid #c9c9ce;border-radius:4px;background:#fff;color:#4a4a4a;font:400 12px Arial,sans-serif;padding:0 5px;cursor:pointer}
+.official-network-more:focus-visible{outline:2px solid #005bd3;outline-offset:2px}
+.official-network-overflow{position:absolute;right:0;bottom:calc(100% + 8px);display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:8px;background:#222;border-radius:9px;z-index:20;box-shadow:0 4px 15px #0003}
+.official-network-overflow[hidden]{display:none!important}
+.official-network-overflow:after{content:'';position:absolute;right:12px;top:100%;border:6px solid transparent;border-top-color:#222}
+.official-network-overflow:before{content:'';position:absolute;top:100%;right:0;width:100%;height:9px}
+@media(max-width:420px){.official-network-icon{width:30px;height:21px}.official-network-strip{gap:4px}.official-network-overflow{max-width:220px;flex-wrap:wrap}.official-network-more{height:22px}}
+
 .shell #shopify-early-provider-card iframe{border-radius:0!important}
 .shell .footer{justify-content:flex-start;gap:14px}
 .shell .footer a{color:#005bd3}
