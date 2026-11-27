@@ -6,9 +6,13 @@ const whop={enabled:true,sandbox:true,api_key:'abc',
   account_id:'biz_Test',product_id:'prod_Test'};
 const config={whops:{sandbox:whop},stores:{store_01:store}};
 const data={config,profileId:'sandbox',paymentId:'pay_Test',accountId:'biz_Test'};
-const payment={id:'pay_Test',account_id:'biz_Test',status:'paid',
-  substatus:'succeeded',variant_id:'plan_Test'};
+const payment={id:'pay_Test',account_id:'biz_Test',product_id:'prod_Test',
+  status:'paid',substatus:'succeeded',paid_at:'2026-11-27T01:00:00Z',
+  variant_id:'plan_Test',presentment_total:{currency:'usd',amount:'71.99'},
+  presentment_refunded_amount:{currency:'usd',amount:'0.00'},
+  refunded_at:null,auto_refunded:false};
 const variant={id:'plan_Test',account:{id:'biz_Test'},product:{id:'prod_Test'},
+  billing_type:'one_time',currency:'usd',initial_price:71.99,
   metadata:{shopify_store_id:'store_01',shopify_intent_id:intent,
     shopify_quote_digest:hash,shopify_total_cents:'7199',
     shopify_currency:'USD'}};
@@ -61,6 +65,23 @@ const wrongCurrency=await process(data,mock(payment,{
   ...variant,metadata:{...variant.metadata,shopify_currency:'EUR'}
 }).fetcher,accept);
 assert.equal(wrongCurrency.ok,false);
+assert.equal(admitted.length,0);
+for(const badPayment of [
+  {...payment,presentment_total:{currency:'usd',amount:'72.00'}},
+  {...payment,presentment_total:{currency:'eur',amount:'71.99'}},
+  {...payment,presentment_refunded_amount:{currency:'usd',amount:'0.01'}},
+  {...payment,refunded_at:'2026-11-27T02:00:00Z'},
+  {...payment,auto_refunded:true},
+  {...payment,paid_at:null},
+  {...payment,product_id:'prod_Other'}
+]){
+  const outcome=await process(data,mock(badPayment).fetcher,accept);
+  assert.equal(outcome.ok,false);
+  assert.equal(admitted.length,0);
+}
+const wrongPlanPrice=await process(data,mock(payment,{
+  ...variant,initial_price:72.00}).fetcher,accept);
+assert.equal(wrongPlanPrice.ok,false);
 assert.equal(admitted.length,0);
 const skipped=await process(data,mock().fetcher,async()=>({ok:false}));
 assert.equal(skipped.ok,false);
