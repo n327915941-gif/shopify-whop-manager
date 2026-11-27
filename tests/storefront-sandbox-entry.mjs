@@ -47,6 +47,7 @@ for(const opts of [{ready:false},{cartOk:false}]){
   const x=simulation(opts);assert.equal(x.click().prevented,true);x.finish();await flush();await flush();
   assert.equal(x.navigations.length,0,'no silent redirect to native checkout');
   assert.equal(x.notices.length,1);
+  if(opts.ready===false)assert.notEqual(x.click().prevented,true,'unavailable sandbox leaves subsequent native checkout alone');
 }
 const disabled=simulation({requested:false});disabled.finish();await flush();
 assert.notEqual(disabled.click().prevented,true,'merchant opt-out leaves native checkout alone');
