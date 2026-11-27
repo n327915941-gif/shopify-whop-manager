@@ -27,7 +27,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.1.2';
+const VERSION = 'V26.1.3';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -3415,9 +3415,26 @@ export default {
         const p=await resp.json();
         const account_match=p.account?.id===profile.account_id;
         const product_match=p.product?.id===profile.product_id;
+        // The provider's own hosted purchase page is distinct from a Shopify
+        // cart checkout. Only expose a verified live plan URL to administrators.
+        let productionPurchaseUrl=null;
+        if(checkoutEnvironment(profile)==='production'&&p.id===plan&&account_match&&product_match&&
+          p.billing_type==='one_time'&&p.release_method==='buy_now'&&
+          p.visibility!=='archived'&&p.active!==false&&p.available!==false&&
+          (p.unlimited_stock===true||(typeof p.stock==='number'&&p.stock>0))){
+          try{
+            const url=new URL(p.purchase_url);
+            if(url.protocol==='https:'&&url.hostname==='whop.com'&&!url.username&&!url.password&&!url.port&&
+              !url.search&&!url.hash&&url.pathname.split('/').filter(Boolean).slice(-2).join('/')==='checkout/'+plan)
+              productionPurchaseUrl=url.href;
+          }catch{}
+        }
         return reply({
           configured:true,connected:true,plan_id:plan,store:id,profile:store.whop_profile,
           account_match,product_match,one_time:p.billing_type==='one_time',
+          production_hosted_purchase_url:productionPurchaseUrl,
+          production_hosted_purchase_url_verified:productionPurchaseUrl!==null,
+          shopify_cart_checkout_bound:false,
           currency:p.currency||null,base_price:p.initial_price??null,
           provider_variant_status:typeof p.status==='string'?p.status:null,
           provider_variant_visibility:typeof p.visibility==='string'?p.visibility:null,
