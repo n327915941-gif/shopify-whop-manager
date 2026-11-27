@@ -2859,6 +2859,57 @@ export default {
     ) {
       return proxyCheck(u,env);
     }
+    // Optional Google Places (New) address lookup. Never send payment/contact fields.
+    // Requires merchant opt-in, restricted provider key and a rate-limiting binding.
+    if(u.pathname==='/proxy/address-suggestions'&&req.method==='POST'){
+      const checked=await proxyCheck(u,env);
+      if(!checked.ok)return checked;
+      const info=await checked.json();
+      if(info.proxy_verified!==true)return reply({error:'Unauthorized proxy'},401);
+      if(env.ADDRESS_AUTOCOMPLETE_ENABLED!=='true'||!env.GOOGLE_PLACES_API_KEY||
+         typeof env.ADDRESS_LOOKUP_LIMITER?.limit!=='function')
+        return reply({enabled:false,suggestions:[]});
+      try{
+        const raw=await req.text();
+        if(raw.length>1000)return reply({error:'Invalid address lookup'},400);
+        const body=JSON.parse(raw),session=String(body.session||'');
+        if(!/^[a-f0-9-]{36}$/i.test(session))return reply({error:'Invalid address session'},400);
+        const limit=await env.ADDRESS_LOOKUP_LIMITER.limit({key:info.store});
+        if(!limit.success)return reply({error:'Address lookup busy'},429);
+        const headers={'X-Goog-Api-Key':env.GOOGLE_PLACES_API_KEY,'Content-Type':'application/json'};
+        if(body.action==='suggest'){
+          const input=String(body.input||'').trim();
+          if(input.length<5||input.length>180||!/[0-9]/.test(input)||/[@\r\n]/.test(input))
+            return reply({enabled:true,suggestions:[]});
+          const res=await fetch('https://places.googleapis.com/v1/places:autocomplete',{
+            method:'POST',redirect:'error',signal:AbortSignal.timeout(4500),
+            headers:{...headers,'X-Goog-FieldMask':'suggestions.placePrediction.placeId,suggestions.placePrediction.text.text'},
+            body:JSON.stringify({input,sessionToken:session,includedRegionCodes:['us'],languageCode:'en',includedPrimaryTypes:['street_address','premise','subpremise']})});
+          if(!res.ok)return reply({error:'Address lookup unavailable'},502);
+          const json=await res.json();
+          return reply({enabled:true,suggestions:(json.suggestions||[]).map(x=>x.placePrediction)
+            .filter(x=>/^[A-Za-z0-9_-]{1,200}$/.test(x?.placeId||'')&&typeof x?.text?.text==='string')
+            .slice(0,5).map(x=>({id:x.placeId,label:x.text.text.slice(0,300)}))});
+        }
+        if(body.action==='details'){
+          const id=String(body.id||'');
+          if(!/^[A-Za-z0-9_-]{1,200}$/.test(id))return reply({error:'Invalid address selection'},400);
+          const res=await fetch('https://places.googleapis.com/v1/places/'+encodeURIComponent(id)+'?sessionToken='+encodeURIComponent(session)+'&languageCode=en',{
+            method:'GET',redirect:'error',signal:AbortSignal.timeout(4500),
+            headers:{...headers,'X-Goog-FieldMask':'addressComponents'}});
+          if(!res.ok)return reply({error:'Address lookup unavailable'},502);
+          const json=await res.json(),parts=json.addressComponents||[];
+          const get=(type,short=false)=>String(parts.find(p=>p.types?.includes(type))?.[short?'shortText':'longText']||'').slice(0,150);
+          const street=[get('street_number'),get('route')].filter(Boolean).join(' ');
+          const city=get('locality')||get('postal_town')||get('sublocality_level_1');
+          const state=get('administrative_area_level_1',true),zip=get('postal_code'),unit=get('subpremise');
+          if(get('country',true)!=='US'||!get('street_number')||!get('route')||!city||!/^[A-Z]{2}$/.test(state)||!/^\d{5}$/.test(zip))
+            return reply({error:'Incomplete street address; enter manually'},422);
+          return reply({address:{street,city,state,zip,unit}});
+        }
+        return reply({error:'Invalid address lookup'},400);
+      }catch{return reply({error:'Address lookup unavailable'},502);}
+    }
     // US ZIP city/state suggestion; the upstream service receives ZIP only.
     if(u.pathname==='/proxy/zip' && req.method==='GET') {
       const proxy=await proxyCheck(u,env);
