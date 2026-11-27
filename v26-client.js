@@ -285,6 +285,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         intent_id:d.intent_id,amount_cents:d.amount_cents,
         payment_locked:tokenAttempted});
       sendWhopBilling();
+      if(!tokenAttempted){setStatus('');setPaymentHint('');}
     });
     window.addEventListener('message',event=>{
       if(event.origin!==whopFrameOrigin||
@@ -572,7 +573,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       else if (!data.payment_reconciliation_ready)
         status.textContent='Shopify shipping, tax, duties or discounts have not reconciled; payment remains unavailable.';
       else if(data.whop_test_reason==='CHECKOUT_REQUIRES_EXACT_SAVED_INTENT')
-        status.textContent='Shopify final quote verified. Verify this exact checkout intent to look up its saved Sandbox Plan; payment remains disabled.';
+        status.textContent='Preparing secure payment…';
       else if(data.whop_test_reason==='WHOP_EMBED_TEST_DISABLED')
         status.textContent='Whop Sandbox checkout is disabled for this store. Enable the embed test in /dashboard.';
       else if(data.whop_test_reason==='WHOP_PROFILE_DISABLED')
@@ -588,7 +589,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       setPaymentHint(data.total_estimated ?
         'Waiting for Shopify price verification. Complete the Shopify draft calculation and Whop Sandbox configuration if needed.' :
         !data.payment_reconciliation_ready ? 'Shipping, tax, duty and discount totals must reconcile before payment.' :
-        data.ready ? 'Verify the exact Shopify checkout intent. A Plan from another ci_ cannot be reused, even if the amount matches.' :
+        data.ready ? '' :
         'Choose a shipping method. Shopify will update the verified total automatically.');
     }
 
