@@ -143,7 +143,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     for(const el of billingFields.querySelectorAll('input,select'))el.required=!sameBilling.checked;
     if(lastQuote?.payment_reconciliation_ready)prepare.disabled=false;
     sendWhopBilling();
+    scheduleBillingIntent();
   });
+  billingFields?.addEventListener('input',scheduleBillingIntent);
+  billingFields?.addEventListener('change',scheduleBillingIntent);
   const explicitBilling=()=>({
     line1:val('#billing-line1').slice(0,250),
     line2:val('#billing-line2').slice(0,250),
@@ -164,6 +167,16 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       val('#billing-city')&&val('#billing-state')&&
       /^\\d{5}(?:-\\d{4})?$/.test(val('#billing-zip')));
   };
+  let billingPrepareTimer=null;
+  function scheduleBillingIntent(){
+    clearTimeout(billingPrepareTimer);
+    lastAutoPreparedQuoteKey=null;
+    billingPrepareTimer=setTimeout(()=>{
+      if(lastQuote?.payment_reconciliation_ready===true &&
+         lastQuote?.total_estimated===false && billingComplete() &&
+         !prepare.disabled)prepare.click();
+    },900);
+  }
   function complete(f) {
     return f.email.includes('@') && f.lastName && f.address1 && f.city && f.provinceCode && f.zip.length >= 3;
   }
@@ -505,7 +518,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       // Verified quotes automatically prepare their one-time Shopify ci_.
       // No charge occurs here; only the separately verified Whop plan can
       // mount genuine provider card fields. Never auto-retry unknown outcomes.
-      if(!prepare.disabled && data.payment_reconciliation_ready===true &&
+      if(!prepare.disabled && billingComplete() && data.payment_reconciliation_ready===true &&
          data.total_estimated===false && !(data.quote_blockers||[]).length){
         const verifiedKey=JSON.stringify({total:data.total_cents,
           buyer:{...fieldData(),...billingSnapshot()},shippingHandles:[...shippingHandles],
