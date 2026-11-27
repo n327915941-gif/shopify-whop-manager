@@ -22,6 +22,8 @@ assert.equal(ok.payload.initial_price,64.99);
 assert.equal(ok.payload.metadata.shopify_intent_id,intentId);
 assert.equal(ok.payload.account_id,profile.account_id);
 assert.equal(ok.safe_to_charge,false);
+assert.equal(ok.payload.stock,1);
+assert.equal(ok.payload.unlimited_stock,false);
 assert.equal(ok.shopify_order_created,false);
 assert.equal(run({record:{...record,state:'checkout_preparing'}}).ok,false);
 assert.equal(run({record:{...record,total_cents:6498}}).ok,false);
@@ -35,7 +37,8 @@ const variant={
  id:'plan_Test123',account:{id:profile.account_id},product:{id:profile.product_id},
  billing_type:'one_time',release_method:'buy_now',currency:'usd',
  initial_price:64.99,initial_price_due:{amount:'64.99',currency:'usd'},
- renewal_price:0,visibility:'hidden',metadata:{...ok.payload.metadata}
+ renewal_price:0,visibility:'hidden',stock:1,unlimited_stock:false,
+ allow_multiple_quantity:false,metadata:{...ok.payload.metadata}
 };
 const verified=verifySandboxVariantResponse(variant,ok);
 assert.equal(verified.ok,true);
