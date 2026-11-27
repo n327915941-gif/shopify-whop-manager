@@ -602,19 +602,69 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    else if((entries||[]).length===1) accountIdSelect.value=entries[0].id;
    displayInventory();
  }
- async function refreshCredentialInventory(){
+ async function refreshCredentialInventory(snapshot=null){
    if($('accounts').hidden)return;
    registryStatus.textContent='正在读取已配置字段…';
    try {
-     const res=await fetch('/admin/credentials/inventory',{
-       cache:'no-store',headers:{Authorization:'Bearer '+getToken()}});
-     if(!res.ok)throw Error('Unauthorized');
-     inventory=await res.json();
+     if(Array.isArray(snapshot?.stores)&&Array.isArray(snapshot?.whops))inventory=snapshot;
+     else {
+       const res=await fetch('/admin/credentials/inventory',{
+         cache:'no-store',headers:{Authorization:'Bearer '+getToken()}});
+       if(!res.ok)throw Error('Unauthorized');
+       inventory=await res.json();
+     }
      updateAccountOptions();
    }catch{
      inventory=null;accountSelect.replaceChildren();fieldOutput.replaceChildren();
      registryStatus.textContent='无法读取密钥状态，请确认管理员已登录';
    }
+ }
+ // After a write, confirm the exact deployed revision, not merely HTTP 200
+ // from Cloudflare. Read-only polling never repeats a mutation.
+ let credentialSyncActive=false;
+ async function syncCredentialViews(kind,id,result,notify){
+   credentialSyncActive=true;
+   try{
+     const delays=[0,300,700,1200,2000,3000,4000,5000,6000,8000];
+     let confirmed=null;
+     for(const delay of delays){
+       if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+       if($('accounts').hidden||!getToken())return false;
+       notify('Cloudflare 已接受操作，正在自动确认新配置…');
+       try{
+         const r=await fetch('/admin/credentials/inventory',{cache:'no-store',
+           headers:{Authorization:'Bearer '+getToken()},signal:AbortSignal.timeout(5000)});
+         if(r.status===401||r.status===403)break;
+         if(!r.ok)continue;
+         const data=await r.json();
+         const entries=kind==='shopify'?data.stores:data.whops;
+         if(!Array.isArray(entries))continue;
+         const entry=entries.find(x=>x.id===id);
+         if(result.deleted===true?!entry:!!entry&&typeof result.expected_revision==='string'&&entry.revision===result.expected_revision){
+           confirmed=data;break;
+         }
+       }catch{}
+     }
+     if(!confirmed){
+       notify('Cloudflare 已接受操作，但尚未确认新配置生效。请稍后刷新配置核对，勿重复提交。');
+       v114Toast('配置尚未确认生效，请勿重复提交','warning');
+       return false;
+     }
+     // All configuration-derived views share the same verified snapshot.
+     const asConfig=entries=>entries.map(e=>({id:e.id,name:e.name,...Object.fromEntries(
+       Object.entries(e.fields||{}).filter(([,v])=>Object.hasOwn(v,'value')).map(([k,v])=>[k,v.value]))}));
+     const configSnapshot={stores:asConfig(confirmed.stores),whops:asConfig(confirmed.whops)};
+     await refreshCredentialInventory(confirmed);
+     await Promise.all([v108Load(confirmed),refreshBindings(configSnapshot),loadThemeStores(configSnapshot),loadSandboxStores(configSnapshot)]);
+     const syncOutput=$('v29syncOutput');
+     if(syncOutput?.textContent.trim()){
+       syncOutput.textContent='账户配置已更新，正在重新读取付款接入状态…';
+       $('v29checkSync').click();
+     }
+     notify('已确认新配置生效，账户与关联列表已自动更新。');
+     v114Toast('配置已生效，页面已同步','success');
+     return true;
+   }finally{credentialSyncActive=false;}
  }
  $('v27id').addEventListener('change',()=>{
    accountSelect.value=$('v27id').value;
@@ -642,6 +692,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    }
  }
  $('v27save').addEventListener('click',async()=>{
+   if(credentialSyncActive)return;
    const id=$('v27id').value.trim(),confirm=$('v27confirm').value.trim(),key=$('v27field').value;
    let value=$('v27keyvalue').value;
    if(!id||id!==confirm){$('v27message').textContent='两次账户 ID 不一致';v114Toast($('v27message').textContent,'error');return;}
@@ -670,9 +721,12 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        cache:'no-store',body:JSON.stringify({kind:$('v27kind').value,id,confirm,patch:{[key]:value}})
      });
      const data=await response.json();
-     $('v27message').textContent=response.ok&&data.success!==false?'保存请求成功。请重新测试对应店铺连接。':(data.error||'保存失败');
-     v114Toast(response.ok&&data.success!==false?'修改保存成功：'+id+' · '+key:'修改保存失败：'+(data.error||'请求失败'),response.ok&&data.success!==false?'success':'error');
-     if(response.ok)await refreshCredentialInventory();
+     if(response.ok&&data.success===true){
+       await syncCredentialViews($('v27kind').value,id,data,message=>{$('v27message').textContent=message;});
+     }else{
+       $('v27message').textContent=data.error||'保存失败';
+       v114Toast('修改保存失败：'+(data.error||'请求失败'),'error');
+     }
    }catch{
      $('v27message').textContent='网络异常，无法确认是否保存，请先在 Cloudflare 后台核查，勿反复提交。';v114Toast($('v27message').textContent,'warning');
    }finally{
@@ -790,14 +844,14 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  }
  $('v108Kind').addEventListener('change',v108Draw);v108Draw();
  let v108Writable=false;
- async function v108Load(){
+ async function v108Load(snapshot=null){
    const output=$('v110Shopify'),whopOutput=$('v110Whop'),linksOutput=$('v110Associations');
    for(const element of [output,whopOutput,linksOutput])element.replaceChildren();
    output.textContent='读取账户中…';
    if($('accounts').hidden)return;
    try{
      const [inventoryRes,statusRes]=await Promise.all([
-       fetch('/admin/credentials/inventory',{headers:{Authorization:'Bearer '+getToken()},cache:'no-store'}),
+       Array.isArray(snapshot?.stores)&&Array.isArray(snapshot?.whops)?Promise.resolve(new Response(JSON.stringify(snapshot))):fetch('/admin/credentials/inventory',{headers:{Authorization:'Bearer '+getToken()},cache:'no-store'}),
        fetch('/admin/credentials/status',{headers:{Authorization:'Bearer '+getToken()},cache:'no-store'})
      ]);
      if(!inventoryRes.ok||!statusRes.ok)throw Error('读取失败');
@@ -844,6 +898,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          remove.disabled=!v108Writable || val('enabled')!==false || usedByStore;
          remove.title=usedByStore?'已绑定 Shopify 店铺，请先解除关联':val('enabled')!==false?'请先停用账户':'';
          remove.addEventListener('click',async()=>{
+           if(credentialSyncActive)return;
            const exact='DELETE '+entry.id;
            const typed=prompt('危险操作：此操作会从加密配置删除 '+entry.id+
              '。请输入 '+exact+' 确认：');
@@ -855,10 +910,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
                body:JSON.stringify({kind,id:entry.id,confirm:entry.id,acknowledge:exact})});
              const result=await res.json();
-             $('v108Feedback').textContent=res.ok?'删除已提交到 Cloudflare。请刷新账户清单确认。':
-               v111CloudflareError(result);
-             v114Toast(res.ok&&result.success!==false?'账户删除成功：'+entry.id:'账户删除失败：'+v111CloudflareError(result),res.ok&&result.success!==false?'success':'error');
-             if(res.ok){await v108Load();await refreshCredentialInventory();}
+             if(res.ok&&result.success===true)await syncCredentialViews(kind,entry.id,result,message=>{$('v108Feedback').textContent=message;});
+             else{$('v108Feedback').textContent=v111CloudflareError(result);v114Toast($('v108Feedback').textContent,'error');}
            }catch{$('v108Feedback').textContent='删除结果不确定，请先刷新账户清单，勿重复操作。';v114Toast($('v108Feedback').textContent,'warning');}
            finally{remove.disabled=!v108Writable || val('enabled')!==false || usedByStore;}
          });
@@ -903,6 +956,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        };
        select.addEventListener('change',updateSave);updateSave();
        save.addEventListener('click',async()=>{
+         if(credentialSyncActive)return;
          const next=select.value;
          const target=whops.find(w=>w.id===next);
          if(!target||(next===current&&!needsSync()))return;
@@ -921,10 +975,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                patch:{whop_profile:next}})
            });
            const body=await res.json();
-           notice.textContent=res.ok?'关联与目标账户 Plan ID 已同步保存；下一步验证 Whop Plan API。':
-             (v111CloudflareError(body));
-           v114Toast(res.ok&&body.success!==false?'关联与 Plan ID 已保存：'+store.id+' → '+next:'关联保存失败：'+v111CloudflareError(body),res.ok&&body.success!==false?'success':'error');
-           if(res.ok){await v108Load();await refreshBindings();}
+           if(res.ok&&body.success===true)await syncCredentialViews('shopify',store.id,body,message=>{notice.textContent=message;$('v108Feedback').textContent=message;});
+           else{notice.textContent=v111CloudflareError(body);v114Toast(notice.textContent,'error');}
          }catch{notice.textContent='保存状态未知，请刷新核对后再操作。';v114Toast(notice.textContent,'warning');}
          finally{updateSave();}
        });
@@ -940,7 +992,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  }
  $('v108Reload').addEventListener('click',v108Load);
  $('v108Add').addEventListener('click',async()=>{
-   if(!v108Writable)return;
+   if(!v108Writable||credentialSyncActive)return;
    const kind=$('v108Kind').value,id=$('v108Id').value.trim();
    const patch={name:$('v108Name').value.trim(),note:$('v108Note').value.trim(),enabled:false};
    for(const input of $('v108Inputs').querySelectorAll('input[data-field]')){
@@ -957,13 +1009,11 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
        body:JSON.stringify({kind,id,confirm:id,create:true,patch})});
      const data=await res.json();
-     $('v108Feedback').textContent=res.ok?'账户已保存（默认停用），请测试连接并手动启用。':v111CloudflareError(data);
-     v114Toast(res.ok&&data.success!==false?'账户创建成功：'+id+'（默认停用）':'账户创建失败：'+v111CloudflareError(data),res.ok&&data.success!==false?'success':'error');
-     if(res.ok){
+     if(res.ok&&data.success===true){
        for(const input of $('v108Inputs').querySelectorAll('input'))input.value='';
        $('v108Id').value='';$('v108Name').value='';$('v108Note').value='';
-       await v108Load();await refreshCredentialInventory();
-     }
+       await syncCredentialViews(kind,id,data,message=>{$('v108Feedback').textContent=message;});
+     }else{$('v108Feedback').textContent=v111CloudflareError(data);v114Toast($('v108Feedback').textContent,'error');}
    }catch{$('v108Feedback').textContent='保存状态未知，请先刷新账户清单，勿重复创建。';v114Toast($('v108Feedback').textContent,'warning');}
    finally{$('v108Add').disabled=!v108Writable;}
  });
@@ -992,13 +1042,13 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    '<div id="themeCompatibilityResult" role="status" aria-live="polite"></div>';
  $('accounts').insertBefore(themeSection,syncSection);
  const themeSelect=$('themeCompatibilityStore'),themeOutput=$('themeCompatibilityResult');
- async function loadThemeStores(){
+ async function loadThemeStores(snapshot=null){
    if($('accounts').hidden)return;
    const selected=themeSelect.value;
    try{
-     const r=await fetch('/admin/config',{cache:'no-store',headers:{Authorization:'Bearer '+getToken()}});
-     if(!r.ok)throw Error('读取失败');
-     const data=await r.json();
+     const r=Array.isArray(snapshot?.stores)?null:await fetch('/admin/config',{cache:'no-store',headers:{Authorization:'Bearer '+getToken()}});
+     if(r&&!r.ok)throw Error('读取失败');
+     const data=r?await r.json():snapshot;
      themeSelect.replaceChildren();
      for(const store of (data.stores||[]).filter(x=>x.enabled)){
        const option=document.createElement('option');option.value=store.id;option.textContent=store.name+' · '+store.domain;themeSelect.append(option);
@@ -1140,15 +1190,15 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    el.textContent=text;el.style.fontWeight=weight?'600':'400';
    return el;
  };
- async function refreshBindings(){
+ async function refreshBindings(snapshot=null){
    if($('accounts').hidden)return;
    bindingStatus.textContent='正在读取店铺关联…';
    bindingList.replaceChildren();
    try{
-     const response=await fetch('/admin/config',{cache:'no-store',
+     const response=Array.isArray(snapshot?.stores)?null:await fetch('/admin/config',{cache:'no-store',
       headers:{Authorization:'Bearer '+getToken()}});
-     if(!response.ok)throw Error('读取关联失败');
-     const data=await response.json();
+     if(response&&!response.ok)throw Error('读取关联失败');
+     const data=response?await response.json():snapshot;
      if(!Array.isArray(data.stores)||!Array.isArray(data.whops))
        throw Error('配置格式不正确');
      const whops=data.whops.filter(x=>typeof x.id==='string'&&x.id.length);
@@ -1554,15 +1604,15 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  const revoke=()=>{allowedPayment='';createBtn.disabled=true;};
  paymentInput.addEventListener('input',revoke);
  storePick.addEventListener('change',revoke);
- async function loadSandboxStores(){
+ async function loadSandboxStores(snapshot=null){
    if($('accounts').hidden)return;
    revoke();
    storePick.replaceChildren();
    try{
-     const res=await fetch('/admin/config',{
+     const res=Array.isArray(snapshot?.stores)?null:await fetch('/admin/config',{
        headers:{Authorization:'Bearer '+getToken()},cache:'no-store'});
-     if(!res.ok)throw Error();
-     const data=await res.json();
+     if(res&&!res.ok)throw Error();
+     const data=res?await res.json():snapshot;
      const sandbox=new Set((data.whops||[]).filter(w=>w.sandbox===true).map(w=>w.id));
      for(const s of data.stores||[]){
        if(s.enabled!==true || !sandbox.has(s.whop_profile))continue;
