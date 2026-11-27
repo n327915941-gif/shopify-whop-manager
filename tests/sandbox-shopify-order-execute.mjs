@@ -21,7 +21,7 @@ const variant={id:'plan_Test',account:{id:'biz_Test'},product:{id:'prod_Test'},b
 const payment={id:paymentId,account_id:'biz_Test',product_id:'prod_Test',variant_id:'plan_Test',status:'paid',substatus:'succeeded',paid_at:'2026-11-27T00:00:00Z',
   presentment_total:{amount:'71.99',currency:'usd'},presentment_refunded_amount:{amount:'0.00',currency:'usd'},refunded_at:null,auto_refunded:false};
 const orderId='gid://shopify/Order/123';
-function fixture({recordOverride={},badReadback=false,badTaxReadback=false,badItemsReadback=false,failCreate=false,casConflict=false}={}){
+function fixture({recordOverride={},badReadback=false,badTaxReadback=false,badItemsReadback=false,failCreate=false,casConflict=false,expectedBilling=null}={}){
   let ledger={...record,...recordOverride},digest='d0',writes=0,creates=0,calls=0;
   const fetcher=async(url,opt={})=>{
     calls++;
@@ -48,6 +48,13 @@ function fixture({recordOverride={},badReadback=false,badTaxReadback=false,badIt
       if(ledger.tax_cents)assert.deepEqual(variables.order.taxLines,[{title:'Ohio sales tax',rate:'0.05',priceSet:{shopMoney:{amount:'1.00',currencyCode:'USD'}}}]);
       if(ledger.discount_cents)assert.deepEqual(variables.order.discountCode,{itemFixedDiscountCode:{
         code:'SAVE5',amountSet:{shopMoney:{amount:'5.00',currencyCode:'USD'}}}});
+      assert.deepEqual(variables.order.lineItems.map(x=>({variantId:x.variantId,quantity:x.quantity,amount:x.priceSet.shopMoney.amount})),
+        ledger.line_price_snapshot.items.map(x=>({variantId:'gid://shopify/ProductVariant/'+x.variantId,quantity:x.quantity,amount:(x.unit_price_cents/100).toFixed(2)})));
+      if(expectedBilling){
+        assert.equal(variables.order.billingAddress.address1,expectedBilling);
+        assert.equal(variables.order.shippingAddress.address1,'100 Example Road');
+        assert.notEqual(variables.order.billingAddress.address1,variables.order.shippingAddress.address1);
+      }
       if(failCreate)return new Response('',{status:500});
       return Response.json({data:{orderCreate:{order:{id:orderId},userErrors:[]}}});
     }
@@ -56,8 +63,8 @@ function fixture({recordOverride={},badReadback=false,badTaxReadback=false,badIt
       totalTaxSet:{shopMoney:{amount:badTaxReadback?'9.99':(ledger.tax_cents/100).toFixed(2),currencyCode:'USD'}},
       totalDiscountsSet:{shopMoney:{amount:(ledger.discount_cents/100).toFixed(2),currencyCode:'USD'}},
       totalShippingPriceSet:{shopMoney:{amount:(ledger.shipping_cents/100).toFixed(2),currencyCode:'USD'}},
-      lineItems:{nodes:[{variant:{id:'gid://shopify/ProductVariant/123'},quantity:badItemsReadback?2:1,
-        originalUnitPriceSet:{shopMoney:{amount:'56.99',currencyCode:'USD'}}}]},
+      lineItems:{nodes:ledger.line_price_snapshot.items.map((x,i)=>({variant:{id:'gid://shopify/ProductVariant/'+x.variantId},quantity:badItemsReadback&&i===0?x.quantity+1:x.quantity,
+        originalUnitPriceSet:{shopMoney:{amount:(x.unit_price_cents/100).toFixed(2),currencyCode:'USD'}}}))},
       metafield:{value:paymentId}}}});
     throw Error('unexpected query');
   };
@@ -112,6 +119,22 @@ const both=fixture({recordOverride:{discount_cents:500,tax_cents:100,total_cents
     code:'SAVE5',amount_cents:500,variant_id:'123'}}});
 assert.equal((await run(args,both.fetcher)).ok,true);
 assert.equal(both.stats().creates,1);
+const multiItems=[{variantId:'123',quantity:2},{variantId:'456',quantity:1}];
+const multi=fixture({recordOverride:{items:multiItems,subtotal_cents:13898,total_cents:15398,
+  variant_amount_cents:15398,payment_amount_cents:15398,
+  line_price_snapshot:{source:'shopify_storefront_cart_line_cost',subtotal_cents:13898,items:[
+    {variantId:'123',quantity:2,unit_price_cents:5699,subtotal_cents:11398},
+    {variantId:'456',quantity:1,unit_price_cents:2500,subtotal_cents:2500}]}}});
+assert.equal((await run(args,multi.fetcher)).ok,true);
+assert.equal(multi.stats().creates,1);
+assert.equal((await run(args,multi.fetcher)).reused,true);
+assert.equal(multi.stats().creates,1);
+const alternate=fixture({expectedBilling:'200 Billing Road',recordOverride:{
+  sealed_customer:await sealCheckoutCustomer(env,hash,{...customer,billingSameAsShipping:false,
+    billingName:'Sandbox Payer',billingAddress1:'200 Billing Road',billingAddress2:'',
+    billingCity:'Cleveland',billingProvinceCode:'OH',billingZip:'44101'})}});
+assert.equal((await run(args,alternate.fetcher)).ok,true);
+assert.equal(alternate.stats().creates,1);
 const disabled=fixture();
 assert.equal((await run({...args,env:{}},disabled.fetcher)).ok,false);
 assert.equal(disabled.stats().calls,0);
