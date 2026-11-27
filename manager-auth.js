@@ -1,0 +1,87 @@
+// Password login and recovery are independent of the original ADMIN_TOKEN.
+// The original high-entropy token remains the emergency recovery credential.
+import {credentialWriteReady} from './v27-secrets.js';
+const enc=new TextEncoder();
+const hex=bytes=>Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
+const unhex=s=>Uint8Array.from(s.match(/../g)||[],v=>parseInt(v,16));
+const now=()=>Math.floor(Date.now()/1000);
+const random=n=>hex(crypto.getRandomValues(new Uint8Array(n)));
+const same=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let v=0;for(let i=0;i<a.length;i++)v|=a.charCodeAt(i)^b.charCodeAt(i);return v===0;};
+const rootReady=env=>typeof env.ADMIN_TOKEN==='string'&&env.ADMIN_TOKEN.length>=32;
+const verifier=env=>typeof env.ADMIN_PASSWORD_VERIFIER==='string'&&/^v1:[0-9a-f]{32}:[0-9a-f]{64}$/.test(env.ADMIN_PASSWORD_VERIFIER)?env.ADMIN_PASSWORD_VERIFIER:null;
+async function mac(env,message){
+ const key=await crypto.subtle.importKey('raw',enc.encode(env.ADMIN_TOKEN),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ return hex(await crypto.subtle.sign('HMAC',key,enc.encode(message)));
+}
+export async function isRecoveryToken(env,value){
+ if(!rootReady(env)||typeof value!=='string'||value.length>512)return false;
+ return same(await mac(env,'root:'+value),await mac(env,'root:'+env.ADMIN_TOKEN));
+}
+async function derive(password,salt){
+ const key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);
+ return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:unhex(salt),iterations:600000},key,256));
+}
+async function passwordMatches(env,password){
+ const saved=verifier(env);
+ if(!saved||typeof password!=='string'||password.length<12||password.length>128)return false;
+ const [,salt,hash]=saved.split(':');
+ return same(await derive(password,salt),hash);
+}
+export async function verifyManagerSession(env,value){
+ const saved=verifier(env);
+ if(!rootReady(env)||!saved||typeof value!=='string')return false;
+ const match=/^mgr1\.(\d{1,12})\.([0-9a-f]{32})\.([0-9a-f]{64})$/.exec(value);
+ if(!match)return false;
+ const exp=Number(match[1]),time=now();
+ if(exp<=time||exp>time+43200)return false;
+ return same(match[3],await mac(env,'manager-session:'+saved+':'+match[1]+':'+match[2]));
+}
+async function session(env){
+ const saved=verifier(env),exp=String(now()+43200),nonce=random(16);
+ return 'mgr1.'+exp+'.'+nonce+'.'+await mac(env,'manager-session:'+saved+':'+exp+':'+nonce);
+}
+async function limited(req,env){
+ // Fail closed if the existing Worker rate limiter is not configured.
+ if(typeof env.ADDRESS_LOOKUP_LIMITER?.limit!=='function')return true;
+ try{
+   const ip=req.headers.get('CF-Connecting-IP')||'unknown';
+   const [perIp,global]=await Promise.all([
+    env.ADDRESS_LOOKUP_LIMITER.limit({key:'manager-auth-ip:'+ip}),
+    env.ADDRESS_LOOKUP_LIMITER.limit({key:'manager-auth-global'})
+   ]);
+   return !perIp.success||!global.success;
+ }catch{return true;}
+}
+const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+export async function managerAuth(req,env,operation,requestFetch=fetch){
+ if(!rootReady(env))return response({error:'Authentication unavailable'},503);
+ if(req.method!=='POST')return response({error:'Method not allowed'},405);
+ if(req.headers.get('Origin')&&req.headers.get('Origin')!==new URL(req.url).origin)return response({error:'Origin denied'},403);
+ if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return response({error:'JSON required'},415);
+ if(await limited(req,env))return response({error:'Too many attempts or rate limiter unavailable'},429);
+ let b;
+ try{const raw=await req.text();if(raw.length>4096)throw Error('large');b=JSON.parse(raw);}catch{return response({error:'Invalid request'},400);}
+ if(!b||typeof b!=='object'||Array.isArray(b))return response({error:'Invalid request'},400);
+ if(operation==='login'){
+   if(!await passwordMatches(env,b.password))return response({error:'密码错误或尚未设置日常密码'},401);
+   return response({session_token:await session(env),expires_in:43200});
+ }
+ if(operation!=='change'&&operation!=='recover')return response({error:'Unknown operation'},404);
+ if(!credentialWriteReady(env))return response({error:'Cloudflare 安全保存权限未配置'},503);
+ const recovery=await isRecoveryToken(env,b.proof);
+ if(!recovery&&(operation==='recover'||!await verifyManagerSession(env,(req.headers.get('Authorization')||'').replace(/^Bearer /,''))||!await passwordMatches(env,b.proof)))
+   return response({error:'当前密码或恢复凭据错误'},401);
+ if(typeof b.new_password!=='string'||b.new_password.length<12||b.new_password.length>128||!b.new_password.trim()||await isRecoveryToken(env,b.new_password))
+   return response({error:'新密码需要 12–128 个字符，且不能使用恢复令牌'},400);
+ const salt=random(16),saved='v1:'+salt+':'+await derive(b.new_password,salt);
+ try{
+   const r=await requestFetch('https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/whop-to-shopify/secrets',{
+     method:'PUT',redirect:'error',signal:AbortSignal.timeout(15000),
+     headers:{Authorization:'Bearer '+env.CLOUDFLARE_MANAGEMENT_TOKEN,'Content-Type':'application/json'},
+     body:JSON.stringify({name:'ADMIN_PASSWORD_VERIFIER',type:'secret_text',text:saved})
+   });
+   const result=await r.json();
+   if(!r.ok||result?.success!==true)return response({error:'Cloudflare 未接受密码更新',http_status:r.status},502);
+ }catch{return response({error:'密码保存结果未知；请先尝试新密码或使用恢复令牌'},502);}
+ return response({accepted:true,propagation_verified:false,recovery_token_preserved:true});
+}
