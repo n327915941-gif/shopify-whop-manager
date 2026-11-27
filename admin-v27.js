@@ -1224,9 +1224,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
              return response.json();
            };
            const suffix='?id='+encodeURIComponent(store.id);
-           const [accountResult,planResult]=await Promise.allSettled([
+           const [accountResult,planResult,componentResult]=await Promise.allSettled([
              read('/admin/production-preflight'+suffix),
-             read('/admin/whop-plan-check'+suffix)
+             read('/admin/whop-plan-check'+suffix),
+             read('/admin/payment-element-preview-link?mode=production_preview&store_id='+encodeURIComponent(store.id))
            ]);
            try{
              if(run!==previewGeneration||$('accounts').hidden||getToken()!==adminToken){panel.replaceChildren();panel.hidden=true;return;}
@@ -1271,6 +1272,19 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                  }
                }catch{}
              }else line('本店正式收银链接','未通过正式账户及 Plan 链接验证');
+             const component=componentResult.status==='fulfilled'?componentResult.value:null;
+             if(component?.ok===true&&component.environment==='production'&&component.payment_submission_enabled===false){
+               try{
+                 const url=new URL(component.preview_url);
+                 if(url.origin==='https://whop-payment-element-preview.n327915941.workers.dev'&&url.pathname==='/'&&
+                   url.searchParams.get('production_preview')==='1'&&!url.searchParams.has('embed')&&!url.searchParams.has('parent_origin')){
+                   const qa=document.createElement('a');qa.href=url.href;qa.target='_blank';qa.rel='noopener noreferrer';
+                   qa.textContent='测试本店正式账户的真实 Whop 信用卡组件（禁止付款）';
+                   const p=document.createElement('p');p.append(qa);panel.append(p);
+                   line('Production 组件','入口已生成；浏览器实际加载尚需验证');
+                 }
+               }catch{}
+             }else line('Production 组件','未能生成正式账户专属显示测试链接');
              const demo=document.createElement('a');demo.href='https://whop.com/network/components/checkout/';demo.target='_blank';demo.rel='noopener noreferrer';demo.textContent='打开 Whop 官方无扣款组件预览';
              const guide=document.createElement('a');guide.href='https://docs.whop.com/third-party-integrations/lasso';guide.target='_blank';guide.rel='noopener noreferrer';guide.textContent='查看 Whop 官方 Shopify 接入指引';
              const links=document.createElement('p');links.append(demo,document.createTextNode(' · '),guide);panel.append(links);
