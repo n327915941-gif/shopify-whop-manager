@@ -37,6 +37,17 @@ try{
   if(await page.locator('.v27-steps').count())fail('CUSTOM_CHECKOUT_STEPS_NOT_REMOVED');
   if(!await page.locator('.checkout-theme-header-row nav a').count())fail('THEME_NAVIGATION_NOT_AVAILABLE');
   if(await page.locator('.checkout-theme-header-row a[href="/cart"]').count()!==1)fail('THEME_CART_LINK_NOT_AVAILABLE');
+  if(await page.locator('.checkout-theme-cart-count').textContent()!=='3')fail('THEME_CART_COUNT_MISMATCH');
+  if(await page.locator('.checkout-theme-header-row .checkout-theme-icon svg').count()!==3)fail('THEME_ACTION_ICONS_MISSING');
+  const brandBox=await page.locator('.checkout-theme-brand').boundingBox();
+  const searchBox=await page.locator('.checkout-theme-search').boundingBox();
+  const actionsBox=await page.locator('.checkout-theme-actions').boundingBox();
+  const navBox=await page.locator('.checkout-theme-header-row nav').boundingBox();
+  if(!brandBox||!searchBox||!actionsBox||!navBox||
+     Math.abs(brandBox.x+brandBox.width/2-640)>15||
+     searchBox.x>=brandBox.x||actionsBox.x<=brandBox.x||
+     navBox.y<brandBox.y+brandBox.height)fail('THEME_TWO_ROW_LAYOUT_MISMATCH');
+
   await page.screenshot({path:'checkout-theme-header-desktop.png'});
   await page.setViewportSize({width:390,height:844});
   if(!await page.locator('.checkout-theme-brand').isVisible())fail('MOBILE_THEME_BRAND_NOT_VISIBLE');
