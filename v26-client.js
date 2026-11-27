@@ -457,15 +457,19 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         if(value!==null&&value!==undefined)node.textContent=String(value);
         if(parent)parent.append(node);return node;
       };
-      const price=c=>Number.isSafeInteger(c)?'USD $'+(c/100).toFixed(2):'Not available';
+      const price=c=>Number.isSafeInteger(c)?(c<0?'−':'')+'USD $'+(Math.abs(c)/100).toFixed(2):'Not available';
       const root=make('main');root.id='whop-order-confirmation';root.tabIndex=-1;
       root.style.cssText='max-width:1040px;margin:32px auto;padding:0 22px 48px;color:#172b3e;font:14px/1.55 system-ui,sans-serif';
-      const heading=make('h1','Thank you for your order!',root);heading.style.fontSize='26px';
-      make('p','Order '+(receipt?.order_name||result.order_reference),root);
-      make('p','Your payment is verified and your order is confirmed.',root);
-      make('p','Sandbox test order — no real charge or fulfillment.',root);
+      const success=make('section',null,root);success.setAttribute('aria-label','Order confirmed');
+      success.style.cssText='display:flex;align-items:flex-start;gap:16px;padding:22px;background:#f1faf5;border:1px solid #cfe9d9;border-radius:14px';
+      const check=make('span','✓',success);check.setAttribute('aria-hidden','true');check.style.cssText='display:grid;place-items:center;width:48px;height:48px;flex:0 0 48px;background:#16834e;border-radius:50%;color:#fff;font-size:27px;font-weight:700';
+      const headline=make('div',null,success);headline.style.cssText='min-width:0;flex:1';
+      const reference=make('p','Order '+(receipt?.order_name||result.order_reference),headline);reference.style.cssText='font-size:13px;color:#39634a;margin:0 0 4px';
+      const heading=make('h1','Thank you for your order!',headline);heading.style.cssText='font-size:clamp(21px,3vw,27px);line-height:1.25;margin:0 0 8px;color:#134c32';
+      make('p','Your payment is verified and your order is confirmed.',headline).style.margin='0';
+      make('p','Sandbox test order — no real charge or fulfillment.',root).style.cssText='font-size:12px;color:#626262;margin:12px 0';
       if(result.cart_updated===false)make('p','Your order is confirmed. Your cart could not be updated automatically; please review it before ordering again.',root);
-      const grid=make('div',null,root);grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px;margin:24px 0';
+      const grid=make('div',null,root);grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));align-items:start;gap:20px;margin:24px 0';
       const panel=title=>{const el=make('section',null,grid);el.style.cssText='border:1px solid #d9e2ea;border-radius:12px;padding:20px;min-width:0';make('h2',title,el).style.fontSize='18px';return el;};
       const details=panel('Order details');
       const address=(title,a)=>{make('h3',title,details);if(!a){make('p','Not available',details);return;}[a.name,a.address1,a.address2,[a.city,a.province,a.zip].filter(Boolean).join(', '),a.country].filter(Boolean).forEach(line=>make('div',line,details));};
@@ -483,9 +487,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         if(typeof item.image==='string'&&item.image.startsWith('https://cdn.shopify.com/')){const img=make('img',null,row);img.src=item.image;img.alt='';img.width=56;img.height=56;img.style.objectFit='contain';}
         const info=make('div',null,row);info.style.flex='1';make('strong',item.title,info);make('div',item.variant,info);make('small','Quantity: '+(item.quantity??'—'),info);make('span',price(item.total_cents),row);
       }
-      const line=(label,c)=>{const row=make('div',null,summary);row.style.cssText='display:flex;justify-content:space-between;gap:8px;margin:12px 0';make('span',label,row);make('strong',price(c),row);};
+      const line=(label,c,grand=false)=>{const row=make('div',null,summary);row.style.cssText='display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:12px 0'+(grand?';border-top:1px solid #d9e2ea;padding-top:16px;font-size:20px;font-weight:700':'');make('span',label,row);make('strong',price(c),row);};
       if(receipt){line('Subtotal',receipt.subtotal_cents);line('Shipping',receipt.shipping_cents);line('Taxes',receipt.tax_cents);if(receipt.discount_cents>0)line('Discounts included',-receipt.discount_cents);}
-      line('Total paid',result.amount_cents);
+      line('Total paid',result.amount_cents,true);
       const back=make('a','Continue shopping',root);back.href='/';back.style.cssText='display:inline-block;background:#155a91;color:white;padding:13px 22px;border-radius:7px;text-decoration:none';
       make('p','Payment securely processed by Whop.',root);
       shell.replaceWith(root);root.focus();
@@ -498,7 +502,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           const url=new URL(location.href);
           url.pathname='/a/checkouts/proxy/sandbox-payment-status';
           const response=await fetch(url.pathname+url.search,{
-            method:'POST',credentials:'same-origin',cache:'no-store',
+            method:'POST',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(Math.max(1,Math.min(25000,deadline-Date.now()))),
             headers:{'Content-Type':'application/json'},
             body:JSON.stringify({intent_id:plan.intent,quote_proof:plan.proof})
           });
@@ -578,7 +582,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           const url=new URL(location.href);
           url.pathname='/a/checkouts/proxy/sandbox-payment-token';
           const response=await fetch(url.pathname+url.search,{
-            method:'POST',credentials:'same-origin',cache:'no-store',
+            method:'POST',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(60000),
             headers:{'Content-Type':'application/json'},
             body:JSON.stringify({intent_id:plan.intent,
               quote_proof:plan.proof,confirmation_token:token})
@@ -595,7 +599,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
             reason:result?.reason||null,
             payment_id:result?.ok===true?result.payment_id||null:null});
           if(result?.ok===true){showProgress('Verifying your payment…');void pollSettlement(plan);}
-          else hideProgress();
+          else if(result?.reason==='PAYMENT_OUTCOME_UNKNOWN_DO_NOT_RETRY'){
+            showProgress('Checking your payment status…');void pollSettlement(plan);
+          }else hideProgress();
         }
       })();
     });
