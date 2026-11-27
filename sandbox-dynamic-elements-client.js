@@ -24,6 +24,7 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
     current=null;mounted=false;btn.disabled=false;btn.style.display='none';
     const active=embed.querySelector('#shopify-cart-dynamic-whop-elements');
     if(active)embed.replaceChildren();
+    embed.style.display='';
     notice.textContent='Shopify details changed. Reverify final price and checkout intent.';
   };
   window.addEventListener('shopify-dynamic-quote-invalidated',clear);
@@ -39,6 +40,9 @@ export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw`<script id="sandbox-dy
         Number.isSafeInteger(d.amount_cents)&&d.amount_cents>0&&
         d.variant_amount_cents===d.amount_cents&&d.currency==='USD';
       if(valid){
+        // Never display the old independent $1 test alongside this cart.
+        embed.replaceChildren();
+        embed.style.display='none';
         notice.textContent='Whop Sandbox Plan is saved for this Shopify cart: '+
           d.sandbox_variant_id+' (
        !/^plan_[A-Za-z0-9]+$/.test(d.sandbox_variant_id||'')||
