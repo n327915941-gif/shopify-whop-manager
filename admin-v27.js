@@ -1092,6 +1092,20 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          const li=document.createElement('li');li.textContent=labels[code]||code;list.append(li);
        }
        row.append(title,desc,envLine,gate,list);
+       const preflight=document.createElement('button');preflight.type='button';preflight.textContent='正式账户技术预检（只读）';
+       const result=document.createElement('pre');result.hidden=true;
+       const hint=document.createElement('p');hint.setAttribute('role','status');
+       preflight.addEventListener('click',async()=>{
+         preflight.disabled=true;hint.textContent='正在核对已关联账户…';result.hidden=true;result.textContent='';
+         try{
+           const r=await fetch('/admin/production-preflight?id='+encodeURIComponent(store.id),{cache:'no-store',headers:{Authorization:'Bearer '+getToken()}});
+           const data=await r.json();if(!r.ok)throw Error('preflight_failed');
+           hint.textContent=(data.technical_preflight_passed?'技术读取检查通过':'技术读取检查未通过：'+(data.technical_blockers||[]).join('、'))+'。本检查不验证正式扣款权限，不启用正式支付。';
+           if(professional){result.textContent=JSON.stringify(data,null,2);result.hidden=false;}
+         }catch{hint.textContent='检查失败，请确认登录状态。';}
+         finally{preflight.disabled=false;}
+       });
+       row.append(preflight,hint,result);
        output.append(row);
      }
      if(!data.stores?.length)output.textContent='暂无 Shopify 店铺';
