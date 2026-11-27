@@ -47,7 +47,7 @@ jobs:
           npx shopify organization list
           npm run shopify:build
       - name: Release existing app extension with sandbox-only entry
-        run: npx shopify app deploy
+        run: npx shopify app deploy --allow-updates
       - name: Verify live cart theme and released JavaScript version
         run: |
           node --input-type=module <<'JS'
