@@ -33,6 +33,7 @@ on:
       - 'payment-element-confirmation-gate.js'
       - 'whop-billing-from-shopify.js'
       - 'sandbox-payment-element-charge.js'
+      - 'tests/sandbox-payment-element-charge.mjs'
       - 'tests/whop-billing-from-shopify.mjs'
       - 'tests/payment-element-confirmation-gate.mjs'
       - 'payment-element-ui/PaymentElementPilot.jsx'
