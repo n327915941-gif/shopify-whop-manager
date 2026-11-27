@@ -31,7 +31,7 @@ export function inspectSandboxVariantPayment({
     shopify_total_cents:String(record?.total_cents),
     shopify_currency:'USD'
   };
-  if(!['variant_created','variant_payment_verified'].includes(record?.state)||
+  if(!['variant_created','payment_confirmation_submitted','variant_payment_verified'].includes(record?.state)||
      !/^plan_[A-Za-z0-9]+$/.test(savedPlan)||
      !/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
      !/^[a-f0-9]{64}$/.test(digest)||
@@ -58,7 +58,7 @@ export function inspectSandboxVariantPayment({
     add('PAYMENT_PRODUCT_MISMATCH');
   if(payment?.variant_id!==savedPlan)
     add('PAYMENT_VARIANT_MISMATCH');
-  if(record?.state==='variant_payment_verified'&&
+  if(['payment_confirmation_submitted','variant_payment_verified'].includes(record?.state)&&
      (record.payment_id!==payment?.id||
       record.payment_amount_cents!==record.total_cents||
       record.payment_variant_id!==savedPlan))
