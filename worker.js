@@ -2600,9 +2600,15 @@ export default {
       return reply({database_required:false,d1_required:false,
         ledger:'shopify_shop_metafields_compare_digest',
         quote_preflight_available:true,
-        dynamic_checkout_enabled:false,
+        sandbox_variant_creation_available:true,
+        sandbox_buyer_plan_readiness_available:true,
+        sandbox_receipt_cas_recording_available:true,
+        sandbox_receipt_queue_configured:typeof env.WHOP_ORDER_QUEUE?.send==='function',
+        sandbox_checkout_requires_explicit_buyer_action:true,
+        sandbox_payment_live_test_verified:false,
+        automatic_shopify_paid_order_creation_enabled:false,
         payment_webhook_order_sync_enabled:false,
-        reason:'NO_D1_SHOPIFY_LEDGER_ENABLED_DYNAMIC_CHECKOUT_NOT_YET_IMPLEMENTED'});
+        reason:'SANDBOX_PAYMENT_AND_ORDER_CHAIN_REQUIRES_LIVE_PAYMENT_TEST_AND_ORDER_IDEMPOTENCY'});
     }
     // V26 signed cart preview. App Proxy performs HMAC verification first.
     if (u.pathname === '/proxy/checkout' && u.searchParams.has('signature')) {
