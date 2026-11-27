@@ -122,7 +122,9 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
           amount_cents:total,currency:'USD',
           state:existing.state,expires_at:existing.expires_at,
           checkout_id:existing.state==='checkout_created'?existing.checkout_id:null,
-          sandbox_variant_id:existing.state==='checkout_created'?existing.variant_id:null,
+          sandbox_variant_id:['checkout_created','variant_created'].includes(existing.state)?
+            existing.variant_id:null,
+          variant_amount_cents:existing.state==='variant_created'?existing.variant_amount_cents:null,
           checkout_amount_cents:existing.state==='checkout_created'?existing.checkout_amount_cents:null,
           checkout_created:existing.state==='checkout_created',
           payment_attempted:existing.state==='payment_verified',
