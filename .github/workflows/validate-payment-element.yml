@@ -1,0 +1,39 @@
+name: Validate Isolated Whop PaymentElement Pilot
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'payment-element-ui/**'
+      - 'payment-element-confirmation-gate.js'
+      - 'tests/payment-element-confirmation-gate.mjs'
+      - '.github/workflows/validate-payment-element.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  payment-element:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated PaymentElement dependencies
+        working-directory: payment-element-ui
+        run: npm install --no-audit --no-fund
+      - name: Bundle official Whop-hosted payment fields
+        working-directory: payment-element-ui
+        run: npm run build
+      - name: Verify bundle was produced
+        run: |
+          test -s payment-element-ui/dist/PaymentElementPilot.js
+          test -f payment-element-ui/PaymentElementPilot.jsx
+          echo "PaymentElement pilot compiled; no live checkout deployment performed."
+      - name: Test confirmation token safety
+        run: node tests/payment-element-confirmation-gate.mjs
