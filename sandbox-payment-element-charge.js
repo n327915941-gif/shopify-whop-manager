@@ -1,3 +1,4 @@
+import {whopApiBase,usdPresentmentCents} from './checkout-environment.js';
 import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-snapshot.js';
 // Sandbox PaymentElement ctok -> Whop payment. This function executes a
 // charge ONLY when explicitly called by the signed buyer pay action.
@@ -40,13 +41,7 @@ async function cas(store,owner,key,record,digest,fetcher){
     throw Error('CAS_FAILED');
   return res.metafieldsSet.metafields[0].compareDigest;
 }
-function cents(m){
-  if(String(m?.currency||'').toLowerCase()!=='usd')return null;
-  const raw=String(m?.amount??'');
-  if(!/^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?$/.test(raw))return null;
-  const [whole,part='']=raw.split('.');
-  return Number(whole)*100+Number(part.padEnd(2,'0'));
-}
+const cents=usdPresentmentCents;
 function planPriceCents(value){
   const raw=String(value??'');
   if(!/^(?:0|[1-9][0-9]{0,6})(?:\.[0-9]{1,2})?$/.test(raw))
@@ -96,7 +91,7 @@ export async function createSandboxPaymentFromToken({
     catch{return fail(409,'SHOPIFY_BUYER_BILLING_UNAVAILABLE',stage);}
     stage='whop_variant_read';
     const variantResponse=await fetcher(
-      'https://sandbox-api.whop.com/api/v1/variants/'+encodeURIComponent(record.variant_id),{
+      whopApiBase(profile,'sandbox')+'/variants/'+encodeURIComponent(record.variant_id),{
         method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
         headers:{Authorization:'Bearer '+profile.api_key,
           Accept:'application/json','Api-Version-Date':'2026-11-25'}
@@ -122,7 +117,7 @@ export async function createSandboxPaymentFromToken({
       preparing,field.compareDigest,fetcher);
     claimed=true;
     stage='whop_payment_create';
-    const response=await fetcher('https://sandbox-api.whop.com/api/v1/payments',{
+    const response=await fetcher(whopApiBase(profile,'sandbox')+'/payments',{
       method:'POST',redirect:'manual',signal:AbortSignal.timeout(20000),
       headers:{Authorization:'Bearer '+profile.api_key,
         Accept:'application/json','Content-Type':'application/json',
