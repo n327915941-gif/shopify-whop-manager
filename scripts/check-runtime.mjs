@@ -12,6 +12,7 @@ const admin=check('admin-v27.js');
 check('sandbox-checkout-create.js');
 check('sandbox-dynamic-receipt.js');
 check('sandbox-locked-reconcile.js');
+check('sandbox-variant-preview.js');
 const whop=check('whop-dynamic-checkout.js');
 const client=check('v26-client.js');
 check('checkout-intents.js');
