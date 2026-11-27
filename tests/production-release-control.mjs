@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {configureProductionRelease} from '../v27-secrets.js';
+import {configureProductionRelease,inspectProductionReleaseSettings} from '../v27-secrets.js';
 import {checkoutReleaseState} from '../checkout-environment.js';
 const store={domain:'fixture.myshopify.com',enabled:true,whop_profile:'fixture'};
 const profile={enabled:true,sandbox:false,account_id:'biz_Fixture',product_id:'prod_Fixture',webhook_secret:'fixture'};
@@ -30,3 +30,44 @@ assert.equal(checkoutReleaseState(profile,{...store,domain:'other.myshopify.com'
 const stale=await configureProductionRelease({...env,...release},{store,profile,body:{store_id:'store_01',enabled:false,confirm:store.domain}},fake);
 assert.equal(stale.status,409);
 console.log('PASS merchant release switch: explicit attestation, exact store binding, atomic settings update, no payment/order or platform-verification claim');
+
+const leak='DO_NOT_EXPOSE_SECRET_FIXTURE';
+const cases=[
+ [async()=>{throw new DOMException(leak,'TimeoutError')},null,'CLOUDFLARE_REQUEST_TIMEOUT'],
+ [async()=>{throw Error(leak)},null,'CLOUDFLARE_NETWORK_ERROR'],
+ [async()=>new Response('',{status:302,headers:{Location:'https://example.com/'+leak}}),302,'CLOUDFLARE_UNEXPECTED_REDIRECT'],
+ [async()=>new Response('<html>'+leak+'</html>',{status:502,headers:{'Content-Type':'text/html'}}),502,'CLOUDFLARE_RESPONSE_NOT_JSON'],
+ [async()=>Response.json({success:false,errors:[{code:10000,message:leak}]},{status:401}),401,'CLOUDFLARE_TOKEN_AUTH_FAILED'],
+ [async()=>Response.json({success:false,errors:[{code:10001,message:leak}]},{status:403}),403,'CLOUDFLARE_PERMISSION_DENIED'],
+ [async()=>new Response(leak,{status:403}),403,'CLOUDFLARE_PERMISSION_DENIED'],
+ [async()=>Response.json({success:false,errors:[]},{status:429}),429,'CLOUDFLARE_RATE_LIMIT']
+];
+for(const [upstream,http,reason] of cases){
+ const methods=[];
+ const f=async(url,options)=>{methods.push(options.method);return upstream();};
+ const result=await inspectProductionReleaseSettings(env,f);
+ assert.equal(result.result.cloudflare_http_status,http);
+ assert.equal(result.result.reason,reason);
+ assert.equal(result.result.cloudflare_stage,'settings_lookup');
+ assert.equal(result.result.read_only,true);
+ assert.equal(JSON.stringify(result).includes(leak),false);
+ const release=await configureProductionRelease(env,{store,profile,body:base},f);
+ assert.equal(release.result.reason,reason);
+ assert.deepEqual(methods,['GET','GET']);
+}
+const diagnostic=await inspectProductionReleaseSettings(env,async(url,options)=>{
+ assert.equal(options.method,'GET');
+ return Response.json({success:true,result:{bindings:[{name:'ADMIN_TOKEN',type:'secret_text',text:leak}]}});
+});
+assert.equal(diagnostic.result.ok,true);
+assert.equal(diagnostic.result.read_only,true);
+assert.equal(JSON.stringify(diagnostic).includes(leak),false);
+const updateFail=await configureProductionRelease(env,{store,profile,body:base},async(url,opts)=>{
+ if(opts.method==='GET')return fake(url,opts);
+ return Response.json({success:false,errors:[{code:10001,message:leak}]},{status:403});
+});
+assert.equal(updateFail.result.cloudflare_stage,'settings_update');
+assert.equal(updateFail.result.cloudflare_http_status,403);
+assert.equal(updateFail.result.update_outcome_unconfirmed,true);
+assert.equal(JSON.stringify(updateFail).includes(leak),false);
+console.log('PASS read-only Cloudflare diagnostics: HTTP/transport/JSON distinction, no secret exposure, no update on lookup failure');

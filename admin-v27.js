@@ -1259,6 +1259,18 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
 
  // Standalone release controls are visible directly after login in both modes.
  // Loading this panel is read-only and never changes release configuration.
+ function releaseDiagnosticText(data,status){
+   const labels={CLOUDFLARE_REQUEST_TIMEOUT:'请求超时',CLOUDFLARE_NETWORK_ERROR:'网络连接失败',CLOUDFLARE_UNEXPECTED_REDIRECT:'接口返回重定向',CLOUDFLARE_RESPONSE_NOT_JSON:'接口返回非 JSON 内容',CLOUDFLARE_TOKEN_AUTH_FAILED:'令牌认证失败',CLOUDFLARE_PERMISSION_DENIED:'权限不足',CLOUDFLARE_ACCOUNT_OR_WORKER_NOT_FOUND:'账户或 Worker 未找到',CLOUDFLARE_RATE_LIMIT:'请求频率超限',CLOUDFLARE_SETTINGS_READ_OK:'配置读取成功',CLOUDFLARE_CONFIGURATION_MISSING:'管理配置缺失',CLOUDFLARE_BINDING_INVENTORY_INVALID:'绑定列表格式异常'};
+   return [data.ok===true?'读取成功':String(data.error||'请求失败'),
+     data.cloudflare_stage?'阶段：'+(data.cloudflare_stage==='settings_lookup'?'读取配置':'更新配置'):'',
+     '后台 HTTP '+status,
+     data.cloudflare_http_status===null?'Cloudflare HTTP：未收到响应':Number.isInteger(data.cloudflare_http_status)?'Cloudflare HTTP '+data.cloudflare_http_status:'',
+     data.reason?'原因：'+(labels[data.reason]||data.reason)+' ('+data.reason+')':'',
+     Array.isArray(data.cloudflare_error_codes)&&data.cloudflare_error_codes.length?'Cloudflare 错误代码：'+data.cloudflare_error_codes.join(', '):'',
+     data.response_format?'响应类型：'+data.response_format:'',
+     data.release_binding_types?'发布绑定类型：'+Object.entries(data.release_binding_types).map(([k,v])=>k+'='+v).join('；'):'',
+     data.update_outcome_unconfirmed===true?'更新结果尚未确认，请先刷新状态，勿重复提交。':''].filter(Boolean).join(' · ');
+ }
  function makeProductionReleaseControl(store){
          const release=document.createElement('div');release.style.cssText='padding:12px;margin:10px 0;border:1px solid #dce3ed;border-radius:8px';
          const heading=document.createElement('strong');heading.textContent='正式付款开关（商户控制）';release.append(heading);
@@ -1286,7 +1298,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
              const body={store_id:store.id,enabled,confirm:store.shop,...(enabled?{approval_reference:ref.value.trim(),merchant_attestation:true}:{})};
              const r=await fetch('/admin/production-release',{method:'POST',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify(body)});
              const data=await r.json();
-             if(!r.ok||data.configuration_update_accepted!==true)throw Error(data.error||'更新未确认');
+             if(!r.ok||data.configuration_update_accepted!==true)throw Error(releaseDiagnosticText(data,r.status));
              msg.textContent='Cloudflare 已接受配置更新，请刷新付款与订单同步状态确认生效。未发起扣款或建单。';details.hidden=true;original=enabled;switchText.textContent=enabled?'已提交开启，请刷新核对':'已提交关闭，请刷新核对';
            }catch(error){sw.checked=original;msg.textContent='保存未确认：'+String(error.message||'请求失败')+'。请刷新状态后再操作。';}
            finally{save.disabled=false;sw.disabled=false;}
@@ -1302,7 +1314,19 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  const releaseHelp=document.createElement('p');releaseHelp.textContent='选择对应店铺管理正式付款和自动建单；不会影响 Checkout 跳转。';
  const releaseReload=document.createElement('button');releaseReload.type='button';releaseReload.textContent='刷新正式付款状态';
  const releaseOutput=document.createElement('div');releaseOutput.setAttribute('aria-live','polite');
- releaseSection.append(releaseHeading,releaseHelp,releaseReload,releaseOutput);
+ const diagnosticBtn=document.createElement('button');diagnosticBtn.type='button';diagnosticBtn.textContent='检测 Cloudflare 配置权限（只读）';diagnosticBtn.style.marginLeft='8px';
+ const diagnosticOutput=document.createElement('p');diagnosticOutput.setAttribute('role','status');diagnosticOutput.style.cssText='overflow-wrap:anywhere;white-space:pre-wrap';
+ diagnosticBtn.addEventListener('click',async()=>{
+   const token=getToken();if(!token||$('accounts').hidden)return;
+   diagnosticBtn.disabled=true;diagnosticOutput.textContent='正在读取 Cloudflare 配置接口…';
+   try{
+     const r=await fetch('/admin/production-release/diagnostic',{cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+token}});
+     const d=await r.json();
+     if(getToken()===token&&!$('accounts').hidden)diagnosticOutput.textContent=releaseDiagnosticText(d,r.status)+'。此检测未保存配置、未开启付款。';
+   }catch{if(getToken()===token&&!$('accounts').hidden)diagnosticOutput.textContent='后台诊断接口请求失败，未收到可解析结果。';}
+   finally{diagnosticBtn.disabled=false;}
+ });
+ releaseSection.append(releaseHeading,releaseHelp,releaseReload,diagnosticBtn,diagnosticOutput,releaseOutput);
  $('accounts').prepend(releaseSection);
  let releaseGeneration=0;
  async function loadProductionRelease(){
@@ -1334,7 +1358,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  }
  releaseReload.addEventListener('click',loadProductionRelease);
  document.addEventListener('v27-config-confirmed',loadProductionRelease);
- new MutationObserver(()=>{if($('accounts').hidden){++releaseGeneration;releaseOutput.replaceChildren();}else loadProductionRelease();}).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
+ new MutationObserver(()=>{if($('accounts').hidden){++releaseGeneration;releaseOutput.replaceChildren();diagnosticOutput.textContent='';}else loadProductionRelease();}).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
  if(!$('accounts').hidden)loadProductionRelease();
 
  $('v29checkSync').addEventListener('click',async()=>{

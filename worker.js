@@ -5,7 +5,7 @@ import {issueMerchantPreviewTicket,verifyMerchantPreviewTicket} from './merchant
 import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {verifyWhopWebhookSignature} from './whop-webhook-signature.js';
 import {checkoutEnvironment,checkoutReleaseState,whopApiBase} from './checkout-environment.js';
-import {credentialWriteReady,updateCredential,deleteCredentialProfile,credentialRecordRevision,configureProductionRelease} from './v27-secrets.js';
+import {credentialWriteReady,updateCredential,deleteCredentialProfile,credentialRecordRevision,configureProductionRelease,inspectProductionReleaseSettings} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {sealCheckoutCustomer} from './checkout-customer.js';
@@ -2804,6 +2804,11 @@ export default {
       return reply(result.result,result.status);
     }
     // Merchant-owned release switch. No activation on page load, no payment request.
+    if(u.pathname==='/admin/production-release/diagnostic'&&req.method==='GET'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      const outcome=await inspectProductionReleaseSettings(env);
+      return reply(outcome.result,outcome.status);
+    }
     if(u.pathname==='/admin/production-release'&&req.method==='POST'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
       if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
