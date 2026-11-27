@@ -7,6 +7,15 @@ import {WhopElements,Payments,CardElement,
 import {loadWhop} from '@whop/elements';
 
 const elements=loadWhop();
+const referenceAppearance={
+  theme:{appearance:'light',accentColor:'blue',grayColor:'gray'},
+  variables:{'--radius':'12px'},
+  classes:{
+    'whop-CardFieldInput':{backgroundColor:'#ffffff',borderColor:'#d9d9d9',borderRadius:'12px',minHeight:'48px',boxShadow:'none'},
+    'whop-CardFieldInputFocused':{borderColor:'#005bd3'},
+    'whop-CardField':{fontSize:'14px'}
+  }
+};
 function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checkoutBuyer,disabledByParent=false,separateFields=false}){
   const payments=usePayments();
   const [complete,setComplete]=useState(false);
@@ -50,7 +59,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
     }finally{setBusy(false);}
   }
   return <>
-    <div className="card-panel">
+    <div className="card-panel" data-card-layout={separateFields?'separate':'combined'} data-card-complete={complete?'true':'false'}>
     {separateFields?<CardFields onChange={event=>{
       const valid=event?.complete===true;
       setComplete(valid);setError('');
@@ -58,7 +67,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
     }}>
       <div className="official-card-number"><CardNumberElement/></div>
       <div className="official-card-split"><CardExpiryElement/><CardCvcElement/></div>
-    </CardFields>:<CardElement onChange={event=>{
+    </CardFields>:<CardElement onReady={()=>onProviderState({complete:false,payable:false})} onError={()=>setError('Secure card fields are unavailable. Please reload the page.')} onChange={event=>{
       const valid=event?.complete===true;
       setComplete(valid);
       setError('');
@@ -87,15 +96,12 @@ export function PaymentElementPilot({
   const finalVerified=verifiedAmountCents===amount;
   return <WhopElements elements={elements} environment="sandbox">
     <Payments key={accountId+':'+amount} accountId={accountId}
-      currency="usd" amount={amount}>
+      currency="usd" amount={amount} appearance={referenceAppearance}>
       <Fields finalVerified={finalVerified} amount={amount} separateFields={separateFields}
         checkoutBuyer={checkoutBuyer} disabledByParent={disabledByParent}
         onProviderState={onProviderState}
         onConfirmationToken={onConfirmationToken}/>
     </Payments>
-    {!finalVerified&&<p role="status">
-      Card details are hosted by Whop. Payment submission is disabled
-      until Shopify confirms the final payable total.
-    </p>}
+
   </WhopElements>;
 }
