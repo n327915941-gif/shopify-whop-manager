@@ -1,14 +1,7 @@
 // Read-only Whop Sandbox payment/variant/Shopify intent correlation.
 // This function is evidence gathering ONLY. It cannot authorize a charge,
 // set Shopify paid status, change the intent ledger, or create an order.
-const cents=money=>{
-  if(!money||String(money.currency||'').toLowerCase()!=='usd')return null;
-  const raw=String(money.amount??'');
-  if(!/^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?$/.test(raw))return null;
-  const [whole,fraction='']=raw.split('.');
-  const n=Number(whole)*100+Number(fraction.padEnd(2,'0'));
-  return Number.isSafeInteger(n)&&n>=0?n:null;
-};
+import {usdPresentmentCents as cents} from './checkout-environment.js';
 const planPrice=price=>{
   if(typeof price!=='number' && typeof price!=='string')return null;
   const raw=String(price);
