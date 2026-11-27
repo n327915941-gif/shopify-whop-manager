@@ -2296,7 +2296,7 @@ export default {
         // Only genuine Whop sandbox profiles may try an independent Shopify Admin
         // draft calculation. A scope failure or mismatch MUST NOT enable payment.
         const sandboxProfile=cfg.whops[store.whop_profile];
-        if(result.total_estimated===true && result.shipping_complete===true &&
+        if((result.total_estimated===true || (result.tax_cents>0 && !result.tax_line_snapshot)) && result.shipping_complete===true &&
            store.whop_embed_test_enabled===true && sandboxProfile?.sandbox===true) {
           try {
             result=await v103DraftQuote(store,cart,body,result);
