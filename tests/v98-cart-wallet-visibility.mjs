@@ -10,7 +10,7 @@ assert.match(liquid,/{% if request\.page_type == 'cart' %}/);
 assert.match(liquid,/shopify-accelerated-checkout-cart/);
 assert.match(liquid,/shopify-payment-terms/);
 
-async function simulate(pathname,enabled=true) {
+async function simulate(pathname,enabled=true,ready=true) {
  const hidden=[];
  const element=(name)=>({
   name,
@@ -45,7 +45,7 @@ async function simulate(pathname,enabled=true) {
   requestAnimationFrame:fn=>fn(),
   fetch:async()=>({ok:true,status:200,headers:{get:()=> 'application/json'},
    text:async()=>JSON.stringify({proxy_verified:true,shop:'test.myshopify.com',
-    version:'test',whop_binding_enabled:true})}),
+    version:'test',whop_binding_enabled:true,sandbox_checkout_ready:ready})}),
   console
  });
  new Script(source).runInContext(ctx);
@@ -58,6 +58,8 @@ assert.equal(state.hidden.filter(x=>x.name==='installment').length,1);
 assert.equal(state.hidden.filter(x=>x.name==='checkout').length,0);
 state=await simulate('/cart',false);
 assert.equal(state.hidden.length,0);
+state=await simulate('/cart',true,false);
+assert.equal(state.hidden.length,0,'unavailable sandbox must not hide native controls');
 state=await simulate('/products/shoes');
 assert.equal(state.hidden.filter(x=>x.name==='wallet').length,1);
 assert.equal(state.hidden.filter(x=>x.name==='checkout').length,0);
