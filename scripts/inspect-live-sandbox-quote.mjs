@@ -147,7 +147,7 @@ try{
            !css.includes('.pay:disabled{background:#b4c7de;cursor:not-allowed}')||
            !css.includes('background:#1769aa;color:#fff;cursor:pointer')||
            !js.includes('billingDetails')||!js.includes('postal_code')||
-           !js.includes('Waiting for final Shopify quote.'))
+           !js.includes('Complete delivery details to continue.'))
           fail('PAYMENT_UI_FIX_NOT_DEPLOYED');
         if(!html.includes('reference-shipping-option')||
            !html.includes('reference-card-heading')||
