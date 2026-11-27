@@ -41,6 +41,16 @@ const withPrices={...data,line_price_snapshot:{
 }};
 assert.equal(check(withPrices).blockers.includes('VERIFIED_UNIT_PRICE_SNAPSHOT_REQUIRED'),false);
 assert.equal(check(withPrices).verified.includes('shopify_line_unit_price_snapshot'),true);
+const duplicateLine={...withPrices,items:[
+  {variantId:'987654321',quantity:1},{variantId:'987654321',quantity:1}],
+  line_price_snapshot:{source:'shopify_storefront_cart_line_cost',
+    subtotal_cents:5699,items:[
+      {variantId:'987654321',quantity:1,unit_price_cents:5699,subtotal_cents:5699},
+      {variantId:'987654321',quantity:1,unit_price_cents:0,subtotal_cents:0}]}
+};
+assert.equal(check(duplicateLine).blockers.includes(
+  'VERIFIED_UNIT_PRICE_SNAPSHOT_REQUIRED'),true);
+
 assert.equal(check({...withPrices,line_price_snapshot:{
   ...withPrices.line_price_snapshot,
   items:[{...withPrices.line_price_snapshot.items[0],unit_price_cents:5698}]
