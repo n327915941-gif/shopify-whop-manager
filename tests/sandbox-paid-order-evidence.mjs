@@ -19,7 +19,7 @@ const record={
   selected_shipping:[{title:'Express',price_cents:1500}],
   sealed_customer:envelope,variant_id:'plan_Test',
   variant_amount_cents:7199,payment_id:'pay_Test',
-  payment_amount_cents:7199
+  payment_amount_cents:7199,payment_variant_id:'plan_Test'
 };
 const receiptEvidence={ok:true,amount_cents:7199,payment_id:'pay_Test',
   intent_id:intentId,variant_id:'plan_Test'};
