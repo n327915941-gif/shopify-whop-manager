@@ -135,3 +135,5 @@ console.log('PASS signed buyer Plan checkout and receipt routes are connected');
 await import('../tests/sandbox-variant-buyer-ready.mjs');
 
 await import('../tests/sandbox-variant-webhook-receipt.mjs');
+
+await import('../tests/sandbox-signed-proxy-integration.mjs');
