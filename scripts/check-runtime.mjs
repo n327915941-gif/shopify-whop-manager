@@ -59,7 +59,7 @@ if(!intents.includes("variant_amount_cents:existing.state==='variant_created'")|
    !client.includes('variant_amount_cents:result.variant_amount_cents??null')||
    !dynamic.includes("d.state==='variant_created'")||
    !dynamic.includes('d.variant_amount_cents===d.amount_cents')||
-   !dynamic.includes('Payment remains disabled until server-side receipt binding'))
+   !dynamic.includes('Payment disabled until independent receipt binding'))
  throw Error('Safe plan-only buyer checkout status wiring missing');
 if(!admin.includes('获得 plan_ 后返回 Shopify Checkout'))
  throw Error('Professional flow still refers to deprecated checkout configuration');
