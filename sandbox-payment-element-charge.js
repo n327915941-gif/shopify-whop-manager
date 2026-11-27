@@ -4,6 +4,7 @@
 // locked; never retry automatically and NEVER persist/log ctok or card data.
 import {verifySandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
 import {inspectPaymentElementConfirmation} from './payment-element-confirmation-gate.js';
+import {whopBuyerFromShopifyIntent} from './whop-billing-from-shopify.js';
 const QUERY='query($key:String!){shop{id metafield(namespace:"whop_checkout",key:$key){value compareDigest}}}';
 const WRITE='mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){metafields{id compareDigest}userErrors{code message}}}';
 const fail=(status,reason,stage,extra={})=>({ok:false,status,reason,stage,
@@ -75,6 +76,12 @@ export async function createSandboxPaymentFromToken({
       amountCents:record.total_cents,nowSeconds:now
     });
     if(!inspected.ok)return fail(409,inspected.reason,stage);
+    // Only decrypt the CAS-protected Shopify buyer record on the server.
+    // Whop receives buyer contact/billing/shipping in its documented body,
+    // never in URL parameters, metadata or browser storage.
+    let whopBuyer;
+    try{whopBuyer=await whopBuyerFromShopifyIntent(env,record);}
+    catch{return fail(409,'SHOPIFY_BUYER_BILLING_UNAVAILABLE',stage);}
     stage='whop_variant_read';
     const variantResponse=await fetcher(
       'https://sandbox-api.whop.com/api/v1/variants/'+encodeURIComponent(record.variant_id),{
@@ -108,6 +115,9 @@ export async function createSandboxPaymentFromToken({
       body:JSON.stringify({
         account_id:profile.account_id,variant_id:record.variant_id,
         confirmation_token:confirmationToken,apply_surcharge:false,
+        email:whopBuyer.email,
+        billing_address:whopBuyer.billing_address,
+        shipping_address:whopBuyer.shipping_address,
         metadata:{shopify_intent_id:intentId,
           shopify_store_id:storeId,shopify_quote_digest:record.quote_hash,
           shopify_total_cents:String(record.total_cents)}
