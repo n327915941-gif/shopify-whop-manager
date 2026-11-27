@@ -99,6 +99,25 @@ try{
       if(!page.ok||!html.includes('data-sandbox-token-pay-enabled="true"')||
          !html.includes('id="shopify-early-provider-card"'))
         fail('ACTUAL_HOSTED_CARD_OR_TOKEN_CHECKOUT_NOT_ENABLED');
+      if(process.env.VERIFY_PAYMENT_UI_FIX==='true'){
+        if(html.includes('Secure Shopify cart ·')||
+           html.includes('Shopify final quote verified. Verify this exact checkout intent'))
+          fail('STALE_CHECKOUT_DEBUG_BANNER_OR_HINT');
+        const preview='https://whop-payment-element-preview.n327915941.workers.dev';
+        const [previewPage,previewScript]=await Promise.all([
+          fetch(preview+'/?embed=1',{cache:'no-store',redirect:'manual'}),
+          fetch(preview+'/main.js',{cache:'no-store',redirect:'manual'})
+        ]);
+        const [css,js]=await Promise.all([previewPage.text(),previewScript.text()]);
+        if(!previewPage.ok||!previewScript.ok||
+           !css.includes('.pay:disabled{background:#b4c7de;cursor:not-allowed}')||
+           !css.includes('background:#1769aa;color:#fff;cursor:pointer')||
+           !js.includes('billingDetails')||!js.includes('postal_code')||
+           !js.includes('Waiting for final Shopify quote.'))
+          fail('PAYMENT_UI_FIX_NOT_DEPLOYED');
+        console.log('actual_checkout_banner_removed: True');
+        console.log('actual_payment_button_styles_and_billing_token_bundle_verified: True');
+      }
       console.log('actual_hosted_card_surface_and_token_gate_verified: True');
     }
     console.log('actual_signed_shopify_intent_verified: True');
