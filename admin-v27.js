@@ -598,12 +598,26 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        if(r.ok&&result.accepted===true){
          feedback.textContent='Cloudflare 已接受密码更新，尚需部署生效。可使用新密码登录；原 ADMIN_TOKEN 仍可用于紧急恢复。';
          proof.value='';password.value='';confirm.value='';show.checked=false;for(const input of [proof,password,confirm])input.type='password';
-       }else feedback.textContent=String(result.error||'保存失败');
-     }catch{feedback.textContent='保存状态未知，请先核对新密码能否登录，不要重复保存。';}
+       }else feedback.textContent=[String(result.error||'保存失败'),result.reason,Number.isInteger(result.http_status)?'HTTP '+result.http_status:'',Array.isArray(result.cloudflare_error_codes)&&result.cloudflare_error_codes.length?'Cloudflare '+result.cloudflare_error_codes.join(', '):''].filter(Boolean).join(' · ');
+     }catch{feedback.textContent='保存请求未收到响应，请点击验证新密码，不要重复保存。';}
      finally{save.disabled=false;}
    });
    save.style.cssText='margin:0;min-width:140px;padding:10px 18px;border-radius:8px';feedback.style.cssText='margin:10px 0 0;line-height:1.5;overflow-wrap:anywhere';
-   root.append(save,feedback);return root;
+   const verify=document.createElement('button');verify.type='button';verify.textContent='验证新密码';verify.style.cssText='margin:0 0 0 8px;padding:10px 18px;border-radius:8px';
+   verify.addEventListener('click',async()=>{
+     if(Array.from(password.value).length<6||password.value.length>128){feedback.textContent='请在新密码框输入要验证的密码。';return;}
+     verify.disabled=true;save.disabled=true;feedback.textContent='正在检查当前线上密码是否已生效…';
+     try{
+       const r=await fetch('/admin/auth/login',{method:'POST',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:password.value})});
+       const result=await r.json();
+       if(r.ok&&typeof result.session_token==='string'){
+         feedback.textContent='新密码已确认生效，可以正常登录。当前会话保持不变。';
+         proof.value='';password.value='';confirm.value='';show.checked=false;for(const input of [proof,password,confirm])input.type='password';
+       }else feedback.textContent=r.status===401?'当前线上密码尚不匹配；若刚保存，请先确认部署生效。':String(result.error||'无法确认密码')+' · HTTP '+r.status;
+     }catch{feedback.textContent='无法连接密码验证接口；当前登录状态未改变。';}
+     finally{verify.disabled=false;save.disabled=false;}
+   });
+   root.append(save,verify,feedback);return root;
  }
  if(loginSection)loginSection.append(passwordPanel(true));
  const passwordSettings=document.createElement('section');passwordSettings.id='v28passwordSettings';passwordSettings.className='v130-section';
