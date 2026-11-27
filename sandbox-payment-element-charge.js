@@ -139,8 +139,26 @@ export async function createSandboxPaymentFromToken({
           shopify_total_cents:String(record.total_cents)}
       })
     });
-    if(!response.ok)return fail(409,'WHOP_PAYMENT_OUTCOME_REQUIRES_RECONCILIATION',
-      stage,{provider_status:response.status,locked_for_review:true});
+    if(!response.ok){
+      // Do not echo provider messages: they can contain buyer information.
+      let providerCode=null;
+      try{
+        const body=await response.json();
+        const code=String(body?.error?.code||body?.error?.type||'').toLowerCase();
+        if(/^[a-z][a-z0-9_-]{1,64}$/.test(code))providerCode=code;
+      }catch{}
+      const reason=response.status===403?'WHOP_PAYMENT_CREATE_PERMISSION_DENIED':
+        response.status===401?'WHOP_PAYMENT_CREATE_AUTH_REJECTED':
+        [400,422].includes(response.status)?'WHOP_PAYMENT_CREATE_REQUEST_REJECTED':
+        'WHOP_PAYMENT_OUTCOME_REQUIRES_RECONCILIATION';
+      // Keep the original lock. The provider response is not proof of no charge.
+      try{await cas(store,d.shop.id,intentId,{...preparing,
+        payment_provider_http_status:response.status,
+        payment_provider_error_code:providerCode,
+        payment_failure_reason:reason,updated_at:now},digest,fetcher);}catch{}
+      return fail(409,reason,stage,{provider_status:response.status,
+        provider_error_code:providerCode,locked_for_review:true});
+    }
     let payment;
     try{payment=await response.json();}
     catch{return fail(503,'WHOP_PAYMENT_RESPONSE_UNREADABLE',stage,
