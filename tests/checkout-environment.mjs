@@ -52,3 +52,12 @@ try{
  assert.equal(outbound,0);
 }finally{globalThis.fetch=oldFetch;}
 console.log('PASS Production synthetic QA: exact cents, authorization, environment isolation, reject token and duplicate input, zero outbound requests');
+
+// Manager can embed only the isolated preview host; cannot itself be framed.
+const manager=await worker.fetch(new Request('https://worker.test/manager'),qaEnv);
+assert.equal(manager.status,200);
+const csp=manager.headers.get('Content-Security-Policy');
+assert.match(csp,/frame-src https:\/\/whop-payment-element-preview\.n327915941\.workers\.dev;/);
+assert.match(csp,/frame-ancestors 'none';/);
+assert.match(csp,/form-action 'none'/);
+console.log('PASS manager CSP permits the isolated component host only');
