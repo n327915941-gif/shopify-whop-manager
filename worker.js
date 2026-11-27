@@ -10,6 +10,7 @@ import {buildSandboxCheckoutConfiguration} from './whop-dynamic-checkout.js';
 import {previewSandboxVariant} from './sandbox-variant-preview.js';
 import {createSandboxCartVariant} from './sandbox-variant-create.js';
 import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.js';
+import {admitSandboxVariantReceipt} from './sandbox-variant-receipt-ledger.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
@@ -2216,6 +2217,36 @@ export default {
           dynamic_whop_checkout_enabled:false,order_created:false,
           note:missing.length?'SHOPIFY_APP_SCOPE_APPROVAL_REQUIRED':'REQUIRED_SCOPES_GRANTED_RECHECK_DRAFT_CALCULATION'});
       }catch{return reply({ok:false,reason:'SHOPIFY_SCOPE_INSPECTION_UNAVAILABLE'},502);}
+    }
+    // Explicit admin-only receipt reconciliation: provider GETs + one
+    // Shopify CAS write. No payment capture, orderCreate or queue submission.
+    if(u.pathname==='/admin/sandbox-variant-receipt-admit' && req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      let body;
+      try{
+        const raw=await req.text();
+        if(raw.length>950)throw Error('Payload too large');
+        body=JSON.parse(raw);
+      }catch{return reply({error:'Invalid receipt identifiers'},400);}
+      const storeId=String(body?.store_id||'');
+      const intentId=String(body?.intent_id||'');
+      const paymentId=String(body?.payment_id||'');
+      if(body?.confirm!=='RECORD_VERIFIED_SANDBOX_RECEIPT_ONLY'||
+         !/^[A-Za-z0-9_-]{1,64}$/.test(storeId)||
+         !/^ci_[a-f0-9]{56}$/.test(intentId)||
+         !/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId))
+        return reply({ok:false,reason:'SANDBOX_RECEIPT_EXPLICIT_CONFIRM_REQUIRED',
+          shopify_order_created:false},400);
+      const cfg=config(env),store=cfg.stores[storeId];
+      const profile=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||!store?.whop_embed_test_enabled||
+         !profile?.enabled||profile.sandbox!==true)
+        return reply({ok:false,reason:'ACTIVE_SANDBOX_BINDING_REQUIRED',
+          shopify_order_created:false},409);
+      const result=await admitSandboxVariantReceipt({
+        storeId,store,profile,intentId,paymentId
+      });
+      return reply(result,result.status);
     }
     // Admin-only and strictly read-only paid receipt evidence for Variant flow.
     if(u.pathname==='/admin/sandbox-variant-payment-inspect' && req.method==='POST'){
