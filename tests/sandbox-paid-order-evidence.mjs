@@ -43,6 +43,20 @@ const serialized=JSON.stringify(result);
 for(const secret of ['private-checkout@example.com','123 Internal Test Street',
   '5551111111','Customer','87101','aes-gcm','ciphertext'])
   assert.equal(serialized.includes(secret),false);
+const separateCustomer={...customer,billingSameAsShipping:false,
+  billingName:'Separate Payer',billingAddress1:'900 Account Street',
+  billingAddress2:'Suite 8',billingCity:'Santa Fe',
+  billingProvinceCode:'NM',billingZip:'87501'};
+const separateEnvelope=await sealCheckoutCustomer(env,hash,separateCustomer);
+const separateResult=await check({...record,sealed_customer:separateEnvelope});
+assert.equal(separateResult.customer_decrypted_and_validated,true);
+assert.equal(separateResult.billing_address_decrypted_and_validated,true);
+assert.equal(separateResult.billing_same_as_shipping,false);
+assert.equal(separateResult.order_creation_allowed,false);
+assert.equal(separateResult.pii_included,false);
+for(const secret of ['Separate Payer','900 Account Street','87501'])
+  assert.equal(JSON.stringify(separateResult).includes(secret),false);
+assert.equal(result.billing_same_as_shipping,true);
 const wrongKey=await check(record,receiptEvidence,{
   ADMIN_TOKEN:'a-different-test-secret-that-is-long-enough'
 });
