@@ -29,6 +29,13 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
   const [complete,setComplete]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const [cardReady,setCardReady]=useState(false);
+  const [cardLoadSlow,setCardLoadSlow]=useState(false);
+  React.useEffect(()=>{
+    if(separateFields||cardReady)return;
+    const timer=setTimeout(()=>setCardLoadSlow(true),12000);
+    return ()=>clearTimeout(timer);
+  },[separateFields,cardReady]);
   // Whop's CardElement owns PAN/CVC; buyer identity is reused from the
   // upper Shopify form rather than asking for it inside the payment panel.
   const buyerReady=!!checkoutBuyer&&
@@ -76,7 +83,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
     }}>
       <div className="official-card-number"><CardNumberElement/></div>
       <div className="official-card-split"><CardExpiryElement/><CardCvcElement/></div>
-    </CardFields>:<CardElement onReady={()=>onProviderState({complete:false,payable:false})} onError={()=>setError('Secure card fields are unavailable. Please reload the page.')} onChange={event=>{
+    </CardFields>:<CardElement onReady={()=>{setCardReady(true);setCardLoadSlow(false);onProviderState({complete:false,payable:false});}} onError={()=>setError('Secure card fields are unavailable. Please reload the page.')} onChange={event=>{
       const valid=event?.complete===true;
       setComplete(valid);
       setError('');
@@ -85,6 +92,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
 
     <BrandingElement/>
     </div>
+    {!separateFields&&!cardReady&&cardLoadSlow&&!error&&<p role="status">Whop card fields have not reported ready. Check the linked merchant's card payment method or reload. No payment has been attempted.</p>}
     <button className="pay" type="button" disabled={!payEnabled}
       onClick={()=>void submit()}>
       {busy?'Processing payment…':disabledByParent?'Payment unavailable':'Pay now'}
