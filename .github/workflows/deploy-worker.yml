@@ -7,6 +7,8 @@ on:
     paths:
       - 'worker.js'
       - 'checkout-environment.js'
+      - 'checkout-payment-request.js'
+      - 'tests/checkout-shared-payloads.mjs'
       - 'shopify-cart-readonly.js'
       - 'manager-auth.js'
       - 'tests/checkout-environment.mjs'
