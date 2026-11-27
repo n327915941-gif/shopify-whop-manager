@@ -425,6 +425,39 @@ body[data-v27-logged-in="true"]{padding-left:238px}
 @media(max-width:580px){body[data-v27-mode] main{padding:10px!important}#v27top h2{font-size:19px}#v109credentialWorkspace{padding:12px!important}#v108AccountRegistry .v110columns{grid-template-columns:minmax(0,1fr)}#v108AccountRegistry .v110column:last-child{grid-column:auto}#managerUiSidebar .manager-ui-link,#managerUiSidebar #v125quickNav button{font-size:12px}}
 @media(prefers-reduced-motion:reduce){body[data-v27-mode] button{transition:none}}
 
+
+/* Section workspaces: keep all original DOM, data, event handlers and modes. */
+#managerUiSidebar .manager-ui-duplicate{display:none!important}
+#managerUiSidebar .manager-ui-link,#managerUiSidebar #v125quickNav button{font-weight:550;min-height:36px;padding:7px 10px}
+#managerUiSidebar #v125quickNav button svg{width:17px;height:17px;flex:none}
+#managerUiSidebar .manager-ui-caption{margin-top:4px}
+#managerUiPageTitle{display:none}
+body[data-v27-logged-in="true"][data-v27-mode="professional"] #managerUiPageTitle{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+#managerUiPageTitle h1{font-size:22px;color:#172f4e;line-height:1.35;margin:0;font-weight:730}
+#managerUiPageTitle p{margin:4px 0 0;font-size:12px;color:#637b96}
+#managerUiPageTitle .manager-ui-view-all{border:1px solid #cbdced;background:white;color:#245b97;font-size:12px}
+body[data-v27-mode="professional"] #accounts>[data-manager-ui-off="true"]{display:none!important}
+body[data-v27-mode="professional"] #accounts{gap:12px}
+body[data-v27-mode="professional"] #accounts>section:not([hidden]),body[data-v27-mode="professional"] #accounts>#v109credentialWorkspace{margin:0!important}
+body[data-v27-mode="professional"] #accounts>#v29paymentSync,body[data-v27-mode="professional"] #accounts>#themeCompatibilityPanel{padding:20px;border:1px solid #dce5f0;border-radius:13px}
+body[data-v27-mode="professional"] #v29syncOutput>article{padding:16px;margin:12px 0;border:1px solid #dce7f4;border-radius:10px;background:#f8fbff}
+body[data-v27-mode="professional"] #v29syncOutput>article>strong{display:block;color:#18395c;font-size:15px;margin-bottom:8px}
+body[data-v27-mode="professional"] #v29syncOutput>article>p{margin:6px 0;font-size:13px}
+body[data-v27-mode="professional"] #v29syncOutput>article>details{padding:10px 12px;margin:9px 0;border:1px solid #dce7f4;border-radius:8px;background:white}
+body[data-v27-mode="professional"] #v29syncOutput>article>details>summary{cursor:pointer;font-weight:650;color:#235b94}
+body[data-v27-mode="professional"] #v29syncOutput>article>button{margin:4px 6px 4px 0}
+body[data-v27-mode="professional"] #v29syncOutput>article>ul:empty{display:none}
+body[data-v27-mode="professional"] #v110columns[data-manager-ui-column]:not([data-manager-ui-column="all"]){grid-template-columns:minmax(0,1fr)!important}
+body[data-v27-mode="professional"] #v110columns[data-manager-ui-column]:not([data-manager-ui-column="all"])>.v110column{grid-column:auto!important}
+body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="shopify"]>.v110column:not(:has(#v110Shopify)),
+body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="whop"]>.v110column:not(:has(#v110Whop)),
+body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="binding"]>.v110column:not(:has(#v110Associations)){display:none!important}
+body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="shopify"] #v110Shopify,
+body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="whop"] #v110Whop{grid-template-columns:repeat(2,minmax(0,1fr))}
+body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="shopify"] #v110Shopify:has(>article:only-child),
+body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="whop"] #v110Whop:has(>article:only-child){grid-template-columns:minmax(0,1fr)}
+@media(max-width:650px){body[data-v27-mode="professional"] #v110columns[data-manager-ui-column] .v110stack{grid-template-columns:minmax(0,1fr)!important}}
+
 </style>`;
 const EXTRA_JS=String.raw`<script id="v27-admin">
 (() => {
@@ -2662,7 +2695,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        ['后台密码','v28passwordSettings'],['模板与指引','v130-aux-tools']
      ]){
        const b=document.createElement('button');
-       b.type='button';b.textContent=label;
+       b.type='button';b.textContent=label;b.dataset.managerTarget=id;
        b.addEventListener('click',()=>{
          const target=$(id);
          if(!target)return;
@@ -2702,9 +2735,55 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    sidebar.querySelectorAll('[aria-current="location"]').forEach(el=>el.removeAttribute('aria-current'));
    button.setAttribute('aria-current','location');
  };
+ const root=$('accounts');
+ const pageTitle=document.createElement('div');pageTitle.id='managerUiPageTitle';
+ const pageWords=document.createElement('div'),pageHeading=document.createElement('h1'),pageHint=document.createElement('p');
+ pageWords.append(pageHeading,pageHint);
+ const viewAll=document.createElement('button');viewAll.type='button';viewAll.className='manager-ui-view-all';viewAll.textContent='查看全部功能';
+ pageTitle.append(pageWords,viewAll);root.before(pageTitle);
+ const descriptions={
+   'v130-overview':['工作台概览','查看当前账户、关联关系和正式付款配置。'],
+   'v110Shopify':['Shopify 店铺管理','新增、查看和维护现有 Shopify 店铺。'],
+   'v110Whop':['Whop 收款账户','管理正式与 Sandbox 账户，查看现有配置。'],
+   'v110Associations':['店铺关联','维护店铺与 Whop 账户的对应关系。'],
+   'v27secrets':['密钥与备注','沿用原有安全编辑流程，不回显旧密钥。'],
+   'v28associations':['关联设置','查看并编辑已有店铺绑定。'],
+   'v109credentialWorkspace':['账户管理','使用现有新增、密钥和关联表单。'],
+   'productionReleasePanel':['正式付款开关','管理商户正式发布配置及只读权限诊断。'],
+   'v29paymentSync':['付款与订单同步','查看实际配置状态、只读预检及原有模拟工具。'],
+   'v130-connections':['连接检测','按店铺与 Whop 账户检查连接。'],
+   'cartInput':['综合诊断','全部原有综合检测、商品、订单与支付诊断。'],
+   'v100sandboxLab':['Sandbox 测试','保留测试付款与建单的完整流程。'],
+   'v130-whop-plan':['Whop 产品与 Plan','查询与核对原有产品和计划配置。'],
+   'v28passwordSettings':['后台密码','管理原有登录密码设置。'],
+   'v130-aux-tools':['安装与配置指引','原有模板、安装说明及配置工具。'],
+   'themeCompatibilityPanel':['Shopify 主题兼容','检查店铺发布主题与结账相关配置。'],
+   'all':['全部功能','完整的原有工作台，所有模块仍可按顺序查看。']
+ };
+ const selectWorkspace=id=>{
+   if(!professional)return;
+   const target=id==='all'?null:$(id);
+   let section=target;
+   while(section&&section.parentElement!==root)section=section.parentElement;
+   const isHome=id==='v130-overview';
+   const isAll=id==='all'||!section;
+   for(const child of root.children){
+     const visible=isAll||child===section||(isHome&&child===releaseSection);
+     if(visible)delete child.dataset.managerUiOff;
+     else child.dataset.managerUiOff='true';
+   }
+   const column={v110Shopify:'shopify',v110Whop:'whop',v110Associations:'binding'}[id]||'all';
+   $('v110columns').dataset.managerUiColumn=column;
+   const [title,hint]=descriptions[id]||descriptions.all;
+   pageHeading.textContent=title;pageHint.textContent=hint;
+   pageTitle.dataset.managerView=id;
+   viewAll.hidden=isAll;
+ };
  const goTo=(id,tab)=>{
    if($('accounts').hidden)return;
    if(tab)openCredentialTab(tab);
+   selectWorkspace(id);
+   if(professional){window.scrollTo({top:0,behavior:'instant'});return;}
    const target=$(id);
    if(!target)return;
    const details=target.closest('details');if(details)details.open=true;
@@ -2724,16 +2803,38 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  navItem('密钥与备注','key','v27secrets','keys');
  navItem('关联设置','settings','v28associations','binding');
  navItem('正式付款开关','card','productionReleasePanel');
- if(professional)navItem('安装与配置指引','guide','v130-aux-tools');
+ if(professional){navItem('安装与配置指引','guide','v130-aux-tools');navItem('主题兼容检测','settings','themeCompatibilityPanel');}
  sidebar.append(menu);
  const existingQuick=$('v125quickNav');
  if(existingQuick){
    caption(sidebar,'专业调试');
    sidebar.append(existingQuick);
-   existingQuick.addEventListener('click',event=>{const button=event.target.closest('button');if(button)activate(button);});
+   const duplicates=new Set(['productionReleasePanel','v130-overview','v109credentialWorkspace','v130-aux-tools']);
+   const quickIcons={ 'v130-connections':'link',cartInput:'settings',v100sandboxLab:'card',v29paymentSync:'card','v130-whop-plan':'whop',v28passwordSettings:'key' };
+   for(const button of existingQuick.querySelectorAll('button')){
+     const id=button.dataset.managerTarget;
+     if(duplicates.has(id))button.classList.add('manager-ui-duplicate');
+     else if(quickIcons[id])button.insertAdjacentHTML('afterbegin',glyph(quickIcons[id]));
+   }
+   // Capture selects the view before the original read-only navigation handler.
+   existingQuick.addEventListener('click',event=>{
+     const button=event.target.closest('button');if(!button||$('accounts').hidden)return;
+     activate(button);selectWorkspace(button.dataset.managerTarget);
+   },true);
  }
  const footer=document.createElement('div');footer.className='manager-ui-footer';footer.textContent=professional?'专业调试 · 完整功能与 JSON 结果':'精简管理 · 账户与关联设置';sidebar.append(footer);
  main.before(sidebar);activate(first);
+ if(professional){
+   const allNav=navItem('全部功能','guide','all');
+   viewAll.addEventListener('click',()=>{activate(allNav);selectWorkspace('all');window.scrollTo({top:0,behavior:'instant'});});
+   // Restore overview on login/logout transitions without modifying auth.
+   const resetWorkspace=()=>{
+     activate(first);selectWorkspace('v130-overview');
+     if(!$('accounts').hidden)window.scrollTo({top:0,behavior:'instant'});
+   };
+   new MutationObserver(resetWorkspace).observe(root,{attributes:true,attributeFilter:['hidden']});
+   resetWorkspace();
+ }
 
  // Visually distinct account column headers and direct shortcuts to the
  // original shared add form. Do not discard a partially entered draft.

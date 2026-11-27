@@ -88,8 +88,31 @@ try{
  await page.locator('body[data-v27-logged-in="true"]').waitFor({timeout:10000});
  assert.equal(await page.locator('body').getAttribute('data-v27-mode'),'professional');
  assert.equal(await page.locator('#v27-auth-section').isVisible(),false);
- assert.equal(await page.locator('#simulationCheck').isVisible(),true);
  assert.equal(await sidebar.isVisible(),true);
+ assert.equal(await page.locator('#managerUiPageTitle').getAttribute('data-manager-view'),'v130-overview');
+ assert.equal(await page.locator('#v130-overview').isVisible(),true);
+ assert.equal(await page.locator('#v29paymentSync').isVisible(),false);
+ assert.equal(await page.locator('#simulationCheck').isVisible(),false);
+ await sidebar.getByRole('button',{name:'店铺管理 / Stores',exact:true}).click();
+ assert.equal(await page.locator('#v110Shopify').isVisible(),true);
+ assert.equal(await page.locator('#v110Whop').isVisible(),false);
+ assert.equal(await releasePanel.isVisible(),false);
+ await sidebar.getByRole('button',{name:'Whop 配置 / Profiles',exact:true}).click();
+ assert.equal(await page.locator('#v110Whop').isVisible(),true);
+ assert.equal(await page.locator('#v110Shopify').isVisible(),false);
+ await sidebar.getByRole('button',{name:'店铺关联',exact:true}).click();
+ assert.equal(await page.locator('#v110Associations').isVisible(),true);
+ await sidebar.getByRole('button',{name:'主题兼容检测',exact:true}).click();
+ assert.equal(await page.locator('#themeCompatibilityPanel').isVisible(),true);
+ await sidebar.getByRole('button',{name:'首页 / 概览',exact:true}).click();
+ assert.equal(await releasePanel.isVisible(),true);
+ assert.equal(await sidebar.getByRole('button',{name:'正式付款开关',exact:true}).count(),1);
+ for(const width of [1280,390]){
+   await page.setViewportSize({width,height:900});
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),'focused workspace width '+width);
+ }
+ await page.setViewportSize({width:1280,height:900});
+ console.log('PASS focused workspace navigation, account columns, theme tools, release and responsive layout');
  assert.equal(await page.locator('#managerUiSidebar #v125quickNav').count(),1);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),'professional desktop width');
  await releasePanel.waitFor({state:'visible'});
@@ -104,6 +127,12 @@ try{
  await productionShortcut.click();
  await page.getByRole('button',{name:'正式收款入口预检与预览',exact:true}).waitFor({state:'visible'});
  await page.unroute('**/admin/payment-sync/status');
+ assert.equal(await page.locator('#v29paymentSync').isVisible(),true);
+ assert.equal(await page.locator('#v130-overview').isVisible(),false);
+ await sidebar.getByRole('button',{name:'全部功能',exact:true}).click();
+ assert.equal(await page.locator('#simulationCheck').isVisible(),true);
+ assert.equal(await page.locator('#v130-overview').isVisible(),true);
+ assert.equal(await page.locator('#v110columns').getAttribute('data-manager-ui-column'),'all');
 
  // Test actual dynamic result nodes, copying full text rather than visible content.
  await page.evaluate(()=>{
@@ -170,6 +199,7 @@ try{
  await page.locator('#token').fill(admin);
  await page.locator('#login').click();
  await page.locator('body[data-v27-logged-in="true"]').waitFor({timeout:10000});
+ await sidebar.getByRole('button',{name:'密钥与备注',exact:true}).click();
  await page.getByRole('tab',{name:/账户密钥|密钥与备注/}).click();
  await page.locator('#v27kind').selectOption('whop');
  await page.locator('#v27id').selectOption('whop_01');
