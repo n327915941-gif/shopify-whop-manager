@@ -1,10 +1,10 @@
 import {buildCheckoutOrderPayload} from './checkout-order-payload.js';
-import {checkoutEnvironment,whopApiBase} from './checkout-environment.js';
+import {checkoutEnvironment,checkoutReleaseState,whopApiBase} from './checkout-environment.js';
 import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-snapshot.js';
 // Opt-in Sandbox test order writer. Never creates a payment or production order.
 // Exact receipt + immutable snapshot -> CAS claim -> one orderCreate -> readback.
 // All uncertain writes remain locked for manual reconciliation.
-import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.js';
+import {inspectCheckoutVariantPayment} from './checkout-variant-payment-evidence.js';
 import {prepareSandboxPaidOrderEvidence} from './sandbox-paid-order-evidence.js';
 import {openCheckoutCustomer} from './checkout-customer.js';
 const READ='query($key:String!){shop{id currencyCode metafield(namespace:"whop_checkout",key:$key){value compareDigest}}}';
@@ -16,12 +16,16 @@ const exactCents=m=>{
   const [a,b='']=String(m.amount).split('.');
   return Number(a)*100+Number(b.padEnd(2,'0'));
 };
-const fail=(reason,stage,locked=false)=>({ok:false,reason,stage,sandbox:true,
+const orderFailure=(reason,stage,locked=false)=>({ok:false,reason,stage,sandbox:true,
   shopify_order_created:false,manual_reconciliation_required:locked,automatic_retry_allowed:false});
-export async function createSandboxShopifyTestOrder({env,storeId,store,profile,intentId,paymentId},fetcher=fetch){
-  if(env?.WHOP_SANDBOX_ORDER_WRITE_ENABLED!=='true'||store?.whop_sandbox_order_write_enabled!==true||
-    store?.enabled!==true||store?.whop_embed_test_enabled!==true||profile?.enabled!==true||
-    checkoutEnvironment(profile)!=='sandbox'||!/^ci_[a-f0-9]{56}$/.test(intentId||'')||
+async function executeCheckoutOrder(environment,{env,storeId,store,profile,intentId,paymentId},fetcher=fetch){
+  const fail=(reason,stage,locked=false)=>({...orderFailure(reason,stage,locked),sandbox:environment==='sandbox'});
+  const release=checkoutReleaseState(profile,store);
+  if(environment==='production'&&!release.production_checkout_enabled)
+    return fail('AUTHORIZED_PRODUCTION_RELEASE_REQUIRED','gate');
+  if((environment==='sandbox'&&(env?.WHOP_SANDBOX_ORDER_WRITE_ENABLED!=='true'||store?.whop_sandbox_order_write_enabled!==true||store?.whop_embed_test_enabled!==true))||
+    store?.enabled!==true||profile?.enabled!==true||
+    checkoutEnvironment(profile)!==environment||!/^ci_[a-f0-9]{56}$/.test(intentId||'')||
     !/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId||''))
     return fail('SANDBOX_ORDER_WRITE_DISABLED_OR_INVALID','gate');
   let stage='auth',locked=false;
@@ -46,19 +50,21 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
       r.store!==storeId||r.profile!==store.whop_profile||!/^([a-f0-9]{64})$/.test(r.quote_hash||'')||
       intentId!=='ci_'+r.quote_hash.slice(0,56)||r.payment_id!==paymentId)
       return fail('ORDER_LEDGER_IDENTITY_INVALID',stage);
+    if(environment==='production'&&(r.environment!=='production'||r.account_id!==profile.account_id||r.product_id!==profile.product_id))
+      return fail('PRODUCTION_LEDGER_BINDING_INVALID',stage);
     if(r.state==='order_created')return {ok:true,reused:true,shopify_order_created:true,order_id:r.shopify_order_id};
     if(r.state!=='variant_payment_verified')return fail('ORDER_ALREADY_CLAIMED_OR_NOT_PAID',stage,true);
     const financial=validateSandboxOrderFinancialSnapshot(r);
     if(!financial.ok)return fail(financial.reason,'financial_preflight');
     stage='provider_read';
     const get=async(type,id)=>{
-      const p=await fetcher(whopApiBase(profile,'sandbox')+'/'+type+'/'+encodeURIComponent(id),{
+      const p=await fetcher(whopApiBase(profile,environment)+'/'+type+'/'+encodeURIComponent(id),{
         headers:{Authorization:'Bearer '+profile.api_key,'Api-Version-Date':'2026-11-25'},
         redirect:'manual',signal:AbortSignal.timeout(15000)});
       if(!p.ok)throw Error('provider');return p.json();
     };
     const [variant,payment]=await Promise.all([get('variants',r.variant_id),get('payments',paymentId)]);
-    const evidence=inspectSandboxVariantPayment({variant,payment,record:r,profile,intentId,storeId,paymentId});
+    const evidence=inspectCheckoutVariantPayment({environment,variant,payment,record:r,profile,intentId,storeId,paymentId});
     const tax=r.tax_line_snapshot;
     const verifiedTax=r.tax_cents===0?[]:
       tax?.source==='shopify_admin_draft_calculate'&&Array.isArray(tax.lines)&&
@@ -88,7 +94,7 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
       firstName:names.length>1?names.slice(0,-1).join(' '):'',lastName:names.at(-1),
       address1:c.billingAddress1,address2:c.billingAddress2,city:c.billingCity,
       provinceCode:c.billingProvinceCode,zip:c.billingZip,countryCode:'US'};
-    const order=buildCheckoutOrderPayload({environment:checkoutEnvironment(profile),record:r,customer:c,address,billing,verifiedTax,verifiedDiscount,intentId,paymentId});
+    const order=buildCheckoutOrderPayload({environment,record:r,customer:c,address,billing,verifiedTax,verifiedDiscount,intentId,paymentId});
     const cas=async(record,digest)=>{
       const w=await gql(WRITE,{m:[{ownerId:d.shop.id,namespace:'whop_checkout',key:intentId,
         type:'json',value:JSON.stringify(record),compareDigest:digest}]});
@@ -113,7 +119,7 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
         y.variant?.id==='gid://shopify/ProductVariant/'+x.variantId&&
         y.quantity===x.quantity&&
         exactCents(y.originalUnitPriceSet?.shopMoney)===x.unit_price_cents).length===1);
-    if(check?.id!==id||check.test!==true||check.displayFinancialStatus!=='PAID'||
+    if(check?.id!==id||check.test!==(environment==='sandbox')||check.displayFinancialStatus!=='PAID'||
       check.metafield?.value!==paymentId||check.totalPriceSet?.shopMoney?.currencyCode!=='USD'||
       exactCents(check.totalPriceSet?.shopMoney)!==r.total_cents||
       exactCents(check.totalTaxSet?.shopMoney)!==r.tax_cents||
@@ -122,7 +128,15 @@ export async function createSandboxShopifyTestOrder({env,storeId,store,profile,i
       return {...fail('ORDER_READBACK_MISMATCH',stage,true),order_id:id};
     stage='finalize';
     await cas({...pending,state:'order_created',shopify_order_id:id},digest);
-    return {ok:true,sandbox:true,shopify_order_created:true,order_id:id,amount_cents:r.total_cents,
+    return {ok:true,sandbox:environment==='sandbox',shopify_order_created:true,order_id:id,amount_cents:r.total_cents,
       automatic_retry_allowed:false,fulfillment_ready:false};
   }catch{return fail('SANDBOX_ORDER_EXECUTION_UNAVAILABLE',stage,locked);}
+}
+
+// Shared order execution is gated before Shopify authentication or writes.
+export async function createSandboxShopifyTestOrder(args,fetcher=fetch){
+  return executeCheckoutOrder('sandbox',args,fetcher);
+}
+export async function createProductionShopifyOrder(args,fetcher=fetch){
+  return executeCheckoutOrder('production',args,fetcher);
 }
