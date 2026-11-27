@@ -92,6 +92,13 @@ try{
     if(readiness.sandbox!==true||readiness.whop_variant_readback_verified!==true||
        readiness.amount_cents!==final.total_cents||readiness.payment_attempted!==false)
       fail('ACTUAL_WHOP_SANDBOX_READINESS_MISMATCH');
+    stage='signed_checkout_status_read';
+    const pending=await post('/proxy/sandbox-payment-status',{
+      intent_id:intent.intent_id,quote_proof:intent.quote_proof});
+    if(pending.state!=='pending'||pending.payment_verified!==false||
+       pending.shopify_order_created!==false||pending.amount_cents!==final.total_cents)
+      fail('UNPAID_STATUS_MISREPRESENTED');
+    console.log('actual_signed_read_only_status_verified: True');
     if(process.env.VERIFY_SANDBOX_ARMED==='true'){
       stage='signed_checkout_card_surface';
       const page=await fetch(signed('/proxy/checkout'),{redirect:'manual'});
@@ -115,6 +122,13 @@ try{
            !js.includes('billingDetails')||!js.includes('postal_code')||
            !js.includes('Waiting for final Shopify quote.'))
           fail('PAYMENT_UI_FIX_NOT_DEPLOYED');
+        if(!html.includes('reference-shipping-option')||
+           !html.includes('reference-card-heading')||
+           !css.includes('.card-panel')||!css.includes('.order-success')||
+           !js.includes('Thank you! Your order is confirmed.')||
+           !js.includes('shopify-whop-settlement-v1'))
+          fail('REFERENCE_CHECKOUT_OR_CONFIRMATION_UI_NOT_DEPLOYED');
+        console.log('actual_reference_checkout_and_confirmation_ui_verified: True');
         console.log('actual_checkout_banner_removed: True');
         console.log('actual_payment_button_styles_and_billing_token_bundle_verified: True');
       }
