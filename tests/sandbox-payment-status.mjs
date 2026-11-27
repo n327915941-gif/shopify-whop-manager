@@ -10,7 +10,7 @@ const args={env,storeId,store,profile,intentId,quoteProof};
 const record={v:2,store:storeId,profile:'sandbox',quote_hash,currency:'USD',total_cents:6499,
   state:'order_created',payment_id:'pay_Test',variant_id:'plan_Test',payment_variant_id:'plan_Test',
   payment_amount_cents:6499,shopify_order_id:'gid://shopify/Order/7140437721159',
-  sealed_customer:{ciphertext:'never-expose'}};
+  items:[{variantId:'12345',quantity:2}],sealed_customer:{ciphertext:'never-expose'}};
 let calls=0;
 const provider=r=>async(url,opts)=>{
   calls++;
@@ -48,13 +48,14 @@ assert.equal(JSON.stringify(details).includes('never-expose-cvc'),false);
 assert.equal(JSON.stringify(details).includes('secret-test'),false);
 const actual=await readSandboxPaymentStatus(args,provider(record),now);
 assert.equal(actual.ok,true);assert.equal(actual.payment_verified,true);
-assert.equal(actual.shopify_order_created,true);assert.equal(actual.order_reference,'7140437721159');
+assert.equal(actual.shopify_order_created,true);
+assert.deepEqual(actual.purchased_items,[{variant_id:'12345',quantity:2}]);assert.equal(actual.order_reference,'7140437721159');
 assert.equal(JSON.stringify(actual).includes('never-expose'),false);
 for(const state of ['payment_confirmation_preparing','payment_confirmation_submitted','variant_payment_verified','order_create_preparing']){
   const out=await readSandboxPaymentStatus(args,provider({...record,state}),now);
   assert.equal(out.ok,true);assert.equal(out.shopify_order_created,false);
   assert.equal(out.payment_verified,['variant_payment_verified','order_create_preparing'].includes(state));
-  assert.equal(out.order_reference,undefined);
+  assert.equal(out.order_reference,undefined);assert.equal(out.purchased_items,undefined);
 }
 const badAmount=await readSandboxPaymentStatus(args,provider({...record,payment_amount_cents:6498}),now);
 assert.equal(badAmount.payment_verified,false);assert.equal(badAmount.shopify_order_created,false);
