@@ -1252,7 +1252,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        '；金额 $'+(r.data.amount_cents/100).toFixed(2)+
        ' USD。付款和 Shopify 自动建单尚未开放。':
      '创建未完成 HTTP '+r.response.status+': '+String(r.data.reason||r.data.error||'未知错误')+
-       (r.data.provider_status===403?'；Whop Sandbox API Key 需要 checkout_configuration:create 权限，且须属于当前绑定的 biz_ 账户。':'')+
+       (r.data.provider_status===403?'；Whop 拒绝当前创建接口：需核对 Sandbox 密钥、biz_ 账户归属及 checkout_configurations 接口兼容性；尚不能认定缺少某项特定权限。':'')+
        (r.data.provider_error_code?'；Whop 错误代码：'+r.data.provider_error_code:'')+
        (r.data.locked_for_review?'（当前 ci_ 已锁定待核对，勿重复提交）':'');
    if(r.response.ok&&r.data.ok){
