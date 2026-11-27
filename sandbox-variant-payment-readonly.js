@@ -1,2 +1,5 @@
-// Existing Sandbox read-only API, shared exact evidence implementation.
-export {inspectCheckoutVariantPayment as inspectSandboxVariantPayment} from './checkout-variant-payment-evidence.js';
+// Existing Sandbox API delegates to shared read-only evidence checks.
+import {inspectCheckoutVariantPayment} from './checkout-variant-payment-evidence.js';
+export function inspectSandboxVariantPayment(args){
+  return inspectCheckoutVariantPayment({...args,environment:'sandbox'});
+}
