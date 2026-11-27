@@ -46,6 +46,8 @@ jobs:
           echo "Real Whop React PaymentElement Sandbox preview bundled successfully."
       - name: Test confirmation token safety
         run: node tests/payment-element-confirmation-gate.mjs
+      - name: Test Production read-only address reception
+        run: node payment-element-ui/billing-acceptance.test.mjs
 
   preview:
     needs: payment-element
