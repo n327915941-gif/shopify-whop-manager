@@ -87,6 +87,13 @@ if(worker.includes('v26RenderCartPreview(verified,whopEmbed,whopStartStatus')||
    !dynamic.includes("d.variant_amount_cents===d.amount_cents"))
  throw Error('Buyer checkout must suppress standalone plan and bind only exact saved intent');
 console.log('PASS no standalone $1 Checkout and exact ci_ plan status');
+if(!worker.includes("whop_test_reason:'CHECKOUT_REQUIRES_EXACT_SAVED_INTENT'")||
+   !worker.includes('whop_payment_ready:false,whop_live_test_only:true')||
+   worker.includes('await v26VerifyWhopEmbedPlan(profile,result.total_cents')||
+   !client.includes("data.whop_test_reason==='CHECKOUT_REQUIRES_EXACT_SAVED_INTENT'"))
+ throw Error('Shopify quote still depends on independent fixed Sandbox Plan');
+console.log('PASS no legacy Plan comparisons in Shopify quote');
+
 
 
 
