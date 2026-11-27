@@ -9,7 +9,9 @@ const data={config,profileId:'sandbox',paymentId:'pay_Test',accountId:'biz_Test'
 const payment={id:'pay_Test',account_id:'biz_Test',status:'paid',
   substatus:'succeeded',variant_id:'plan_Test'};
 const variant={id:'plan_Test',account:{id:'biz_Test'},product:{id:'prod_Test'},
-  metadata:{shopify_store_id:'store_01',shopify_intent_id:intent}};
+  metadata:{shopify_store_id:'store_01',shopify_intent_id:intent,
+    shopify_quote_digest:hash,shopify_total_cents:'7199',
+    shopify_currency:'USD'}};
 const mock=(pay=payment,plan=variant)=>{
   let calls=0;
   return {fetcher:async url=>{calls++;
@@ -44,6 +46,21 @@ const mismatched=await process(data,
   mock(payment,{...variant,metadata:{shopify_store_id:'store_02',
     shopify_intent_id:intent}}).fetcher,accept);
 assert.equal(mismatched.ok,false);
+assert.equal(admitted.length,0);
+const tamperedDigest=await process(data,mock(payment,{
+  ...variant,metadata:{...variant.metadata,shopify_quote_digest:'b'.repeat(64)}
+}).fetcher,accept);
+assert.equal(tamperedDigest.ok,false);
+assert.equal(admitted.length,0);
+const missingAmount=await process(data,mock(payment,{
+  ...variant,metadata:{...variant.metadata,shopify_total_cents:''}
+}).fetcher,accept);
+assert.equal(missingAmount.ok,false);
+assert.equal(admitted.length,0);
+const wrongCurrency=await process(data,mock(payment,{
+  ...variant,metadata:{...variant.metadata,shopify_currency:'EUR'}
+}).fetcher,accept);
+assert.equal(wrongCurrency.ok,false);
 assert.equal(admitted.length,0);
 const skipped=await process(data,mock().fetcher,async()=>({ok:false}));
 assert.equal(skipped.ok,false);
