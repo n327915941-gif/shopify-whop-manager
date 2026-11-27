@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
+import {sealCheckoutCustomer} from '../checkout-customer.js';
+import {createSandboxShopifyTestOrder as run} from '../sandbox-shopify-order-execute.js';
+globalThis.crypto??=webcrypto;
+const hash='a'.repeat(64),intentId='ci_'+hash.slice(0,56),paymentId='pay_Test',storeId='store_01';
+const env={ADMIN_TOKEN:'long-test-admin-token-123456789012345',WHOP_SANDBOX_ORDER_WRITE_ENABLED:'true'};
+const store={enabled:true,whop_embed_test_enabled:true,whop_sandbox_order_write_enabled:true,whop_profile:'sandbox',domain:'example.myshopify.com',client_id:'id',client_secret:'secret'};
+const profile={enabled:true,sandbox:true,account_id:'biz_Test',product_id:'prod_Test',api_key:'test'};
+const customer={email:'buyer@example.com',firstName:'Buyer',lastName:'Test',address1:'100 Example Road',city:'Columbus',provinceCode:'OH',zip:'43215'};
+const record={v:2,store:storeId,profile:'sandbox',quote_hash:hash,state:'variant_payment_verified',
+  currency:'USD',subtotal_cents:5699,shipping_cents:1500,tax_cents:0,discount_cents:0,total_cents:7199,
+  items:[{variantId:'123',quantity:1}],selected_shipping:[{title:'Express',price_cents:1500}],
+  line_price_snapshot:{source:'shopify_storefront_cart_line_cost',subtotal_cents:5699,
+    items:[{variantId:'123',quantity:1,unit_price_cents:5699,subtotal_cents:5699}]},
+  variant_id:'plan_Test',variant_amount_cents:7199,payment_id:paymentId,payment_variant_id:'plan_Test',
+  payment_amount_cents:7199,sealed_customer:await sealCheckoutCustomer(env,hash,customer)};
+const metadata={shopify_intent_id:intentId,shopify_store_id:storeId,shopify_quote_digest:hash,
+  shopify_total_cents:'7199',shopify_currency:'USD'};
+const variant={id:'plan_Test',account:{id:'biz_Test'},product:{id:'prod_Test'},billing_type:'one_time',currency:'usd',initial_price:71.99,metadata};
+const payment={id:paymentId,account_id:'biz_Test',product_id:'prod_Test',variant_id:'plan_Test',status:'paid',substatus:'succeeded',paid_at:'2026-11-27T00:00:00Z',
+  presentment_total:{amount:'71.99',currency:'usd'},presentment_refunded_amount:{amount:'0.00',currency:'usd'},refunded_at:null,auto_refunded:false};
+const orderId='gid://shopify/Order/123';
+function fixture({recordOverride={},badReadback=false,failCreate=false,casConflict=false}={}){
+  let ledger={...record,...recordOverride},digest='d0',writes=0,creates=0,calls=0;
+  const fetcher=async(url,opt={})=>{
+    calls++;
+    if(url.endsWith('/oauth/access_token'))return Response.json({access_token:'token'});
+    if(url.endsWith('/variants/plan_Test'))return Response.json(variant);
+    if(url.endsWith('/payments/pay_Test'))return Response.json(payment);
+    if(!url.endsWith('/graphql.json'))throw Error('unexpected');
+    const {query,variables}=JSON.parse(opt.body);
+    if(query.includes('shop{id currencyCode'))return Response.json({data:{shop:{id:'gid://shopify/Shop/1',currencyCode:'USD',metafield:{value:JSON.stringify(ledger),compareDigest:digest}}}});
+    if(query.includes('metafieldsSet')){
+      if(casConflict)return Response.json({data:{metafieldsSet:{metafields:[],userErrors:[{code:'STALE_OBJECT'}]}}});
+      assert.equal(variables.m[0].compareDigest,digest);
+      ledger=JSON.parse(variables.m[0].value);writes++;digest='d'+writes;
+      return Response.json({data:{metafieldsSet:{metafields:[{id:'gid://shopify/Metafield/1',compareDigest:digest}],userErrors:[]}}});
+    }
+    if(query.includes('orderCreate')){
+      creates++;
+      assert.equal(ledger.state,'order_create_preparing');
+      assert.equal(variables.order.test,true);
+      assert.equal(variables.options.inventoryBehaviour,'BYPASS');
+      assert.equal(variables.options.sendReceipt,false);
+      assert.equal(variables.order.transactions[0].amountSet.shopMoney.amount,'71.99');
+      assert.equal(variables.order.shippingLines[0].priceSet.shopMoney.amount,'15.00');
+      if(failCreate)return new Response('',{status:500});
+      return Response.json({data:{orderCreate:{order:{id:orderId},userErrors:[]}}});
+    }
+    if(query.includes('order(id:'))return Response.json({data:{order:{id:orderId,test:true,displayFinancialStatus:'PAID',
+      totalPriceSet:{shopMoney:{amount:badReadback?'72.00':'71.99',currencyCode:'USD'}},metafield:{value:paymentId}}}});
+    throw Error('unexpected query');
+  };
+  return {fetcher,stats:()=>({ledger,writes,creates,calls})};
+}
+const args={env,storeId,store,profile,intentId,paymentId};
+const ok=fixture();
+assert.equal((await run(args,ok.fetcher)).ok,true);
+assert.equal(ok.stats().ledger.state,'order_created');
+assert.equal(ok.stats().creates,1);
+assert.equal(ok.stats().writes,2);
+assert.equal((await run(args,ok.fetcher)).reused,true);
+assert.equal(ok.stats().creates,1);
+for(const settings of [{badReadback:true},{failCreate:true},{casConflict:true}]){
+  const f=fixture(settings);
+  assert.equal((await run(args,f.fetcher)).ok,false);
+  const before=f.stats().creates;
+  if(!settings.casConflict)assert.equal(f.stats().ledger.state,'order_create_preparing');
+  assert.equal((await run(args,f.fetcher)).ok,false);
+  assert.equal(f.stats().creates,before);
+}
+const taxed=fixture({recordOverride:{tax_cents:100}});
+assert.equal((await run(args,taxed.fetcher)).ok,false);
+assert.equal(taxed.stats().creates,0);
+const disabled=fixture();
+assert.equal((await run({...args,env:{}},disabled.fetcher)).ok,false);
+assert.equal(disabled.stats().calls,0);
+console.log('PASS Sandbox Shopify test order: fresh receipt, exact total, CAS, one create, independent readback, fail closed');
