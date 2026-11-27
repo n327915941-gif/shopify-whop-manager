@@ -1031,6 +1031,80 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     });
     zipInput.addEventListener('blur',lookUpZip);
   }
+  // Address paste suggestions work without a paid address provider.
+  function parseFullUSAddress(value){
+    const raw=String(value||'').trim().replace(/\s+/g,' ');
+    const end=raw.match(/(?:,\s*|\s+)([A-Za-z]{2})\s+(\d{5}(?:-\d{4})?)(?:\s*,?\s*(?:USA|US|United States))?$/i);
+    if(!end)return null;
+    const state=end[1].toUpperCase(),zip=end[2];
+    if(!/^(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$/.test(state))return null;
+    const head=raw.slice(0,end.index).replace(/,\s*$/,'').trim();
+    let street='',city='',unit='';
+    const comma=head.lastIndexOf(',');
+    if(comma>0){street=head.slice(0,comma).trim();city=head.slice(comma+1).trim();}
+    else{
+      const m=head.match(/^(.+?\b(?:street|st|road|rd|avenue|ave|boulevard|blvd|drive|dr|lane|ln|court|ct|way|place|pl|terrace|ter|circle|cir|parkway|pkwy|highway|hwy|trail|trl|loop|square|sq|crossing|xing)\.?(?:\s+(?:NE|NW|SE|SW|N|S|E|W))?)(?:\s+((?:apt|suite|ste|unit|#)\s*[\w-]+))?\s+([A-Za-z][A-Za-z .'-]*)$/i);
+      if(!m)return null;street=m[1];unit=m[2]||'';city=m[3];
+    }
+    const u=street.match(/(?:,\s*|\s+)((?:apt|suite|ste|unit|#)\s*[\w-]+)$/i);
+    if(u){unit=u[1];street=street.slice(0,u.index).trim();}
+    if(!/^\d+[A-Za-z]?(?:[-/]\d+)?\s+\S/.test(street)||!city||city.length>100)return null;
+    return {street,city,state,zip,unit};
+  }
+  const addressInput=q('input[placeholder="Address"]');
+  if(addressInput&&zipInput){
+    const wrap=addressInput.closest('label')||addressInput.parentElement;
+    wrap.style.position='relative';
+    const menu=document.createElement('div');
+    menu.id='checkout-address-suggestions';menu.hidden=true;
+    menu.setAttribute('role','listbox');menu.setAttribute('aria-label','Address suggestions');
+    menu.style.cssText='position:absolute;top:100%;left:0;right:0;z-index:30;background:white;color:#172b3e;border:1px solid #d5dbe2;border-radius:8px;box-shadow:0 5px 18px #172b3e22;padding:4px;max-height:260px;overflow:auto';
+    wrap.append(menu);
+    addressInput.setAttribute('role','combobox');addressInput.setAttribute('aria-autocomplete','list');
+    addressInput.setAttribute('aria-controls',menu.id);addressInput.setAttribute('aria-expanded','false');
+    let addressTimer=null,addressRevision=0,choices=[],active=-1;
+    const close=()=>{menu.hidden=true;menu.replaceChildren();choices=[];active=-1;addressInput.setAttribute('aria-expanded','false');addressInput.removeAttribute('aria-activedescendant');};
+    const selectAddress=entry=>{
+      const a=entry.address;
+      const city=q('input[placeholder="City"]'),state=q('select[aria-label="State"]'),unit=q('input[placeholder="Apartment, suite, etc. (optional)"]');
+      if(!a||!city||!state||![...state.options].some(o=>o.value===a.state))return;
+      ++addressRevision;clearTimeout(addressTimer);clearTimeout(zipTimer);
+      addressInput.value=a.street;city.value=a.city;city.dataset.v27Autofilled='false';
+      state.value=a.state;zipInput.value=a.zip;zipLast=a.zip;
+      if(unit&&a.unit&&!unit.value.trim())unit.value=a.unit;
+      close();zipHint.textContent=entry.verified?'Address selected; confirm delivery details.':'Address split from your entry; verify street and ZIP.';
+      invalidateQuote();shippingHandles=[];methods.clear();scheduleAutoQuote();
+    };
+    const render=entries=>{
+      close();choices=entries;
+      if(!entries.length)return;
+      for(const [i,entry] of entries.entries()){
+        const option=document.createElement('div');option.id='checkout-address-option-'+i;option.setAttribute('role','option');option.setAttribute('aria-selected','false');
+        option.style.cssText='padding:10px 12px;cursor:pointer;font-size:13px;line-height:1.4;border-radius:5px';
+        const label=document.createElement('strong');label.textContent=entry.label;
+        const hint=document.createElement('div');hint.style.cssText='font-size:11px;color:#64748b';hint.textContent=entry.verified?'Address suggestion':'Use entered address · not verified';
+        option.append(label,hint);option.addEventListener('pointerdown',e=>e.preventDefault());option.addEventListener('click',()=>selectAddress(entry));menu.append(option);
+      }
+      menu.hidden=false;addressInput.setAttribute('aria-expanded','true');
+    };
+    addressInput.addEventListener('input',()=>{
+      ++addressRevision;clearTimeout(addressTimer);
+      const a=parseFullUSAddress(addressInput.value);
+      render(a?[{address:a,label:[a.street,a.unit,a.city,a.state+' '+a.zip].filter(Boolean).join(', '),verified:false}]:[]);
+    });
+    addressInput.addEventListener('focus',()=>{const a=parseFullUSAddress(addressInput.value);if(a)render([{address:a,label:[a.street,a.unit,a.city,a.state+' '+a.zip].filter(Boolean).join(', '),verified:false}]);});
+    addressInput.addEventListener('keydown',e=>{
+      if(e.key==='Escape'){close();return;}
+      if(menu.hidden||!choices.length)return;
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+        e.preventDefault();active=(active+(e.key==='ArrowDown'?1:-1)+choices.length)%choices.length;
+        [...menu.children].forEach((el,i)=>{el.style.background=i===active?'#eef5ff':'';el.setAttribute('aria-selected',String(i===active));});
+        addressInput.setAttribute('aria-activedescendant',menu.children[active].id);
+      }else if(e.key==='Enter'){e.preventDefault();selectAddress(choices[Math.max(0,active)]);}
+    });
+    addressInput.addEventListener('blur',()=>setTimeout(close,150));
+    document.addEventListener('pointerdown',e=>{if(!wrap.contains(e.target))close();});
+  }
   const syncDiscountButton=()=>{apply.disabled=busy || !discountInput.value.trim();};
   discountInput.addEventListener('input',syncDiscountButton);
   syncDiscountButton();
