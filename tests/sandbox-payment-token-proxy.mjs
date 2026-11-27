@@ -72,7 +72,7 @@ globalThis.fetch=async(url,opts={})=>{
     paymentPosts++;
     assert.equal(ledger.state,'payment_confirmation_preparing');
     const body=JSON.parse(opts.body);
-    assert.equal(body.billing_address.line1,'200 Billing Road');
+    assert.equal(body.billing_address,undefined,'card billing belongs in the SDK confirmation token');
     assert.equal(body.shipping_address.line1,'100 Example Ave');
     assert.equal(body.metadata.shopify_intent_id,intentId);
     return Response.json(payment);
