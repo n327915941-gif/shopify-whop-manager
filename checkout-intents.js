@@ -61,6 +61,13 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
       price.subtotal_cents===price.quantity*price.unit_price_cents)) &&
     suppliedPrices.items.reduce((n,row)=>n+row.subtotal_cents,0)===subtotal ?
       suppliedPrices:null;
+  const ts=quote.tax_line_snapshot;
+  const taxEvidence=ts?.source==='shopify_admin_draft_calculate'&&
+    Array.isArray(ts.lines)&&ts.lines.length<=20&&
+    ts.lines.every(x=>typeof x.title==='string'&&x.title.trim()&&x.title.length<=200&&
+      /^(0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/.test(String(x.rate))&&safe(x.amount_cents))&&
+    ts.lines.reduce((n,x)=>n+x.amount_cents,0)===tax?
+      {source:ts.source,lines:ts.lines.map(x=>({title:x.title,rate:String(x.rate),amount_cents:x.amount_cents}))}:null;
   const cartHash=await sha({storeId,items});
   const selectedShipping=(quote.shipping_groups||[]).map(group=>{
     const choice=(group.options||[]).find(x=>x.handle===group.selected_handle);
@@ -108,6 +115,7 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
   const record={v:2,store:storeId,profile:store.whop_profile,cart_hash:cartHash,
     quote_hash:quoteHash,items,selected_shipping:selectedShipping,
     ...(priceEvidence?{line_price_snapshot:priceEvidence}:{}),
+    ...(taxEvidence?{tax_line_snapshot:taxEvidence}:{}),
     sealed_customer:sealedCustomer,
     quote_hash_algorithm:'sha256',currency:'USD',subtotal_cents:subtotal,
     shipping_cents:shipping,tax_cents:tax,discount_cents:discount,
