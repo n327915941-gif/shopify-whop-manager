@@ -20,7 +20,7 @@ const CART_FIELDS = `fragment V26CartQuote on Cart {
         amountPerQuantity { amount currencyCode }
         subtotalAmount { amount currencyCode }
       }
-      discountAllocations(lineLevelOnly:false) { discountedAmount { amount currencyCode } }
+      discountAllocations(lineLevelOnly:false) { discountedAmount { amount currencyCode } __typename ... on CartCodeDiscountAllocation { code sourceDiscountApplication { value { ... on MoneyV2 { amount currencyCode } } } } }
     } }
   }
   deliveryGroups(first: 10) {
@@ -181,6 +181,22 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
   const allAllocationsKnown=allocations.every(Array.isArray);
   const discounts_cents=allAllocationsKnown?allocations.reduce((sum,arr)=>
     sum+arr.reduce((s,x)=>s+moneyUSD(x.discountedAmount),0),0):null;
+  // orderCreate supports a single code, not arbitrary per-line allocation.
+  // Restrict this adapter to one variant/one cart line with a genuine fixed
+  // amount item code; never turn shipping/automatic/stacked discounts into codes.
+  let discount_snapshot=null;
+  const onlyLine=cartResult.lines.edges.length===1?cartResult.lines.edges[0].node:null;
+  const onlyAllocation=onlyLine?.discountAllocations?.length===1?onlyLine.discountAllocations[0]:null;
+  if(discount.status==='applied'&&discounts_cents>0&&discounts_cents<=subtotal_cents&&
+     onlyAllocation?.__typename==='CartCodeDiscountAllocation'&&
+     typeof onlyAllocation.code==='string'&&onlyAllocation.code.toLowerCase()===promo.toLowerCase()&&
+     onlyAllocation.sourceDiscountApplication?.value?.currencyCode==='USD'&&
+     groups.every(g=>Array.isArray(g.discountAllocations)&&g.discountAllocations.length===0)&&
+     moneyUSD(onlyAllocation.discountedAmount)===discounts_cents){
+    discount_snapshot={source:'shopify_storefront_cart_code_allocation',
+      type:'one_fixed_item_discount',code:onlyAllocation.code,amount_cents:discounts_cents,
+      variant_id:onlyLine.merchandise.id.replace('gid://shopify/ProductVariant/','')};
+  }
   const equationValid=tax_cents!==null && duty_cents!==null &&
     discounts_cents!==null && shipping_cents!==null &&
     subtotal_cents+shipping_cents+tax_cents+duty_cents-discounts_cents===total_cents;
@@ -201,7 +217,7 @@ export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
   return {
     ready:shipping_complete && !estimate && discount.status!=='invalid_or_inapplicable',
     currency:'USD',subtotal_cents,total_cents,shipping_cents,
-    line_price_snapshot,
+    line_price_snapshot,discount_snapshot,
     total_estimated:estimate,shipping_complete,
     quote_blockers,quote_diagnostics:{
       shipping_selected:shipping_complete,
