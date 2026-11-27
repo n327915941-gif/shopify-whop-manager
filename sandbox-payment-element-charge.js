@@ -1,3 +1,4 @@
+import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-snapshot.js';
 // Sandbox PaymentElement ctok -> Whop payment. This function executes a
 // charge ONLY when explicitly called by the signed buyer pay action.
 // Shopify compareDigest claim precedes Whop POST. Ambiguous outcomes stay
@@ -74,6 +75,10 @@ export async function createSandboxPaymentFromToken({
        !/^plan_[A-Za-z0-9]+$/.test(String(record.variant_id||''))||
        record.variant_amount_cents!==record.total_cents)
       return fail(409,'PAYMENT_INTENT_NOT_READY_OR_LOCKED',stage);
+    if(env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&store.whop_sandbox_order_write_enabled===true){
+      const financial=validateSandboxOrderFinancialSnapshot(record);
+      if(!financial.ok)return fail(409,financial.reason,stage);
+    }
     const quoteVerified=await verifySandboxBuyerQuoteProof(
       env,storeId,record.quote_hash,quoteProof,now
     );
