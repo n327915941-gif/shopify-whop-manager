@@ -266,7 +266,9 @@ if(!paymentElementPilot.includes("from '@whop/elements-react'")||
    !paymentElementPilot.includes('<BrandingElement/>')||
    paymentElementPilot.includes('input type="text"')||
    paymentElementPilot.includes('name="card_number"')||
-   !paymentElementPilot.includes('payments.createConfirmationToken()')||
+   !paymentElementPilot.includes('payments.createConfirmationToken({')||
+   !paymentElementPilot.includes('billingDetails:{email:checkoutBuyer.email')||
+   !paymentElementPilot.includes('postal_code:address.postalCode')||
    !paymentElementPilot.includes("finalVerified&&buyerReady&&complete&&!!payments")||
    !paymentElementPilot.includes("typeof onConfirmationToken==='function'")||
    paymentElementPilot.includes("fetch('https://sandbox-api.whop.com/api/v1/payments'"))
