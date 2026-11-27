@@ -24,6 +24,8 @@ on:
       - 'sandbox-variant-receipt-ledger.js'
       - 'sandbox-shopify-order-readiness.js'
       - 'sandbox-paid-order-evidence.js'
+      - 'sandbox-shopify-order-claim-plan.js'
+      - 'tests/sandbox-shopify-order-claim-plan.mjs'
       - 'tests/sandbox-paid-order-evidence.mjs'
       - 'shopify-line-price-snapshot.js'
       - 'sandbox-variant-buyer-ready.js'
