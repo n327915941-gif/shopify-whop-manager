@@ -315,12 +315,16 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
        return j;
      };
      assert.equal((await check()).technical_preflight_passed,true);
+     scope='read_products,write_orders,write_draft_orders';
+     const implied=await check();
+     assert.equal(implied.technical_preflight_passed,true);
+     assert.deepEqual(implied.missing_shopify_scopes,[]);
      scope='read_products,read_orders';owner='biz_Other';
      const blocked=await check();
      assert.equal(blocked.technical_preflight_passed,false);
      assert.deepEqual(blocked.missing_shopify_scopes,['write_orders','write_draft_orders']);
      assert.ok(blocked.technical_blockers.includes('WHOP_PRODUCT_OWNERSHIP_UNVERIFIED'));
-     assert.equal(calls,4);
+     assert.equal(calls,6);
    }finally{globalThis.fetch=original;}
  }
  console.log('PASS production technical preflight distinguishes read-only access, missing scopes and ownership from formal authorization');
