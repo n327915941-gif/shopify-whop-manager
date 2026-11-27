@@ -89,6 +89,23 @@ async function signedUrl(path,valid=true){
   params.set('signature',valid?signature:'0'.repeat(64));
   return 'https://worker.test'+path+'?'+params.toString();
 }
+// The navigation switch is independent of token and order write switches.
+{
+ const before=apiCalls;
+ for(const [sandbox,enabled,expected] of [[true,true,true],[true,false,false],[false,true,false],[false,false,false]]){
+   const result=await worker.fetch(new Request(await signedUrl('/proxy/diagnostic')),{
+     ...env,SHOPIFY_STORES:JSON.stringify({[storeId]:{...store,whop_embed_test_enabled:enabled}}),
+     WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox}})
+   });
+   assert.equal(result.status,200);
+   const data=await result.json();
+   assert.equal(data.sandbox_checkout_ready,expected);
+   assert.equal(data.production_checkout_enabled,false);
+   assert.equal(data.payment_enabled,false);
+   assert.equal(data.automatic_order_sync,false);
+ }
+ assert.equal(apiCalls,before);
+}
 // Token-payment route is staged but must be inert until both explicit opt-ins
 // are enabled. A valid signed Shopify URL alone cannot authorize a charge.
 const tokenUrl=await signedUrl('/proxy/sandbox-payment-token');
