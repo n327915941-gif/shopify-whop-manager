@@ -13,6 +13,7 @@ import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.j
 import {admitSandboxVariantReceipt} from './sandbox-variant-receipt-ledger.js';
 import {inspectSandboxShopifyOrderReadiness} from './sandbox-shopify-order-readiness.js';
 import {inspectSandboxBuyerPlanReadiness} from './sandbox-variant-buyer-ready.js';
+import {processSandboxVariantWebhookReceipt} from './sandbox-variant-webhook-receipt.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
@@ -1745,6 +1746,30 @@ async function webhookDiagnostic(req,env,id) {
     console.log('[' + VERSION + '] Webhook verified', {
       profile:id,event:event.type
     });
+    // Signed Sandbox payment webhook: enqueue ONLY receipt reconciliation.
+    // Do not send a dynamic plan payment into the legacy paid-order importer.
+    if(c.whops[id].sandbox===true && event.type==='payment.succeeded'){
+      const paymentId=String(event.data?.id||'');
+      const accountId=event.account_id??event.company_id;
+      if(!/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId)||
+         accountId!==c.whops[id].account_id)
+        return reply({success:true,verified:true,
+          order_sync:'sandbox_payment_identity_rejected',
+          order_created:false});
+      if(typeof env.WHOP_ORDER_QUEUE?.send!=='function')
+        return reply({error:'sandbox_receipt_queue_not_configured',
+          verified:true,order_created:false},503);
+      try{
+        await env.WHOP_ORDER_QUEUE.send({
+          profile:id,payment_id:paymentId,account_id:accountId,
+          message_id:wid,kind:'verified_whop_sandbox_variant_v1'
+        });
+      }catch{return reply({error:'sandbox_receipt_queue_unavailable',
+        verified:true,order_created:false},503);}
+      return reply({success:true,verified:true,
+        order_sync:'sandbox_receipt_queued',
+        order_created:false,automatic_retry_allowed:false});
+    }
     const route=routeWhopPaymentEvent(event,id,c,env);
     if(!route.eligible)return reply({
       success:true,verified:true,version:VERSION,profile:id,
@@ -1905,6 +1930,24 @@ export default {
     }
     for(const message of batch.messages){
       const payload=message.body;
+      if(payload?.kind==='verified_whop_sandbox_variant_v1'){
+        let result={reason:'SANDBOX_RECEIPT_REVIEW_REQUIRED',ok:false};
+        try{
+          result=await processSandboxVariantWebhookReceipt({
+            config:cfg,profileId:payload.profile,
+            paymentId:payload.payment_id,accountId:payload.account_id
+          },fetch,admitSandboxVariantReceipt);
+        }catch{}
+        // No retries after a possible CAS write. Record only non-PII outcome.
+        message.ack();
+        console.log('[Whop Sandbox receipt]',{
+          profile:payload.profile,
+          result:result.reason||'unknown',
+          recorded:result.receipt_recorded===true,
+          shopify_order_created:false
+        });
+        continue;
+      }
       if(payload?.kind!=='verified_whop_paid_v1' ||
          typeof payload.profile!=='string' ||
          !/^pay_[A-Za-z0-9]{1,100}$/.test(payload.payment_id||'')){
