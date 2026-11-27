@@ -2,10 +2,15 @@
 // No requests or writes here. Existing checkout-config creation stays disabled
 // for locked intents; a variant alone is NOT proof of a payment/cart binding.
 const validId=(prefix,v)=>new RegExp('^'+prefix+'_[A-Za-z0-9]+$').test(String(v||''));
-export function previewSandboxVariant({storeId,store,profile,intentId,record}){
+export function previewSandboxVariant(args){return previewCheckoutVariant(args,'sandbox');}
+export function previewProductionVariant(args){return previewCheckoutVariant(args,'production');}
+function previewCheckoutVariant({storeId,store,profile,intentId,record},environment){
+  const production=environment==='production';
   if(!/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
      !validId('biz',profile?.account_id)||!validId('prod',profile?.product_id)||
-     profile?.sandbox!==true||profile?.enabled!==true||
+     profile?.sandbox!==!production||profile?.enabled!==true||
+     (production?(record?.environment!=='production'||record?.account_id!==profile.account_id||
+       record?.product_id!==profile.product_id):(record?.environment!=null&&record.environment!=='sandbox'))||
      !store?.enabled||store?.whop_profile!==record?.profile||
      record?.store!==storeId||record?.v!==2||
      record?.state!=='quoted'||
@@ -29,7 +34,8 @@ export function previewSandboxVariant({storeId,store,profile,intentId,record}){
   const metadata={
     shopify_intent_id:intentId,shopify_store_id:storeId,
     shopify_quote_digest:x.quote_hash,
-    shopify_total_cents:String(x.total_cents),shopify_currency:'USD'
+    shopify_total_cents:String(x.total_cents),shopify_currency:'USD',
+    ...(production?{shopify_checkout_environment:'production'}:{})
   };
   const payload={
     account_id:profile.account_id,product_id:profile.product_id,
@@ -37,10 +43,10 @@ export function previewSandboxVariant({storeId,store,profile,intentId,record}){
     currency:'usd',initial_price:x.total_cents/100,renewal_price:0,
     visibility:'hidden',allow_multiple_quantity:false,
     unlimited_stock:false,stock:1,
-    title:'Shopify Sandbox Checkout',override_tax_type:'inclusive',
+    title:production?'Shopify Checkout':'Shopify Sandbox Checkout',override_tax_type:'inclusive',
     metadata
   };
-  return {ok:true,read_only:true,endpoint:'/api/v1/variants',
+  return {ok:true,read_only:true,environment,endpoint:'/api/v1/variants',
     request_method:'POST',request_not_sent:true,amount_cents:x.total_cents,
     currency:'USD',payload,
     blockers:['VARIANT_CREATE_NOT_EXECUTED',
@@ -58,6 +64,8 @@ export function verifySandboxVariantResponse(variant,preview){
   if(!preview?.ok||preview.request_not_sent!==true)
     return {ok:false,reason:'VARIANT_PREVIEW_UNTRUSTED'};
   const p=preview.payload||{},meta=variant?.metadata;
+  if(preview.environment==='production'&&(variant?.sandbox===true||variant?.test===true||variant?.livemode===false))
+    return {ok:false,reason:'PROVIDER_TEST_VARIANT_NOT_ACCEPTED',safe_to_charge:false};
   const owner=variant?.account?.id??variant?.account_id;
   const product=variant?.product?.id??variant?.product_id;
   const price=variant?.initial_price_due?.amount;

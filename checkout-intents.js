@@ -30,8 +30,15 @@ async function shopifyAdmin(store,query,variables,fetcher=fetch){
   if(obj.errors?.length||!obj.data)throw Error('SHOPIFY_GRAPHQL_REJECTED');
   return obj.data;
 }
-export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,cart,quote,form},fetcher=fetch){
-  if(profile?.sandbox!==true||profile.enabled!==true||
+async function buildCheckoutIntentRecord(env,{storeId,store,profile,cart,quote,form},environment){
+  const production=environment==='production';
+  if(production){
+    if(profile?.sandbox!==false||profile.enabled!==true||store?.enabled!==true||
+       !/^biz_[A-Za-z0-9]+$/.test(String(profile.account_id||''))||
+       !/^prod_[A-Za-z0-9]+$/.test(String(profile.product_id||''))||
+       typeof store.whop_profile!=='string'||!store.whop_profile)
+      return respond(409,'ACTIVE_PRODUCTION_ASSOCIATION_REQUIRED');
+  }else if(environment!=='sandbox'||profile?.sandbox!==true||profile.enabled!==true||
      store?.enabled!==true||store.whop_embed_test_enabled!==true)
     return respond(409,'ACTIVE_SANDBOX_ASSOCIATION_REQUIRED');
   if(!quote?.ready||quote.payment_reconciliation_ready!==true||
@@ -75,8 +82,8 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
     safe(ds.amount_cents)&&ds.amount_cents===discount&&discount<=subtotal&&
     items.length===1&&items[0].variantId===ds.variant_id?
       {source:ds.source,type:ds.type,code:ds.code,amount_cents:discount,variant_id:ds.variant_id}:null;
-  const orderWrite=env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&
-    store.whop_sandbox_order_write_enabled===true;
+  const orderWrite=production||(env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&
+    store.whop_sandbox_order_write_enabled===true);
   if(orderWrite&&(!priceEvidence||(tax>0&&!taxEvidence)||(discount>0&&!discountEvidence)))
     return respond(409,'SHOPIFY_ORDER_FINANCIAL_DETAILS_NOT_VERIFIED');
   const cartHash=await sha({storeId,items});
@@ -118,12 +125,16 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
     .map(x=>x.toString(16).padStart(2,'0')).join('');
   const quoteHash=await sha({buyerFingerprint,cartHash,subtotal,shipping,tax,discount,total,
     handles:form.shippingHandles||[],postal:form.zip||'',
-    province:form.provinceCode||'',country:'US'});
+    province:form.provinceCode||'',country:'US',
+    ...(production?{environment:'production',profile:store.whop_profile,
+      account_id:profile.account_id,product_id:profile.product_id}:{})});
   // Same cart + same final quote => same ID, so retries are recognized.
   const key='ci_'+quoteHash.slice(0,56);
   const now=Math.floor(Date.now()/1000);
   const sealedCustomer=await sealCheckoutCustomer(env,quoteHash,form);
   const record={v:2,store:storeId,profile:store.whop_profile,cart_hash:cartHash,
+    ...(production?{environment:'production',account_id:profile.account_id,
+      product_id:profile.product_id}:{}),
     quote_hash:quoteHash,items,selected_shipping:selectedShipping,
     ...(priceEvidence?{line_price_snapshot:priceEvidence}:{}),
     ...(taxEvidence?{tax_line_snapshot:taxEvidence}:{}),
@@ -132,6 +143,23 @@ export async function prepareSandboxCheckoutIntent(env,{storeId,store,profile,ca
     quote_hash_algorithm:'sha256',currency:'USD',subtotal_cents:subtotal,
     shipping_cents:shipping,tax_cents:tax,discount_cents:discount,
     total_cents:total,state:'quoted',created_at:now,expires_at:now+900};
+  return {ok:true,key,record,orderWrite,taxEvidence,discountEvidence,now};
+}
+// Internal Production staging: produces an encrypted, environment-bound
+// intent from a trusted server quote only. No API calls or ledger writes.
+// Never expose the record or encrypted customer envelope to the browser.
+export async function previewProductionCheckoutIntent(env,args){
+  const result=await buildCheckoutIntentRecord(env,args,'production');
+  if(!result.ok)return result;
+  return {ok:true,read_only:true,intent_id:result.key,record:result.record,
+    payment_attempted:false,shopify_order_created:false,checkout_created:false};
+}
+export async function prepareSandboxCheckoutIntent(env,args,fetcher=fetch){
+  const {storeId,store}=args;
+  const built=await buildCheckoutIntentRecord(env,args,'sandbox');
+  if(!built.ok)return built;
+  const {key,record,orderWrite,taxEvidence,discountEvidence,now}=built;
+  const {quote_hash:quoteHash,total_cents:total,tax_cents:tax,discount_cents:discount}=record;
   try{
     const current=await shopifyAdmin(store,
       'query{shop{id metafield(namespace:"whop_checkout",key:"'+key+'"){value compareDigest}}}',{},fetcher);
