@@ -73,7 +73,45 @@ export async function auditSandboxPayment({storeId,store,profile,intentId},fetch
         chargePermission.response_keys=Object.keys(p||{}).filter(k=>['data','permissions','actions','results','result','payment:charge','allowed','has_permission','authorized','granted'].includes(k));
       }
     }catch{}
-    return {ok:true,...base,charge_permission:chargePermission,matched_count:rows.length,has_more:data.page_info?.has_next_page===true,
+    let logAudit={http_status:null,matched_requests:[]};
+    if(Number.isSafeInteger(r.payment_attempt_started_at)){
+      try{
+        const logUrl=new URL('https://sandbox-api.whop.com/api/v1/api_logs');
+        logUrl.searchParams.set('account_id',profile.account_id);
+        logUrl.searchParams.set('http_method','POST');
+        logUrl.searchParams.set('created_after',new Date((r.payment_attempt_started_at-10)*1000).toISOString());
+        logUrl.searchParams.set('created_before',new Date((r.payment_attempt_started_at+60)*1000).toISOString());
+        logUrl.searchParams.set('first','50');
+        const response=await fetcher(logUrl.toString(),{method:'GET',redirect:'manual',
+          signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+profile.api_key,
+            Accept:'application/json','Api-Version-Date':'2026-11-25'}});
+        logAudit.http_status=response.status;
+        if(response.ok){
+          const logs=await response.json();
+          // Only known diagnostic categories; never expose raw request/response bodies.
+          const classify=value=>{
+            const v=String(value||'').toLowerCase();
+            const patterns={token_environment:/token.{0,70}(environment|sandbox|production)|environment.{0,70}token/,
+              token_invalid:/confirmation.token.{0,70}(invalid|not found|expired|used)/,
+              missing_return_url:/return.url.{0,70}(required|missing)|(?:required|missing).{0,70}return.url/,
+              billing_address:/billing.address/,shipping_address:/shipping.address/,
+              postal_code:/postal.code/,account_mismatch:/account.{0,70}(mismatch|does not match|invalid)/,
+              variant_mismatch:/variant.{0,70}(mismatch|does not match|invalid)/,
+              amount_mismatch:/amount.{0,70}(mismatch|does not match|invalid)/,
+              payment_method:/payment.method/,unknown_field:/unknown.field|unrecognized.field|additional.properties/,
+              permission:/permission|not authorized|forbidden/,card_declined:/card.{0,30}declined/};
+            return Object.keys(patterns).filter(k=>patterns[k].test(v));
+          };
+          logAudit.matched_requests=(Array.isArray(logs.data)?logs.data:[]).filter(x=>
+            /payment/i.test(String(x.operation_name||x.path||''))).slice(0,5).map(x=>({
+            status:Number.isInteger(x.status)?x.status:null,
+            categories:classify(JSON.stringify(x.response_body??x.response??x.error??{})),
+            diagnostic_fields:Object.keys(x).filter(k=>['status','operation_name','response_body','response','error','response_status','status_code'].includes(k))
+          }));
+        }
+      }catch{}
+    }
+    return {ok:true,...base,charge_permission:chargePermission,log_audit:logAudit,matched_count:rows.length,has_more:data.page_info?.has_next_page===true,
       payments:rows.slice(0,10).map(p=>({id:p.id,status:code(p.status),substatus:code(p.substatus),
         amount:money(p.presentment_total),charged:money(p.amount_charged),
         intent_metadata_matches:p.metadata?.shopify_intent_id===intentId,
