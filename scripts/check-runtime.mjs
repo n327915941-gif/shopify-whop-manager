@@ -19,6 +19,7 @@ check('sandbox-variant-receipt-ledger.js');
 check('sandbox-shopify-order-readiness.js');
 check('shopify-line-price-snapshot.js');
 check('sandbox-variant-buyer-ready.js');
+check('sandbox-variant-buyer-create.js');
 check('sandbox-buyer-quote-proof.js');
 check('sandbox-variant-webhook-receipt.js');
 check('whop-webhook-signature.js');
@@ -138,3 +139,12 @@ await import('../tests/sandbox-variant-buyer-ready.mjs');
 await import('../tests/sandbox-variant-webhook-receipt.mjs');
 
 await import('../tests/sandbox-signed-proxy-integration.mjs');
+
+if(!worker.includes("u.pathname==='/proxy/sandbox-variant-ensure'")||
+   !dynamic.includes("url.pathname='/a/checkouts/proxy/sandbox-variant-ensure'")||
+   !dynamic.includes("if(d.state==='quoted')")||
+   !dynamic.includes("state:'variant_created'")||
+   !intents.includes("const freshQuoteProof=['quoted','variant_created']"))
+ throw Error('Buyer quoted-intent automatic Whop Plan ensure is not wired safely');
+console.log('PASS signed buyer quoted Plan ensure and independent readiness are wired');
+await import('../tests/sandbox-variant-buyer-create.mjs');
