@@ -253,3 +253,30 @@ console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, rece
    }finally{globalThis.fetch=original;}
  }
  console.log('PASS theme diagnostic respects storefront denial and Admin API permission boundaries');
+
+ // An old signed cart URL after switching away from Sandbox must not show
+ // an empty but apparently payable credit-card form.
+ {
+   const original=globalThis.fetch;
+   let reads=0;
+   try{
+     globalThis.fetch=async(url,options={})=>{
+       reads++;
+       if(String(url).endsWith('/admin/oauth/access_token'))return Response.json({access_token:'fixture'});
+       assert.match(String(url),/\/graphql\.json$/);
+       assert.match(JSON.parse(options.body).query,/nodes\(ids:/);
+       return Response.json({data:{shop:{currencyCode:'USD'},nodes:[{id:'gid://shopify/ProductVariant/123',title:'Fixture',price:'56.99',product:{title:'Fixture product',status:'ACTIVE'}}]}});
+     };
+     const response=await worker.fetch(new Request(await signedUrl('/proxy/checkout')),{
+       ...env,WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox:false}})
+     });
+     assert.equal(response.status,200);
+     const html=await response.text();
+     assert.match(html,/data-live-checkout-unavailable="true"/);
+     assert.match(html,/Payment is currently unavailable on this page/);
+     assert.doesNotMatch(html,/<iframe title="Whop Sandbox secure credit-card fields"/);
+     assert.doesNotMatch(html,/id="shopify-early-provider-card"/);
+     assert.equal(reads,2);
+   }finally{globalThis.fetch=original;}
+ }
+ console.log('PASS stale checkout URL shows explicit unavailable status after live rebinding, without payment calls');
