@@ -2186,33 +2186,15 @@ export default {
           });
           return reply(outcome,outcome.status);
         }
-        // Live Whop test is opt-in per bound merchant and only after a non-estimated
-        // Shopify quote including selected shipping and an applicable discount.
-        let whop_test=null;
-        let whop_test_reason=null;
-        const profile=cfg.whops[store.whop_profile];
-        if(store.whop_embed_test_enabled===true && profile?.enabled===true &&
-           result.ready===true && result.payment_reconciliation_ready===true &&
-           result.total_estimated===false) {
-          try {
-            whop_test=await v26VerifyWhopEmbedPlan(profile,result.total_cents,store.whop_profile,store.whop_embed_test_plan_id);
-          } catch(err) {
-            whop_test_reason=err.message;
-          }
-        }
+        // Never compare the cart total against the independent legacy $1 Plan.
+        // The per-cart Plan is looked up exclusively through its exact ci_ ledger
+        // after the customer verifies the final Shopify quote.
         return reply({
           version:VERSION,store:meta.store,...result,
-          whop_test_plan_id:whop_test?.plan||null,
-          whop_test_profile:whop_test?.profile||null,
-          whop_test_environment:whop_test?'sandbox':null,
-          whop_test_reason:whop_test_reason||
-            (store.whop_embed_test_enabled!==true?'WHOP_EMBED_TEST_DISABLED':
-             !profile?.enabled?'WHOP_PROFILE_DISABLED':
-             profile.sandbox!==true?'TEST_ONLY_REQUIRES_WHOP_SANDBOX_ACCOUNT':
-             !result.payment_reconciliation_ready?'SHOPIFY_FINAL_PRICE_UNVERIFIED':
-             'WHOP_PLAN_NOT_VERIFIED'),
-          whop_payment_ready:!!whop_test && result.payment_reconciliation_ready===true,
-          whop_live_test_only:true,
+          whop_test_plan_id:null,whop_test_profile:null,
+          whop_test_environment:null,
+          whop_test_reason:'CHECKOUT_REQUIRES_EXACT_SAVED_INTENT',
+          whop_payment_ready:false,whop_live_test_only:true,
           automatic_order_sync:false
         });
       } catch(err) {
