@@ -1,10 +1,19 @@
 (function () {
   'use strict';
-  const VERSION = '26.3.0';
+  const VERSION = '26.3.1';
   let previewInstalled = false;
   let redirecting = false;
   let sandboxReadiness = Promise.resolve(false);
   let sandboxReady = null;
+  let merchantTicket='';
+  let merchantReady=false;
+  // A short-lived read-only capability is issued by the authenticated manager.
+  // Store only this scoped ticket in the current tab, never manager credentials.
+  try{
+    const fragment=/^#merchant-preview=(mp1\.\d+\.[a-f0-9]{32}\.[a-f0-9]{64})$/.exec(location.hash||'');
+    if(fragment){sessionStorage.setItem('merchant-preview-ticket',fragment[1]);history.replaceState(null,'',location.pathname+location.search);}
+    merchantTicket=sessionStorage.getItem('merchant-preview-ticket')||'';
+  }catch{merchantTicket='';}
   const checkoutButton = el => {
   if (!el || el.hasAttribute?.('data-native-checkout-fallback')) return false;
   if (el.name === 'checkout' || el.getAttribute?.('name') === 'checkout') return true;
@@ -98,7 +107,7 @@
   if (redirecting) return;
   redirecting = true;
   try {
-    if (!await sandboxReadiness) throw Error('Sandbox checkout is not available');
+    if (!await sandboxReadiness) throw Error('Checkout preview is not available');
     const res = await fetch('/cart.js', {credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)});
     if (!res.ok) throw Error('Cart unavailable');
     const cart = await res.json();
@@ -116,7 +125,8 @@
     let binary='';
     for(const byte of bytes) binary+=String.fromCharCode(byte);
     const data=btoa(binary);
-    window.location.assign('/a/checkouts/proxy/checkout?data='+encodeURIComponent(data));
+    const dest=merchantReady?'/a/checkouts/proxy/merchant-preview?preview_ticket='+encodeURIComponent(merchantTicket)+'&data=':'/a/checkouts/proxy/checkout?data=';
+    window.location.assign(dest+encodeURIComponent(data));
   } catch (error) {
     redirecting=false;
     let notice=document.querySelector('#storefront-sandbox-checkout-error');
@@ -164,7 +174,7 @@
       version: VERSION,
       shop: element.dataset.shop || '',
       debug: element.dataset.debug === 'true',
-      checkoutPreviewRequested: element.dataset.checkoutPreview === 'true',
+      checkoutPreviewRequested: element.dataset.checkoutPreview === 'true' || !!merchantTicket,
       enabled: true,
       initialized: true,
       connection: 'checking'
@@ -200,12 +210,19 @@
         throw new Error('Proxy verification failed: ' +
           String(result.error || result.reason || 'shop/signature mismatch'));
       }
+      if(merchantTicket&&result.checkout_environment==='production'){
+        try{
+          const r=await fetch('/a/checkouts/proxy/merchant-preview?preview_ticket='+encodeURIComponent(merchantTicket),{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+          const m=await r.json();merchantReady=r.ok&&m.merchant_preview_ready===true&&m.payment_enabled===false;
+        }catch{merchantReady=false;}
+        if(!merchantReady){try{sessionStorage.removeItem('merchant-preview-ticket');}catch{}}
+      }
       Object.assign(config, {
         connection: 'verified',
         workerVersion: result.version,
         bindingEnabled: result.whop_binding_enabled === true,
         paymentEnabled: false,
-        checkoutPreviewReady: config.checkoutPreviewRequested === true && result.sandbox_checkout_ready === true
+        checkoutPreviewReady: config.checkoutPreviewRequested === true && (result.sandbox_checkout_ready === true || merchantReady)
       });
     } catch (error) {
       config.connection = 'failed';
@@ -214,7 +231,7 @@
     sandboxReady=config.connection==='verified'&&config.checkoutPreviewReady===true;
     resolveReadiness?.(sandboxReady);
     window.StorefrontManager = Object.freeze({...config});
-    if (sandboxReady) {
+    if (sandboxReady&&!merchantReady) {
       document.querySelectorAll('style[data-sandbox-checkout-style]').forEach(style=>{style.media='all';});
       enableCartQuickpayHiding();
     }
