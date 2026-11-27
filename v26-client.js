@@ -186,9 +186,15 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       /^\d{5}(?:-\d{4})?$/.test(val('#billing-zip')));
   };
   let billingPrepareTimer=null;
+  let billingRevision=0;
   function scheduleBillingIntent(){
+    // A changed billing address changes the immutable ci_ identity even when
+    // shipping and taxes are unchanged. Never keep an older payable plan open.
+    billingRevision++;
+    window.dispatchEvent(new Event('shopify-dynamic-quote-invalidated'));
     clearTimeout(billingPrepareTimer);
     lastAutoPreparedQuoteKey=null;
+    prepareInfo.textContent='Billing details changed. Verifying a new checkout identity before payment.';
     billingPrepareTimer=setTimeout(()=>{
       if(lastQuote?.payment_reconciliation_ready===true &&
          lastQuote?.total_estimated===false && billingComplete() &&
@@ -565,6 +571,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       q('#billing-address-fields input:invalid')?.focus();return;
     }
     prepare.disabled=true;
+    const preparedBillingRevision=billingRevision;
     prepareInfo.textContent='Saving verified checkout intent in Shopify (no Whop payment)...';
     try {
       const body={...fieldData(),...billingSnapshot(),shippingHandles,
@@ -574,6 +581,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
       });
       const result=await resp.json();
+      if(preparedBillingRevision!==billingRevision){
+        prepareInfo.textContent='Billing address changed while preparing. The old checkout will not be used.';
+        return;
+      }
       if(resp.ok && result.ok===true && result.intent_id){
         const planReady=result.state==='variant_created'&&
           /^plan_[A-Za-z0-9]+$/.test(result.sandbox_variant_id||'')&&
@@ -606,6 +617,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     }finally{
       prepare.disabled=!(lastQuote?.ready && lastQuote.payment_reconciliation_ready &&
         lastQuote.total_estimated===false);
+      // If billing changed during an in-flight server write, the old response
+      // was discarded. The new ci_ needs a fresh confirmation cycle.
+      if(preparedBillingRevision!==billingRevision && billingComplete())
+        scheduleBillingIntent();
     }
   });
   function scheduleAutoQuote() {
