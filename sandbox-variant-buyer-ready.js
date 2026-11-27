@@ -1,0 +1,148 @@
+// Read-only gate before exposing a payable Sandbox plan to the buyer.
+// Requires a signed Shopify App Proxy caller, same buyer and cart fingerprint,
+// non-expired quote, and fresh Whop Variant readback. Never creates a charge.
+const sha=async value=>{
+  const bytes=new TextEncoder().encode(JSON.stringify(value));
+  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  return [...hash].map(x=>x.toString(16).padStart(2,'0')).join('');
+};
+const validMoney=x=>Number.isSafeInteger(x)&&x>=0&&x<=100000000;
+const deny=(reason,extra={})=>({ok:false,read_only:true,sandbox:true,
+  reason,payment_attempted:false,shopify_order_created:false,...extra});
+const moneyCents=x=>{
+  const s=String(x??'');
+  if(!/^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?$/.test(s))return null;
+  const [a,b='']=s.split('.');
+  const cents=Number(a)*100+Number(b.padEnd(2,'0'));
+  return Number.isSafeInteger(cents)?cents:null;
+};
+const same=(a,b)=>String(a||'').trim()===String(b||'').trim();
+export async function inspectSandboxBuyerPlanReadiness({
+  env,storeId,store,profile,intentId,cart,form
+},fetcher=fetch,nowSeconds=Math.floor(Date.now()/1000)){
+  if(!/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
+     !store?.enabled||store?.whop_embed_test_enabled!==true||
+     !profile?.enabled||profile?.sandbox!==true||
+     !Array.isArray(cart?.items)||!cart.items.length||
+     cart.items.length>25||!form||typeof form!=='object'||
+     typeof env?.ADMIN_TOKEN!=='string'||env.ADMIN_TOKEN.length<24)
+    return deny('BUYER_SANDBOX_BINDING_NOT_READY');
+  const items=cart.items.map(x=>({
+    variantId:String(x.variantId),quantity:x.quantity
+  }));
+  if(items.some(x=>!/^\d+$/.test(x.variantId)||
+    !Number.isSafeInteger(x.quantity)||x.quantity<1))
+    return deny('BUYER_CART_INVALID');
+  const handles=form.shippingHandles;
+  if(!Array.isArray(handles)||handles.length<1||handles.length>10||
+     handles.some(x=>typeof x!=='string'||x.length>200))
+    return deny('BUYER_SHIPPING_SELECTION_INVALID');
+  let stage='shopify';
+  try{
+    const auth=await fetcher('https://'+store.domain+'/admin/oauth/access_token',{
+      method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({grant_type:'client_credentials',
+        client_id:store.client_id,client_secret:store.client_secret})
+    });
+    if(!auth.ok)return deny('SHOPIFY_AUTH_UNAVAILABLE');
+    const token=(await auth.json()).access_token;
+    if(typeof token!=='string'||!token)return deny('SHOPIFY_AUTH_UNAVAILABLE');
+    const query='query($key:String!){shop{metafield(namespace:"whop_checkout",key:$key){value}}}';
+    const result=await fetcher('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
+      method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+      headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+      body:JSON.stringify({query,variables:{key:intentId}})
+    });
+    if(!result.ok)return deny('SHOPIFY_LEDGER_NOT_READABLE');
+    const body=await result.json();
+    if(body.errors?.length)return deny('SHOPIFY_LEDGER_GRAPHQL_REJECTED');
+    const record=JSON.parse(body.data?.shop?.metafield?.value||'null');
+    if(record?.v!==2||record?.store!==storeId||
+       record?.profile!==store.whop_profile||
+       record?.state!=='variant_created'||
+       record?.currency!=='USD'||
+       !/^[a-f0-9]{64}$/.test(String(record.quote_hash||''))||
+       intentId!=='ci_'+record.quote_hash.slice(0,56)||
+       !/^plan_[A-Za-z0-9]+$/.test(String(record.variant_id||''))||
+       !validMoney(record.total_cents)||record.total_cents<1||
+       record.variant_amount_cents!==record.total_cents)
+      return deny('BUYER_INTENT_NOT_PAYMENT_READY');
+    if(!Number.isSafeInteger(record.expires_at)||
+       record.expires_at<nowSeconds)
+      return deny('SHOPIFY_QUOTE_EXPIRED_NEW_INTENT_REQUIRED');
+    if([record.subtotal_cents,record.shipping_cents,record.tax_cents,
+        record.discount_cents].some(v=>!validMoney(v))||
+       record.subtotal_cents+record.shipping_cents+record.tax_cents-
+         record.discount_cents!==record.total_cents)
+      return deny('BUYER_QUOTE_AMOUNT_EQUATION_INVALID');
+    if(!record.sealed_customer||record.sealed_customer.version!==1)
+      return deny('BUYER_ENCRYPTED_SNAPSHOT_MISSING');
+    // Recompute the exact hash originally constructed by Shopify checkout-intents.
+    const buyerInput=JSON.stringify({
+      email:String(form.email||'').trim().toLowerCase(),
+      first:String(form.firstName||'').trim(),
+      last:String(form.lastName||'').trim(),
+      address1:String(form.address1||'').trim(),
+      address2:String(form.address2||'').trim(),
+      city:String(form.city||'').trim(),
+      province:String(form.provinceCode||'').trim(),
+      zip:String(form.zip||'').trim(),
+      phone:String(form.phone||'').trim()
+    });
+    const key=await crypto.subtle.importKey('raw',
+      new TextEncoder().encode(env.ADMIN_TOKEN),
+      {name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const fingerprintBytes=new Uint8Array(await crypto.subtle.sign(
+      'HMAC',key,new TextEncoder().encode(buyerInput)));
+    const buyerFingerprint=[...fingerprintBytes].map(x=>
+      x.toString(16).padStart(2,'0')).join('');
+    const cartHash=await sha({storeId,items});
+    if(cartHash!==record.cart_hash)return deny('BUYER_CART_FINGERPRINT_MISMATCH');
+    const quoteHash=await sha({buyerFingerprint,cartHash,
+      subtotal:record.subtotal_cents,shipping:record.shipping_cents,
+      tax:record.tax_cents,discount:record.discount_cents,
+      total:record.total_cents,handles,
+      postal:form.zip||'',province:form.provinceCode||'',country:'US'});
+    if(quoteHash!==record.quote_hash)
+      return deny('BUYER_DETAILS_OR_SHIPPING_CHANGED');
+    stage='whop';
+    const variantResponse=await fetcher(
+      'https://sandbox-api.whop.com/api/v1/variants/'+encodeURIComponent(record.variant_id),{
+        method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
+        headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
+          'Api-Version-Date':'2026-11-25'}
+      });
+    if(!variantResponse.ok)
+      return deny('SANDBOX_VARIANT_READ_HTTP_'+variantResponse.status);
+    const variant=await variantResponse.json();
+    const metadata=variant?.metadata;
+    const expected={
+      shopify_intent_id:intentId,shopify_store_id:storeId,
+      shopify_quote_digest:record.quote_hash,
+      shopify_total_cents:String(record.total_cents),
+      shopify_currency:'USD'
+    };
+    const valid=variant?.id===record.variant_id&&
+      variant?.account?.id===profile.account_id&&
+      variant?.product?.id===profile.product_id&&
+      variant?.billing_type==='one_time'&&
+      variant?.currency==='usd'&&
+      moneyCents(variant?.initial_price)===record.total_cents&&
+      variant?.release_method==='buy_now'&&
+      variant?.visibility==='hidden'&&
+      variant?.allow_multiple_quantity===false&&
+      variant?.active!==false&&variant?.available!==false&&
+      variant?.unlimited_stock===false&&variant?.stock===1&&
+      metadata&&Object.entries(expected).every(([k,v])=>metadata[k]===v);
+    if(!valid)return deny('SANDBOX_PLAN_ACCOUNT_AMOUNT_OR_METADATA_MISMATCH');
+    return {ok:true,read_only:true,sandbox:true,
+      intent_id:intentId,plan_id:record.variant_id,
+      amount_cents:record.total_cents,currency:'USD',
+      buyer_fingerprint_verified:true,cart_fingerprint_verified:true,
+      whop_variant_readback_verified:true,
+      payment_attempted:false,shopify_order_created:false,
+      automatic_order_sync:false,
+      next_requirement:'BUYER_EXPLICIT_SANDBOX_PAYMENT_ONLY'};
+  }catch{return deny('BUYER_PLAN_READINESS_UNAVAILABLE',{stage});}
+}
