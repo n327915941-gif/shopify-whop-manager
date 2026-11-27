@@ -35,7 +35,8 @@ const fetcher=async(url,options)=>{
     return Response.json({id:'plan_Test123',account:{id:profile.account_id},
       product:{id:profile.product_id},billing_type:'one_time',
       release_method:'buy_now',currency:'usd',visibility:'hidden',
-      initial_price:64.99,renewal_price:0,
+      initial_price:64.99,renewal_price:0,stock:1,
+      unlimited_stock:false,allow_multiple_quantity:false,
       initial_price_due:{amount:'64.99'},metadata:{
         shopify_intent_id:intentId,shopify_store_id:'store',
         shopify_quote_digest:hash,shopify_total_cents:'6499',
