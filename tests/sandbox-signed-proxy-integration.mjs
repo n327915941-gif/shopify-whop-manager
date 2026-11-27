@@ -24,7 +24,8 @@ const fpKey=await crypto.subtle.importKey('raw',enc.encode(env.ADMIN_TOKEN),
   {name:'HMAC',hash:'SHA-256'},false,['sign']);
 const buyerString=JSON.stringify({email:'test@example.com',first:'Test',
   last:'Customer',address1:'123 Test Road',address2:'',city:'Austin',
-  province:'TX',zip:'78701',phone:'5551234567'});
+  province:'TX',zip:'78701',phone:'5551234567',
+  billingSameAsShipping:true});
 const buyerFingerprint=Array.from(new Uint8Array(await crypto.subtle.sign(
   'HMAC',fpKey,enc.encode(buyerString))))
   .map(x=>x.toString(16).padStart(2,'0')).join('');
