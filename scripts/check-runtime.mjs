@@ -136,6 +136,15 @@ if(!worker.includes("u.pathname==='/proxy/sandbox-variant-ready'")||
    !client.includes('buyer:fieldData(),shippingHandles:[...shippingHandles]'))
  throw Error('Dynamic Sandbox Plan signed buyer/receipt flow is not connected');
 console.log('PASS signed buyer Plan checkout and receipt routes are connected');
+
+if(!dynamic.includes('const mountGeneration=readinessGeneration;')||
+   !dynamic.includes('if(mountGeneration!==readinessGeneration||')||
+   !dynamic.includes('current?.plan!==d.plan')||
+   !dynamic.includes('current?.amount!==d.amount')||
+   !dynamic.includes('Payment event belongs to an earlier checkout'))
+ throw Error('Whop card payment can mount after Shopify checkout quote invalidation');
+console.log('PASS stale async Whop Elements loads cannot mount after quote changes');
+
 await import('../tests/sandbox-variant-buyer-ready.mjs');
 
 await import('../tests/sandbox-variant-webhook-receipt.mjs');
