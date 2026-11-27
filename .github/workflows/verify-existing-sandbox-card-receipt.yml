@@ -34,11 +34,19 @@ jobs:
               data=call(host+'/admin/api/2026-10/graphql.json',{'Content-Type':'application/json','X-Shopify-Access-Token':token},{'query':query,'variables':variables})
               if data.get('errors') or not data.get('data'):raise SystemExit('GraphQL read rejected')
               return data['data']
-          oid='gid://shopify/Order/7140645273671'
-          order=gql('query($id:ID!){order(id:$id){id test displayFinancialStatus totalPriceSet{shopMoney{amount currencyCode}} metafield(namespace:"whop_sync",key:"payment_id"){value}}}',{'id':oid})['order']
+          matches=gql('query($q:String!){orders(first:10,query:$q){nodes{id name test}}}',{'q':'name:#1004'})['orders']['nodes']
+          matches=[o for o in matches if o['name']=='#1004' and o['test'] is True]
+          if len(matches)!=1:raise SystemExit('TEST_ORDER_1004_NOT_UNIQUE')
+          oid=matches[0]['id']
+          order=gql('query($id:ID!){order(id:$id){id test displayFinancialStatus displayFulfillmentStatus lineItems(first:25){nodes{quantity}} transactions{kind status gateway test amountSet{shopMoney{amount currencyCode}}} totalPriceSet{shopMoney{amount currencyCode}} metafield(namespace:"whop_sync",key:"payment_id"){value}}}',{'id':oid})['order']
           if not order or order['id']!=oid or order['test'] is not True or order['displayFinancialStatus']!='PAID':raise SystemExit('EXISTING_TEST_ORDER_NOT_VERIFIED')
           amount=order['totalPriceSet']['shopMoney']
-          if amount['currencyCode']!='USD' or decimal.Decimal(amount['amount'])*100!=25898:raise SystemExit('ORDER_AMOUNT_MISMATCH')
+          if amount['currencyCode']!='USD' or decimal.Decimal(amount['amount'])*100!=24398:raise SystemExit('ORDER_AMOUNT_MISMATCH')
+          if sum(x['quantity'] for x in order['lineItems']['nodes'])!=3:raise SystemExit('ORDER_QUANTITY_MISMATCH')
+          sales=[x for x in order['transactions'] if x['kind']=='SALE' and x['status']=='SUCCESS' and x['gateway'].lower()=='whop' and x['test'] is True]
+          if len(sales)!=1 or sales[0]['amountSet']['shopMoney']['currencyCode']!='USD' or decimal.Decimal(sales[0]['amountSet']['shopMoney']['amount'])*100!=24398:raise SystemExit('SALE_MISMATCH')
+          if order['displayFulfillmentStatus']!='UNFULFILLED':raise SystemExit('TEST_ORDER_FULFILLMENT_MISMATCH')
+          print('Shopify #1004: paid test order, 3 items, one successful test sale, unfulfilled.')
           records=[];cursor=None
           for _ in range(10):
               page=gql('query($cursor:String){shop{metafields(first:100,namespace:"whop_checkout",after:$cursor){nodes{key value} pageInfo{hasNextPage endCursor}}}}',{'cursor':cursor})['shop']['metafields']
@@ -51,7 +59,7 @@ jobs:
           if len(records)!=1:raise SystemExit('ORDER_LEDGER_NOT_UNIQUE')
           intent,r=records[0];pid=r.get('payment_id','')
           import re
-          if not re.fullmatch(r'pay_[A-Za-z0-9]{1,100}',pid) or r.get('state')!='order_created' or pid!=order['metafield']['value'] or r.get('total_cents')!=25898:raise SystemExit('ORDER_LEDGER_MISMATCH')
+          if not re.fullmatch(r'pay_[A-Za-z0-9]{1,100}',pid) or r.get('state')!='order_created' or pid!=order['metafield']['value'] or r.get('total_cents')!=24398:raise SystemExit('ORDER_LEDGER_MISMATCH')
           # Use the existing signed read-only Worker audit. The Whop API key
           # stays in the Worker secret; GitHub must not extract it.
           import time,hmac,hashlib
@@ -61,7 +69,7 @@ jobs:
               audit=call('https://whop-to-shopify.n327915941.workers.dev/internal/sandbox-payment-audit',{'Content-Type':'application/json','x-audit-timestamp':stamp,'x-audit-signature':signature},{'store_id':sid,'intent_id':intent})
               if 'card_receipt' in audit:break
               time.sleep(15)
-          checks={'verified_audit':audit.get('ok') is True,'order':audit.get('shopify_order_id')==oid,'payment_id':audit.get('ledger_payment_id')==pid,'amount':audit.get('amount_cents')==25898,'brand':(audit.get('card_receipt') or {}).get('brand')=='visa','last4':(audit.get('card_receipt') or {}).get('last4')=='4242'}
+          checks={'verified_audit':audit.get('ok') is True,'order':audit.get('shopify_order_id')==oid,'payment_id':audit.get('ledger_payment_id')==pid,'amount':audit.get('amount_cents')==24398,'brand':(audit.get('card_receipt') or {}).get('brand')=='visa','last4':(audit.get('card_receipt') or {}).get('last4')=='4242'}
           print('actual_sandbox_card_acceptance:',json.dumps(checks))
           if not all(checks.values()):raise SystemExit('ACTUAL_CARD_DATA_NOT_VERIFIED')
           print('Masked card: VISA •••• 4242')
