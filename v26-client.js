@@ -133,6 +133,23 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     '<label class="field"><span>ZIP code</span><input id="billing-zip" autocomplete="billing postal-code" placeholder="Billing ZIP code"></label>'+
     '</div></div>';
   payment?.before(billingPanel);
+  // Compact card-network indicators; informational only, not payment controls.
+  // Real availability and card acceptance remain owned by Whop.
+  const cardBrands=document.createElement('div');
+  cardBrands.id='whop-card-brands';
+  cardBrands.setAttribute('aria-label','Card networks commonly supported by Whop');
+  cardBrands.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:12px 0 8px';
+  cardBrands.innerHTML=
+    '<span style="font-size:14px;font-weight:600;color:#252c35">Credit or debit card</span>'+
+    '<span style="display:flex;align-items:center;gap:5px;flex-wrap:wrap" aria-label="Visa, Mastercard, American Express, Discover">'+
+    '<span title="Visa" style="font-size:12px;font-style:italic;font-weight:900;letter-spacing:-.7px;color:#173b85;border:1px solid #e2e5e9;background:white;border-radius:4px;padding:5px 7px;line-height:1">VISA</span>'+
+    '<span title="Mastercard" style="display:inline-flex;align-items:center;justify-content:center;width:39px;height:25px;border:1px solid #e2e5e9;background:white;border-radius:4px">'+
+    '<svg width="29" height="19" viewBox="0 0 29 19" role="img" aria-label="Mastercard"><circle cx="11" cy="9.5" r="8" fill="#eb001b"/><circle cx="18" cy="9.5" r="8" fill="#f79e1b" fill-opacity=".86"/></svg></span>'+
+    '<span title="American Express" style="font-size:9px;font-weight:900;line-height:1;background:#2874ba;color:white;border:1px solid #2874ba;border-radius:4px;padding:7px 5px">AMEX</span>'+
+    '<span title="Discover" style="font-size:10px;font-weight:800;letter-spacing:-.45px;color:#262626;border:1px solid #e2e5e9;background:white;border-radius:4px;padding:6px 5px;line-height:1">DISCOVER</span>'+
+    '</span>';
+  payment?.before(cardBrands);
+
   const sameBilling=q('#billing-same-as-shipping');
   const billingFields=q('#billing-address-fields');
   const billingState=q('#billing-state');
