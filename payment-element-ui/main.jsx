@@ -2,6 +2,7 @@ import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {PaymentElementPilot} from './PaymentElementPilot.jsx';
 import {OfficialCardTilePreview} from './OfficialCardTilePreview.jsx';
+import {inspectBillingAcceptance,managerOrigin} from './billing-acceptance.js';
 
 const params=new URLSearchParams(location.search);
 const fromUrl=String(params.get('account')||'');
@@ -10,6 +11,7 @@ const initialAmount=Number(params.get('amount'));
 // Explicit standalone Production SDK rendering test; never attach parent payment messaging.
 const productionPreview=params.get('production_preview')==='1';
 const embedded=!productionPreview&&params.get('embed')==='1';
+const billingAcceptance=productionPreview&&params.get('billing_acceptance')==='1';
 // Isolated visual QA only until the new field arrangement passes browser acceptance.
 const separateFields=params.get('card_layout')==='separate';
 const officialTilePreview=params.get('card_layout')==='official';
@@ -33,6 +35,19 @@ function App(){
   const [tokenSubmitted,setTokenSubmitted]=useState(false);
   const [settlement,setSettlement]=useState(null);
   const submittedIntent=React.useRef(null);
+  React.useEffect(()=>{
+    if(!billingAcceptance||window.parent===window)return;
+    const receive=event=>{
+      if(event.origin!==managerOrigin||event.source!==window.parent)return;
+      const result=inspectBillingAcceptance(event.data);
+      if(!result)return;
+      // Do not pass QA addresses to Whop or attach a confirmation callback.
+      window.parent.postMessage(result,managerOrigin);
+    };
+    window.addEventListener('message',receive);
+    window.parent.postMessage({kind:'production-billing-acceptance-ready-v1'},managerOrigin);
+    return ()=>window.removeEventListener('message',receive);
+  },[]);
   React.useEffect(()=>{
     if(!embedded||!allowedParentOrigin||window.parent===window)return;
     const receive=event=>{
