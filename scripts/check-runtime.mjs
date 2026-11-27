@@ -19,6 +19,7 @@ check('sandbox-variant-receipt-ledger.js');
 check('sandbox-shopify-order-readiness.js');
 check('shopify-line-price-snapshot.js');
 check('sandbox-variant-buyer-ready.js');
+check('sandbox-buyer-quote-proof.js');
 check('sandbox-variant-webhook-receipt.js');
 check('whop-webhook-signature.js');
 check('whop-order-webhook-gate.js');
