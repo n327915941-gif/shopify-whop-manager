@@ -166,9 +166,14 @@ async function signedUrl(path,valid=true,extra={}){
    assert.equal(publicPage.status,200);
    const publicHtml=await publicPage.text();
    assert.match(publicHtml,/Actual catalog fixture/);
-   assert.match(publicHtml,/Calculating with Shopify/);
+   assert.match(publicHtml,/data-checkout-mode="production-quote-only"/);
+   assert.match(publicHtml,/checkout-theme-header-row/);
+   assert.match(publicHtml,/reference-shipping-option/);
+   assert.match(publicHtml,/checkout-address-suggestions/);
+   assert.match(publicHtml,/checkout-billing-address/);
+   assert.match(publicHtml,/if\(quoteOnly \|\| prepare\.disabled/);
    assert.match(publicHtml,/data-live-checkout-unavailable="true"/);
-   assert.doesNotMatch(publicHtml,/id="shopify-early-provider-card"|shopify-whop-confirmation-token-v1/);
+   assert.doesNotMatch(publicHtml,/id="shopify-early-provider-card"|data-sandbox-token-pay-enabled="true"/);
    const publicQuote=(payload)=>worker.fetch(new Request(checkoutUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),liveEnv);
    const quoted=await publicQuote(form);
    assert.equal(quoted.status,200);
