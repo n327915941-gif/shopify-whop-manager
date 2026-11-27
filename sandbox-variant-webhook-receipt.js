@@ -1,3 +1,19 @@
+// Currency-safe exact cent parser for provider amount evidence.
+const usdCents=value=>{
+  if(value?.currency!=='usd')return null;
+  const amount=String(value.amount??'');
+  if(!/^(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?$/.test(amount))
+    return null;
+  const [whole,fraction='']=amount.split('.');
+  return Number(whole)*100+Number(fraction.padEnd(2,'0'));
+};
+const planCents=value=>{
+  const amount=String(value??'');
+  if(!/^(?:0|[1-9][0-9]{0,6})(?:\.[0-9]{1,2})?$/.test(amount))
+    return null;
+  const [whole,fraction='']=amount.split('.');
+  return Number(whole)*100+Number(fraction.padEnd(2,'0'));
+};
 // Sandbox payment webhook queue processor. Resolves Shopify store and ci_
 // from provider-owned Whop Variant metadata (NOT webhook body) and delegates
 // to the independent CAS receipt ledger. Never creates a Shopify order.
@@ -37,6 +53,7 @@ export async function processSandboxVariantWebhookReceipt(
     const quoteHash=String(meta?.shopify_quote_digest||'');
     const declaredTotal=String(meta?.shopify_total_cents||'');
     const declaredCurrency=String(meta?.shopify_currency||'');
+    const expectedCents=Number(declaredTotal);
     const store=config?.stores?.[storeId];
     if(variant?.id!==payment.variant_id||
        variant?.account?.id!==profile.account_id||
@@ -47,6 +64,13 @@ export async function processSandboxVariantWebhookReceipt(
        intentId!=='ci_'+quoteHash.slice(0,56)||
        !/^[1-9][0-9]{0,8}$/.test(declaredTotal)||
        declaredCurrency!=='USD'||
+       variant.billing_type!=='one_time'||variant.currency!=='usd'||
+       planCents(variant.initial_price)!==expectedCents||
+       payment.product_id!==profile.product_id||
+       !payment.paid_at||
+       usdCents(payment.presentment_total)!==expectedCents||
+       usdCents(payment.presentment_refunded_amount)!==0||
+       payment.refunded_at!=null||payment.auto_refunded===true||
        !store?.enabled||store.whop_embed_test_enabled!==true||
        store.whop_profile!==profileId)
       return fail('SANDBOX_WEBHOOK_STORE_OR_PLAN_MISMATCH');
