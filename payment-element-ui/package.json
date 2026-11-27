@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild PaymentElementPilot.jsx --bundle --format=esm --platform=browser --target=es2022 --outfile=dist/PaymentElementPilot.js",
+    "build": "esbuild main.jsx --bundle --format=esm --platform=browser --target=es2022 --outfile=dist/main.js && cp index.html dist/index.html",
     "check": "npm run build"
   },
   "dependencies": {
