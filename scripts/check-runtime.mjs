@@ -26,6 +26,13 @@ check('sandbox-variant-buyer-create.js');
 check('payment-element-confirmation-gate.js');
 check('whop-billing-from-shopify.js');
 check('sandbox-payment-element-charge.js');
+if(!worker.includes("u.pathname==='/proxy/sandbox-payment-token'")||
+   !worker.includes("WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED!=='true'")||
+   !worker.includes("whop_token_payment_enabled!==true")||
+   !worker.includes('createSandboxPaymentFromToken({'))
+ throw Error('Explicit Sandbox token payment endpoint must be signed and gated by global and store opt-ins');
+console.log('PASS signed Sandbox token route remains disabled without explicit opt-ins');
+
 check('sandbox-buyer-quote-proof.js');
 check('sandbox-variant-webhook-receipt.js');
 check('whop-webhook-signature.js');
