@@ -43,3 +43,33 @@ export function previewSandboxVariant({storeId,store,profile,intentId,record}){
       'OLD_CHECKOUT_CONFIGURATION_LOCKS_REQUIRE_MANUAL_RECONCILIATION'],
     safe_to_charge:false,shopify_order_created:false};
 }
+
+/**
+ * Validates a newly-created or re-read Whop Variant against the trusted
+ * Shopify quote preview. This is a pure verifier; it makes no API calls and
+ * never marks a checkout ready for payment.
+ */
+export function verifySandboxVariantResponse(variant,preview){
+  if(!preview?.ok||preview.request_not_sent!==true)
+    return {ok:false,reason:'VARIANT_PREVIEW_UNTRUSTED'};
+  const p=preview.payload||{},meta=variant?.metadata;
+  const owner=variant?.account?.id??variant?.account_id;
+  const product=variant?.product?.id??variant?.product_id;
+  const price=variant?.initial_price_due?.amount;
+  const amountCents=typeof price==='string'&&/^\\d+(?:\\.\\d{1,2})?$/.test(price)?
+    Math.round(Number(price)*100):null;
+  if(!validId('plan',variant?.id)||owner!==p.account_id||
+     product!==p.product_id||variant?.billing_type!=='one_time'||
+     variant?.release_method!=='buy_now'||variant?.currency!=='usd'||
+     variant?.visibility!=='hidden'||
+     amountCents!==preview.amount_cents||
+     Math.round(Number(variant?.initial_price)*100)!==preview.amount_cents||
+     Number(variant?.renewal_price)!==0||
+     !meta||Object.entries(p.metadata).some(([key,value])=>meta[key]!==value))
+    return {ok:false,reason:'VARIANT_RESPONSE_IDENTITY_OR_QUOTE_MISMATCH',
+      safe_to_charge:false};
+  return {ok:true,variant_id:variant.id,amount_cents:amountCents,
+    currency:'USD',metadata_verified:true,account_verified:true,
+    product_verified:true,safe_to_charge:false,
+    next_requirement:'VERIFY_PAYMENT_TO_VARIANT_AND_SHOPIFY_INTENT_BINDING'};
+}
