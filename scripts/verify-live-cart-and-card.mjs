@@ -39,6 +39,55 @@ try{
   if(await receiptPage.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2))fail('RECEIPT_MOBILE_OVERFLOW');
   await receiptPage.close();
   console.log('isolated_verified_receipt_renderer_passed: true');
+  stage='isolated_payment_progress';
+  // Run the actual parent checkout listener with an isolated frame, intercepted
+  // network, and deterministic simulated provider responses. No real token or charge.
+  const progressPage=await context.newPage();
+  await progressPage.route('**/*',route=>route.request().isNavigationRequest()?
+    route.fulfill({contentType:'text/html',body:'<div class="shell"><div class="left"><input></div></div><iframe src="about:blank"></iframe>'}):route.abort());
+  await progressPage.goto('https://checkout.invalid/');
+  const blockStart=source.indexOf('    let verifiedTokenPlan=null;');
+  const blockEnd=source.indexOf('\n  }\n\n  function showShipping',blockStart);
+  if(blockStart<0||blockEnd<=blockStart)fail('PAYMENT_PROGRESS_CODE_MISSING');
+  await progressPage.evaluate(code=>{
+    const iframe=document.querySelector('iframe'),origin='https://provider.invalid';
+    const pending=[];
+    const mockFetch=(url,options)=>new Promise(resolve=>pending.push({url,options,resolve}));
+    const q=s=>document.querySelector(s),noop=()=>{};
+    new Function('whopFrame','whopFrameOrigin','q','fetch','sendWhopBilling','setStatus','setPaymentHint',code)(iframe,origin,q,mockFetch,noop,noop,noop);
+    const intent='ci_'+'a'.repeat(56);
+    window.testProgress={
+      ready:()=>window.dispatchEvent(new CustomEvent('shopify-whop-token-plan-ready',{detail:{intent_id:intent,amount_cents:6499,quote_proof:'1795780045.'+'b'.repeat(64)}})),
+      send:(kind,state,wrong=false)=>window.dispatchEvent(new MessageEvent('message',{origin:wrong?'https://wrong.invalid':origin,source:iframe.contentWindow,data:{kind,intent_id:intent,state,confirmation_token:'ctok_FixtureOnly'}})),
+      count:()=>pending.length,
+      reply:(index,value)=>pending[index].resolve({ok:true,status:200,json:async()=>value})
+    };
+    window.testProgress.ready();
+  },source.slice(blockStart,blockEnd));
+  const overlay=progressPage.locator('#whop-payment-progress');
+  const prep=()=>progressPage.evaluate(()=>window.testProgress.send('shopify-whop-payment-progress-v1','preparing'));
+  await progressPage.evaluate(()=>window.testProgress.send('shopify-whop-payment-progress-v1','preparing',true));
+  if(await overlay.isVisible())fail('UNTRUSTED_PROGRESS_MESSAGE_ACCEPTED');
+  await prep();await overlay.waitFor({state:'visible'});
+  if(!await overlay.innerText().then(t=>t.includes('Preparing secure payment')))fail('PREPARING_PROGRESS_MISSING');
+  await progressPage.evaluate(()=>window.testProgress.send('shopify-whop-payment-progress-v1','preparation_finished'));
+  await overlay.waitFor({state:'hidden'});
+  await prep();
+  await progressPage.evaluate(()=>{window.testProgress.send('shopify-whop-confirmation-token-v1');window.testProgress.send('shopify-whop-confirmation-token-v1');});
+  if(await progressPage.evaluate(()=>window.testProgress.count())!==1)fail('DUPLICATE_PAYMENT_REQUEST');
+  if(!await overlay.innerText().then(t=>t.includes('Submitting your payment')))fail('SUBMIT_PROGRESS_MISSING');
+  await progressPage.evaluate(()=>window.testProgress.reply(0,{ok:true,payment_id:'pay_FixtureOnly'}));
+  await progressPage.waitForFunction(()=>window.testProgress.count()===2);
+  if(!await overlay.innerText().then(t=>t.includes('Verifying your payment')))fail('VERIFY_PROGRESS_MISSING');
+  await progressPage.evaluate(()=>window.testProgress.reply(1,{ok:true,intent_id:'ci_'+'a'.repeat(56),amount_cents:6499,state:'payment_verified'}));
+  await progressPage.waitForFunction(()=>document.querySelector('#whop-payment-progress')?.textContent.includes('Confirming your order'));
+  await progressPage.waitForFunction(()=>window.testProgress.count()===3);
+  await progressPage.evaluate(f=>window.testProgress.reply(2,{...f,ok:true,intent_id:'ci_'+'a'.repeat(56),state:'order_created'}),fixture);
+  await overlay.waitFor({state:'hidden'});
+  await progressPage.locator('#whop-order-confirmation').waitFor();
+  if(!await progressPage.locator('#whop-order-confirmation').innerText().then(t=>t.includes('4242')))fail('MASKED_CARD_NOT_DISPLAYED');
+  await progressPage.close();
+  console.log('isolated_payment_progress_and_duplicate_prevention_passed: true');
   stage='cart';
   const page=await context.newPage();
   const products=await context.request.get(host+'/products.json?limit=12');
