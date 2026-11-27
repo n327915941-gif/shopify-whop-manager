@@ -73,8 +73,8 @@ assert.equal(a.paymentPosts,1);
 assert.equal(a.preClaimState,'payment_confirmation_preparing',
   'Shopify compareDigest claim MUST precede payment POST');
 assert.equal(a.postSnapshot.email,'buyer@example.com');
-assert.equal(a.postSnapshot.billing_address.line1,'123 Shipping Way');
-assert.deepEqual(a.postSnapshot.billing_address,a.postSnapshot.shipping_address);
+assert.equal(a.postSnapshot.billing_address,undefined,'card confirmation tokens carry billing; top-level billing_address is PayPal-only');
+assert.equal(a.postSnapshot.shipping_address.line1,'123 Shipping Way');
 assert.equal(JSON.stringify(a.ledger).includes('ctok_'),false,
   'never persist token or raw card fields');
 const replay=await createSandboxPaymentFromToken(a.request,a.fetcher,now);
@@ -107,9 +107,7 @@ const b=await simulate({...shipping,billingSameAsShipping:false,
   billingAddress2:'Floor 3',billingCity:'Cleveland',
   billingProvinceCode:'OH',billingZip:'44101'});
 assert.equal(b.result.ok,true);
-assert.equal(b.postSnapshot.billing_address.name,'Different Payer');
-assert.equal(b.postSnapshot.billing_address.line1,'55 Billing Street');
-assert.equal(b.postSnapshot.billing_address.postal_code,'44101');
+assert.equal(b.postSnapshot.billing_address,undefined,'do not send PayPal-only field with a card token');
 assert.equal(b.postSnapshot.shipping_address.line1,'123 Shipping Way');
 assert.equal(b.postSnapshot.shipping_address.postal_code,'43215');
 assert.equal(JSON.stringify(b.ledger).includes('55 Billing Street'),false,
