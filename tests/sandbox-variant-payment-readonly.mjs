@@ -46,5 +46,13 @@ assert.equal(examine(payment,{...variant,metadata:{}}).ok,false);
 assert.equal(examine(payment,{...variant,initial_price:70}).ok,false);
 assert.equal(examine(payment,{...variant,account:{id:'biz_Other'}}).ok,false);
 assert.equal(examine(payment,variant,{...record,state:'checkout_preparing'}).ok,false);
+const postAdmission={...record,state:'variant_payment_verified',
+  payment_id:'pay_Test',payment_amount_cents:7199,
+  payment_variant_id:'plan_Test'};
+assert.equal(examine(payment,variant,postAdmission).ok,true,
+  'a saved paid receipt must be re-inspectable');
+assert.equal(examine(payment,variant,{...postAdmission,payment_id:'pay_Other'}).ok,false);
+assert.equal(examine(payment,variant,{...postAdmission,payment_amount_cents:7000}).ok,false);
+
 assert.equal(examine(payment,variant,{...record,variant_amount_cents:7000}).ok,false);
 console.log('PASS paid receipt + exact provider Plan metadata + Shopify ci_ correlation (read only)');
