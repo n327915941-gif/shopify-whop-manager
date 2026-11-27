@@ -27,7 +27,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.1.7';
+const VERSION = 'V26.1.8';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -3157,6 +3157,7 @@ export default {
               "script-src 'unsafe-inline'; " +
               "style-src 'unsafe-inline'; " +
               "connect-src 'self'; " +
+              "frame-src https://whop-payment-element-preview.n327915941.workers.dev; " +
               "frame-ancestors 'none'; " +
               "base-uri 'none'; " +
               "form-action 'none'"
@@ -3467,11 +3468,13 @@ export default {
         try{
           const url=whopApiBase(profile,environment)+'/variants?'+
             new URLSearchParams({account_id:profile.account_id,product_ids:profile.product_id});
-          const response=await fetch(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(12000),
+          const response=await fetch(url,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(20000),
             headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
-          result.candidates_check=response.ok?'listed':'http_'+response.status;
+          result.candidates_http_status=response.status;
+          result.candidates_check=response.ok?'listed':response.status>=300&&response.status<400?'provider_redirect_blocked':'http_'+response.status;
           if(response.ok){
-            const listing=await response.json();
+            let listing;
+            try{listing=await response.json();}catch{result.candidates_check='invalid_json';return reply(result);}
             if(Array.isArray(listing?.data)){
               result.candidate_plans=listing.data.filter(v=>
                 /^plan_[A-Za-z0-9]+$/.test(String(v?.id||''))&&
@@ -3480,7 +3483,7 @@ export default {
                 initial_price:Number.isFinite(Number(v.initial_price))?Number(v.initial_price):null}));
             }else result.candidates_check='unexpected_response';
           }
-        }catch{result.candidates_check='network_error';}
+        }catch(error){result.candidates_check=['TimeoutError','AbortError'].includes(error?.name)?'provider_timeout':'network_error';}
         return reply(result);
       }
       try {
