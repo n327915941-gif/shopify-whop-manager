@@ -3,6 +3,7 @@ import {webcrypto} from 'node:crypto';
 import {sealCheckoutCustomer} from '../checkout-customer.js';
 import {issueSandboxBuyerQuoteProof} from '../sandbox-buyer-quote-proof.js';
 import {createSandboxPaymentFromToken} from '../sandbox-payment-element-charge.js';
+import {admitSandboxVariantReceipt} from '../sandbox-variant-receipt-ledger.js';
 globalThis.crypto??=webcrypto;
 const env={ADMIN_TOKEN:'sandbox-payment-test-secret-0123456789'};
 const storeId='store_01',hash='a'.repeat(64),intentId='ci_'+hash.slice(0,56);
@@ -15,11 +16,17 @@ const quoteProof=await issueSandboxBuyerQuoteProof(env,storeId,hash,now);
 const shipping={email:'buyer@example.com',firstName:'Shipping',lastName:'Customer',
   address1:'123 Shipping Way',address2:'Apt 2',city:'Columbus',
   provinceCode:'OH',zip:'43215',phone:'5551110000'};
-const metadata={shopify_intent_id:intentId,shopify_quote_digest:hash};
+const metadata={shopify_intent_id:intentId,shopify_store_id:storeId,
+  shopify_quote_digest:hash,shopify_total_cents:'7199',
+  shopify_currency:'USD'};
 const variant={id:'plan_Test',account:{id:'biz_Test'},product:{id:'prod_Test'},
-  currency:'usd',initial_price:71.99,metadata};
-const payment={id:'pay_Test',status:'paid',account_id:'biz_Test',
-  variant_id:'plan_Test',presentment_total:{currency:'usd',amount:'71.99'}};
+  billing_type:'one_time',currency:'usd',initial_price:71.99,metadata};
+const payment={id:'pay_Test',status:'paid',substatus:'succeeded',
+  paid_at:'2026-11-27T01:00:00Z',account_id:'biz_Test',
+  product_id:'prod_Test',variant_id:'plan_Test',
+  presentment_total:{currency:'usd',amount:'71.99'},
+  presentment_refunded_amount:{currency:'usd',amount:'0.00'},
+  refunded_at:null,auto_refunded:false,metadata:{}};
 async function simulate(buyer,{paymentHttpStatus=200}={}){
   const sealed_customer=await sealCheckoutCustomer(env,hash,buyer);
   let ledger={v:2,store:storeId,profile:'sandbox',state:'variant_created',
@@ -44,6 +51,7 @@ async function simulate(buyer,{paymentHttpStatus=200}={}){
         metafield:{value:JSON.stringify(ledger),compareDigest:digest}}}});
     }
     if(target.endsWith('/variants/plan_Test'))return Response.json(variant);
+    if(target.endsWith('/payments/pay_Test'))return Response.json(payment);
     if(target.endsWith('/api/v1/payments')&&opts.method==='POST'){
       paymentPosts++;preClaimState=ledger.state;
       postSnapshot=JSON.parse(opts.body);
@@ -73,6 +81,27 @@ const replay=await createSandboxPaymentFromToken(a.request,a.fetcher,now);
 assert.equal(replay.ok,false);
 assert.equal(replay.reason,'PAYMENT_INTENT_NOT_READY_OR_LOCKED');
 assert.equal(a.paymentPosts,1,'no replayed charges');
+// Exercise the entire simulated confirmation-token -> provider paid receipt
+// -> Shopify CAS verified state transition, without any live network call.
+const admitted=await admitSandboxVariantReceipt({
+  storeId,store,profile,intentId,paymentId:'pay_Test'
+},a.fetcher);
+assert.equal(admitted.ok,true);
+assert.equal(admitted.state,'variant_payment_verified');
+assert.equal(admitted.amount_cents,7199);
+assert.equal(a.ledger.state,'variant_payment_verified');
+assert.equal(a.writes,3);
+const admittedAgain=await admitSandboxVariantReceipt({
+  storeId,store,profile,intentId,paymentId:'pay_Test'
+},a.fetcher);
+assert.equal(admittedAgain.ok,true);
+assert.equal(admittedAgain.reused,true);
+assert.equal(a.writes,3,'repeated paid callback must not rewrite Shopify ledger');
+const differentReceipt=await admitSandboxVariantReceipt({
+  storeId,store,profile,intentId,paymentId:'pay_Other'
+},a.fetcher);
+assert.equal(differentReceipt.ok,false);
+assert.equal(a.writes,3);
 const b=await simulate({...shipping,billingSameAsShipping:false,
   billingName:'Different Payer',billingAddress1:'55 Billing Street',
   billingAddress2:'Floor 3',billingCity:'Cleveland',
