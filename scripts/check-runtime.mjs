@@ -1,6 +1,7 @@
 // Run before Cloudflare deployment (GitHub Actions Node.js 22).
 import {readFileSync} from 'node:fs';
 import {Script} from 'node:vm';
+import {V26_CLIENT_SCRIPT} from '../v26-client.js';
 const check=(file)=>{
  const src=readFileSync(file,'utf8');
  new Script(src.replace(/^import .*?;\s*$/gm,'').replace(/^export default/gm,'const OUTPUT =').replace(/^export /gm,''),{filename:file});
@@ -61,7 +62,7 @@ if(!worker.includes('data-sandbox-token-pay-enabled="true"')||
 console.log('PASS staged token checkout maintains hosted card fields and one-time buyer action');
 for(const [name,source,marker] of [
   ['manager browser script',admin,'const EXTRA_JS=String.raw'],
-  ['checkout browser script',client,'export const V26_CLIENT_SCRIPT = String.raw'],
+  ['checkout browser script',V26_CLIENT_SCRIPT,'<script>'],
   ['Whop Elements browser script',isolated,'export const SANDBOX_ELEMENTS_CLIENT = String.raw'],
   ['Shopify cart dynamic Whop browser script',dynamic,'export const DYNAMIC_SANDBOX_ELEMENTS_CLIENT = String.raw']
 ]){
