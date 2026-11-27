@@ -1,4 +1,4 @@
-name: Verify existing sandbox order 1001
+name: Verify existing sandbox orders
 on:
   push:
     branches: [main]
@@ -57,4 +57,30 @@ jobs:
           print('actual_order_total_cents:',ledger['total_cents'])
           print('read_only: True')
           if not all(checks.values()):raise SystemExit('Order verification mismatch')
+          # Verify the second buyer-submitted test order, without any writes.
+          oid2='gid://shopify/Order/7140540022855'
+          o=gql('query($id:ID!){order(id:$id){id name test displayFinancialStatus displayFulfillmentStatus totalPriceSet{shopMoney{amount currencyCode}} totalShippingPriceSet{shopMoney{amount currencyCode}} totalTaxSet{shopMoney{amount currencyCode}} totalDiscountsSet{shopMoney{amount currencyCode}} subtotalPriceSet{shopMoney{amount currencyCode}} lineItems(first:25){nodes{variant{id} quantity originalUnitPriceSet{shopMoney{amount currencyCode}}}} metafield(namespace:"whop_sync",key:"payment_id"){value} transactions{kind status gateway test amountSet{shopMoney{amount currencyCode}}}}}',{'id':oid2})['order']
+          records=[];cursor=None
+          for _ in range(10):
+              page=gql('query($cursor:String){shop{metafields(first:100,namespace:"whop_checkout",after:$cursor){nodes{value} pageInfo{hasNextPage endCursor}}}}',{'cursor':cursor})['shop']['metafields']
+              for node in page['nodes']:
+                  try:r=json.loads(node['value'])
+                  except Exception:continue
+                  if r.get('shopify_order_id')==oid2:records.append(r)
+              if not page['pageInfo']['hasNextPage']:break
+              cursor=page['pageInfo']['endCursor']
+          if len(records)!=1:raise SystemExit('Second order ledger not uniquely verified')
+          r=records[0];lines=o['lineItems']['nodes']
+          second={
+            'paid_test_order':o['id']==oid2 and o['test'] is True and o['displayFinancialStatus']=='PAID',
+            'not_fulfilled':o['displayFulfillmentStatus']=='UNFULFILLED',
+            'ledger_binding':r['store']==sid and r['state']=='order_created' and r['payment_id']==o['metafield']['value'],
+            'amounts':all(cents(o[field])==r[key] for field,key in [('totalPriceSet','total_cents'),('totalShippingPriceSet','shipping_cents'),('totalTaxSet','tax_cents'),('totalDiscountsSet','discount_cents'),('subtotalPriceSet','subtotal_cents')]) and r['total_cents']==24398,
+            'two_variants_three_units':len(lines)==2 and len({x['variant']['id'] for x in lines})==2 and sum(x['quantity'] for x in lines)==3,
+            'items':sorted((x['variant']['id'].split('/')[-1],x['quantity'],cents(x['originalUnitPriceSet'])) for x in lines)==sorted((x['variantId'],x['quantity'],x['unit_price_cents']) for x in r['line_price_snapshot']['items']),
+            'single_successful_whop_sale':len([t for t in o['transactions'] if t['kind']=='SALE' and t['status']=='SUCCESS' and t['gateway'].lower()=='whop' and t['test'] is True and cents(t['amountSet'])==r['total_cents']])==1
+          }
+          print('second_order_acceptance:',json.dumps(second))
+          print('second_order_amount_cents:',r['total_cents'])
+          if not all(second.values()):raise SystemExit('Second order verification mismatch')
           PY
