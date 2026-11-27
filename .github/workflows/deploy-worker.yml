@@ -24,6 +24,8 @@ on:
       - 'sandbox-variant-receipt-ledger.js'
       - 'sandbox-shopify-order-readiness.js'
       - 'shopify-line-price-snapshot.js'
+      - 'sandbox-variant-buyer-ready.js'
+      - 'tests/sandbox-variant-buyer-ready.mjs'
       - 'tests/shopify-line-price-snapshot.mjs'
       - 'tests/sandbox-shopify-order-readiness.mjs'
       - 'tests/sandbox-variant-receipt-ledger.mjs'
