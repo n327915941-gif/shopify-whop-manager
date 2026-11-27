@@ -27,7 +27,7 @@ function App(){
       if(event.origin!==allowedParentOrigin||
          event.source!==window.parent||
          event.data?.kind!=='shopify-whop-buyer-details-v1'||
-         event.data?.billingSameAsShipping!==true)return;
+         typeof event.data?.billingSameAsShipping!=='boolean')return;
       const raw=event.data.buyer;
       if(!raw||typeof raw!=='object')return;
       const read=value=>typeof value==='string'&&value.length<=250?
