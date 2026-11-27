@@ -87,14 +87,28 @@ export async function managerAuth(req,env,operation,requestFetch=fetch){
  let saved;
  try{const salt=random(16);saved='v2:'+salt+':'+await derive(env,b.new_password,salt);}
  catch{return response({error:'密码哈希生成失败，尚未提交 Cloudflare 保存',reason:'PASSWORD_KDF_UNAVAILABLE'},503);}
+ // A secret write creates and deploys a Worker version, which can take
+ // longer than a regular API lookup. Never retry an ambiguous mutation.
+ let r;
  try{
-   const r=await requestFetch('https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/whop-to-shopify/secrets',{
-     method:'PUT',redirect:'error',signal:AbortSignal.timeout(15000),
+   r=await requestFetch('https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/whop-to-shopify/secrets',{
+     method:'PUT',redirect:'manual',signal:AbortSignal.timeout(60000),
      headers:{Authorization:'Bearer '+env.CLOUDFLARE_MANAGEMENT_TOKEN,'Content-Type':'application/json'},
      body:JSON.stringify({name:'ADMIN_PASSWORD_VERIFIER',type:'secret_text',text:saved})
    });
-   const result=await r.json();
-   if(!r.ok||result?.success!==true)return response({error:'Cloudflare 未接受密码更新',http_status:r.status},502);
- }catch{return response({error:'密码保存结果未知；请先尝试新密码或使用恢复令牌'},502);}
+ }catch(error){
+   const timeout=['TimeoutError','AbortError'].includes(error?.name);
+   return response({error:timeout?'Cloudflare 保存请求超时，请先验证新密码是否生效':'Cloudflare 保存请求发生网络异常，请先验证新密码是否生效',
+     reason:timeout?'SECRET_WRITE_TIMEOUT':'SECRET_WRITE_NETWORK_ERROR',write_outcome_unknown:true},502);
+ }
+ if(r.status>=300&&r.status<400)return response({error:'Cloudflare 保存接口返回重定向，未自动转发凭据',reason:'SECRET_WRITE_REDIRECT',http_status:r.status,write_outcome_unknown:true},502);
+ let result;
+ try{result=await r.json();}catch{
+   return response({error:'Cloudflare 保存接口返回非 JSON 响应，请先验证新密码',reason:'SECRET_WRITE_INVALID_RESPONSE',http_status:r.status,write_outcome_unknown:true},502);
+ }
+ if(!r.ok||result?.success!==true){
+   const codes=Array.isArray(result?.errors)?result.errors.map(x=>Number(x?.code)).filter(Number.isSafeInteger).slice(0,5):[];
+   return response({error:'Cloudflare 未确认密码更新',reason:'SECRET_WRITE_REJECTED',http_status:r.status,cloudflare_error_codes:codes,write_outcome_unknown:r.status>=500},502);
+ }
  return response({accepted:true,propagation_verified:false,recovery_token_preserved:true});
 }
