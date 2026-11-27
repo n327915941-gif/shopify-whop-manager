@@ -450,7 +450,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    '<label>已存在账户<select id="v27id" aria-label="选择已保存账户"><option value="">登录后读取账户</option></select></label></div>'+
    '<div class="v27row"><label>修改字段<select id="v27field"></select></label>'+
    '<label>新值（旧值不会显示）<input id="v27keyvalue" type="password" autocomplete="off" spellcheck="false"></label></div>'+
-   '<div class="v27row"><label>确认账户 ID<input id="v27confirm" placeholder="再次输入账户 ID" autocomplete="off" spellcheck="false"></label>'+
+   '<div class="v27row"><label>确认账户 ID<select id="v27confirm" aria-label="确认账户 ID"><option value="">请选择要确认的账户</option></select></label>'+
    '<button id="v27save" type="button" disabled>安全保存至 Cloudflare</button></div>'+
    '<p id="v27message" role="status" aria-live="polite"></p>'+
    '<small>敏感字段输入仅用于当前请求；成功、失败或关闭页面后都不会保存到浏览器。建议先保持测试付款关闭，检查绑定关系后再启用。</small>'+
@@ -570,10 +570,24 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  let inventory=null;
  const accountSelect=$('v101account'),fieldOutput=$('v101fields'),
    registryStatus=$('v101status');
+ function refreshConfirmAccounts(entries=[]){
+   const select=$('v27confirm');
+   select.replaceChildren();
+   const placeholder=document.createElement('option');
+   placeholder.value='';placeholder.textContent='请选择要确认的账户';
+   select.append(placeholder);
+   for(const entry of entries){
+     const option=document.createElement('option');
+     option.value=entry.id;option.textContent=(entry.name||entry.id)+' · '+entry.id;
+     select.append(option);
+   }
+   select.value='';
+ }
  function displayInventory(){
    fieldOutput.replaceChildren();
    const kind=$('v27kind').value;
    const entries=kind==='shopify'?inventory?.stores:inventory?.whops;
+   refreshConfirmAccounts(entries||[]);
    const chosen=entries?.find(x=>x.id===accountSelect.value);
    if(!chosen){registryStatus.textContent='请选择已配置的账户';return;}
    registryStatus.textContent='账户 '+chosen.id+' · '+(chosen.name||chosen.id)+
@@ -650,7 +664,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      }
      updateAccountOptions();
    }catch{
-     inventory=null;accountSelect.replaceChildren();fieldOutput.replaceChildren();
+     inventory=null;accountSelect.replaceChildren();fieldOutput.replaceChildren();refreshConfirmAccounts();
      registryStatus.textContent='无法读取密钥状态，请确认管理员已登录';
    }
  }
@@ -712,7 +726,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  $('v101reload').addEventListener('click',refreshCredentialInventory);
  if(loginSection)new MutationObserver(()=>{
    if(!$('accounts').hidden)refreshCredentialInventory();
-   else{inventory=null;fieldOutput.replaceChildren();accountSelect.replaceChildren();}
+   else{inventory=null;fieldOutput.replaceChildren();accountSelect.replaceChildren();refreshConfirmAccounts();}
  }).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
  if(!$('accounts').hidden)refreshCredentialInventory();
  async function checkWrite(){
@@ -731,7 +745,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    if(credentialSyncActive)return;
    const kind=$('v27kind').value,id=$('v27id').value.trim(),confirm=$('v27confirm').value.trim(),key=$('v27field').value;
    let value=$('v27keyvalue').value;
-   if(!id||id!==confirm){$('v27message').textContent='两次账户 ID 不一致';v114Toast($('v27message').textContent,'error');return;}
+   if(!id||id!==confirm){$('v27message').textContent='请选择与上方一致的确认账户 ID';v114Toast($('v27message').textContent,'error');return;}
    if(value===''){ $('v27message').textContent='新值不能留空';v114Toast($('v27message').textContent,'error');return;}
    if(key==='variant_mapping'){
      try{
@@ -922,7 +936,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          button.style.marginTop='8px';
          button.addEventListener('click',()=>{
            $('v27kind').value=kind;$('v27kind').dispatchEvent(new Event('change'));
-           $('v27id').value=entry.id;
+           $('v27id').value=entry.id;$('v27id').dispatchEvent(new Event('change'));
            $('v27field').value='note';$('v27field').dispatchEvent(new Event('change'));
            $('v27keyvalue').value=String(val('note')||'');
            $('v27confirm').value='';
@@ -1266,13 +1280,13 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          choice.value=store.whop_profile;
        const save=button('编辑该店铺绑定',()=>{
          if(!choice.value){bindingStatus.textContent='请先配置 Whop 账户';return;}
-         $('v27kind').value='shopify';setupFields();
-         $('v27id').value=store.id;
+         $('v27kind').value='shopify';$('v27kind').dispatchEvent(new Event('change'));
+         $('v27id').value=store.id;$('v27id').dispatchEvent(new Event('change'));
          $('v27field').value='whop_profile';changeField();
          $('v27keyvalue').value=choice.value;
-         $('v27confirm').value=store.id;
+         $('v27confirm').value='';
          $('v27message').textContent='已填入 '+store.id+' → '+choice.value+
-           '，请在下方确认并点击安全保存至 Cloudflare。';
+           '，请在下拉框选择同一账户确认，再点击安全保存至 Cloudflare。';
          container.scrollIntoView({behavior:'smooth',block:'start'});
        });
        save.disabled=!whops.length;
@@ -1956,8 +1970,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      '这是管理系统自己的标识，例如 store_02、whop_sandbox_02。它不是 Shopify 的 Product / Variant ID，也不是 Whop 的 biz_ 账户 ID。真实官方编号请在对应平台后台复制。');
    help($('v27id'),'如何找到需要更新的账户？',
      '先选账户类型，再从系统已经读取的账户列表选择。修改密钥时不回显旧值；无需将任何密钥发送到聊天或写入公开仓库。');
-   help($('v27confirm'),'为什么需要再次填写账户 ID？',
-     '这里填写当前选中账户的内部编号，防止误更新其他店铺或 Whop 账户的敏感配置。');
+   help($('v27confirm'),'为什么需要再次选择账户 ID？',
+     '从下拉框选择与上方一致的内部账户编号，无需手动输入。两次选择必须一致，防止误更新其他账户。');
    help($('v27whopCheck'),'在哪里核对 Whop 产品和 Plan？',
      '在 Whop Sandbox 管理后台打开对应公司 → Products → 选择产品，检查 Product ID（prod_）、Plan/Variant ID（plan_）和所属企业（biz_）。正式账户和 Sandbox 的 Key 不通用。');
 
