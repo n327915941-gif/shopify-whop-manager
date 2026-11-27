@@ -164,6 +164,13 @@ if(worker.includes('id="shopify-card-preview"')||
    !dynamic.includes("checkout.create('checkout').mount("))
  throw Error('Only genuine Whop payment fields may be mounted; fake card fields are forbidden');
 console.log('PASS fake card fields removed, genuine Whop Elements mounted after exact plan validation');
+if(!worker.includes("u.pathname==='/admin/payment-element-preview-link'")||
+   !worker.includes('whop-payment-element-preview.n327915941.workers.dev')||
+   !admin.includes('v141paymentElementPreview')||
+   !admin.includes('已打开独立 Whop 官方安全字段测试页'))
+ throw Error('Authenticated one-click genuine Sandbox card-field pilot link missing');
+console.log('PASS Sandbox manager opens dedicated real Whop card field preview without charging');
+
 if(!client.includes('lastAutoPreparedQuoteKey')||
    !client.includes('lastAutoPreparedQuoteKey!==verifiedKey')||
    !client.includes('lastQuote===data && !prepare.disabled')||
