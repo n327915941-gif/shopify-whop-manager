@@ -27,7 +27,7 @@ import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
-const VERSION = 'V26.1.1';
+const VERSION = 'V26.1.2';
 const reply = (data, status = 200) =>
   Response.json(data, {
     status,
@@ -50,6 +50,28 @@ function parse(raw) {
 }
 const valid = v =>
   typeof v === 'string' && /^[\x21-\x7e]+$/.test(v);
+// One source of truth for Sandbox storefront routing and configuration diagnostics.
+// This does not grant payment permission or enable production checkout.
+function checkoutRouteReadiness(store,profile,env){
+  const release=checkoutReleaseState(profile,store);
+  const gate=(field,actual,location)=>({field,actual,expected:true,passed:actual===true,location});
+  const checks=[
+    gate('whop_embed_test_enabled',store?.whop_embed_test_enabled===true,'SHOPIFY_STORES'),
+    gate('whop_token_payment_enabled',store?.whop_token_payment_enabled===true,'SHOPIFY_STORES'),
+    gate('whop_sandbox_order_write_enabled',store?.whop_sandbox_order_write_enabled===true,'SHOPIFY_STORES'),
+    gate('enabled',profile?.enabled===true,'WHOP_ACCOUNTS'),
+    gate('sandbox',profile?.sandbox===true,'WHOP_ACCOUNTS'),
+    gate('WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED',env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true','Cloudflare Worker'),
+    gate('WHOP_SANDBOX_ORDER_WRITE_ENABLED',env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true','Cloudflare Worker'),
+    gate('WHOP_ORDER_QUEUE',typeof env.WHOP_ORDER_QUEUE?.send==='function','Cloudflare Queue')
+  ];
+  const blockers=checks.filter(x=>!x.passed).map(x=>x.location+': '+x.field);
+  const sandboxReady=release.sandbox_ready&&blockers.length===0;
+  return {environment:release.environment,sandboxReady,checks,blockers,
+    entry:sandboxReady?'whop_sandbox':release.environment==='production'?'shopify_native_production':'shopify_native',
+    productionCheckoutEnabled:release.production_checkout_enabled,
+    productionReason:release.environment==='production'?release.reason:null};
+}
 // 账户配置
 function config(env) {
   const stores = parse(env.SHOPIFY_STORES);
@@ -1107,9 +1129,16 @@ $('healthCheck').onclick = async () => {
       line('店铺绑定',state(r.binding.enabled));
       line('Shopify 权限',r.shopify_permissions.missing_scopes===null?'未验证':r.shopify_permissions.missing_scopes.length?'缺少 '+r.shopify_permissions.missing_scopes.join(', '):'所检查权限均存在');
       line('App Proxy',r.app_proxy.status==='verified'?'已自动验证':r.app_proxy.status+' · HTTP '+(r.app_proxy.http_status??'未知'));
-      line('Sandbox 结账配置',state(r.sandbox.configuration_ready)+' · '+r.sandbox.checks.filter(x=>x.passed).length+'/'+r.sandbox.checks.length+' 项');
-      for(const check of r.sandbox.checks)line((check.passed?'✓ ':'✗ ')+check.field,state(check.passed)+' · '+check.location);
-      if(r.sandbox.blockers.length)line('具体阻塞项',r.sandbox.blockers.join('；'));
+      line('当前结账环境',r.checkout_routing?.environment||'未识别');
+      line('结账入口配置',r.checkout_routing?.entry==='whop_sandbox'?'Whop Sandbox':r.checkout_routing?.entry==='shopify_native_production'?'Shopify 原生结账（正式 Whop 入口未发布）':'Shopify 原生结账');
+      if(r.sandbox.applicable!==false){
+        line('Sandbox 结账配置',state(r.sandbox.configuration_ready)+' · '+r.sandbox.checks.filter(x=>x.passed).length+'/'+r.sandbox.checks.length+' 项');
+        for(const check of r.sandbox.checks)line((check.passed?'✓ ':'✗ ')+check.field,state(check.passed)+' · '+check.location);
+        if(r.sandbox.blockers.length)line('具体阻塞项',r.sandbox.blockers.join('；'));
+      }else{
+        line('Sandbox 结账配置','当前非沙盒账户，不适用');
+        if(r.checkout_routing?.production_reason)line('正式入口状态',r.checkout_routing.production_reason);
+      }
       line('Webhook Secret 已配置',state(r.webhook.secret_configured));
       line('Webhook 实际送达 / Queue 消费','未验证（需真实 Sandbox 测试事件）');
       line('正式付款 / 自动建单','未开启，本检测不会启用');
@@ -1712,6 +1741,7 @@ async function proxyCheck(u,env) {
       shop: s.domain
     }
   );
+  const routing=checkoutRouteReadiness(s,c.whops[s.whop_profile],env);
   // V12.1.0 新增只读诊断返回值
   return reply({
     status: 'ok',
@@ -1723,12 +1753,10 @@ async function proxyCheck(u,env) {
       c.whops[s.whop_profile].enabled,
     // Public, signed read-only readiness for the merchant's opt-in Sandbox
     // storefront entry point; never advertise production checkout eligibility.
-    sandbox_checkout_ready:s.whop_embed_test_enabled===true&&
-      s.whop_token_payment_enabled===true&&s.whop_sandbox_order_write_enabled===true&&
-      c.whops[s.whop_profile].enabled===true&&c.whops[s.whop_profile].sandbox===true&&
-      env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&
-      env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&
-      typeof env.WHOP_ORDER_QUEUE?.send==='function',
+    sandbox_checkout_ready:routing.sandboxReady,
+    checkout_environment:routing.environment,
+    checkout_entry:routing.entry,
+    production_checkout_enabled:routing.productionCheckoutEnabled,
     database_required: false,
     payment_enabled: false,
     automatic_order_sync: false
@@ -3609,18 +3637,8 @@ export default {
         w.enabled ? test('whop',w) : {connected:false,diagnostic:'PROFILE_DISABLED'},
         installationTest(s),proxyRead()
       ]);
-      const gate = (field,actual,location) => ({field,actual,expected:true,passed:actual===true,location});
-      const checks = [
-        gate('whop_embed_test_enabled',s.whop_embed_test_enabled===true,'SHOPIFY_STORES'),
-        gate('whop_token_payment_enabled',s.whop_token_payment_enabled===true,'SHOPIFY_STORES'),
-        gate('whop_sandbox_order_write_enabled',s.whop_sandbox_order_write_enabled===true,'SHOPIFY_STORES'),
-        gate('enabled',w.enabled===true,'WHOP_ACCOUNTS'),
-        gate('sandbox',w.sandbox===true,'WHOP_ACCOUNTS'),
-        gate('WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED',env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true','Cloudflare Worker'),
-        gate('WHOP_SANDBOX_ORDER_WRITE_ENABLED',env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true','Cloudflare Worker'),
-        gate('WHOP_ORDER_QUEUE',typeof env.WHOP_ORDER_QUEUE?.send==='function','Cloudflare Queue')
-      ];
-      const missing=checks.filter(x=>!x.passed).map(x=>x.location+': '+x.field);
+      const routing=checkoutRouteReadiness(s,w,env);
+      const checks=routing.checks,missing=routing.blockers;
       const scopes=Array.isArray(installation.scopes)?installation.scopes:[];
       const required=['read_products','write_orders','write_app_proxy'];
       const missingScopes=required.filter(x=>!scopes.includes(x));
@@ -3637,11 +3655,12 @@ export default {
         shopify_permissions:{evidence_available:installation.installation_verified===true,
           checked_scopes:required,missing_scopes:installation.installation_verified===true?missingScopes:null,
           installed_scopes:scopes},
-        sandbox:{configuration_ready:missing.length===0,sandbox_checkout_ready:missing.length===0,
+        checkout_routing:{environment:routing.environment,entry:routing.entry,production_checkout_enabled:routing.productionCheckoutEnabled,production_reason:routing.productionReason},
+        sandbox:{applicable:routing.environment==='sandbox',configuration_ready:routing.sandboxReady,sandbox_checkout_ready:routing.sandboxReady,
           checks,blockers:missing,plan_id_configured:/^plan_[A-Za-z0-9]+$/.test(plan),
           actual_payment_verified:false,actual_order_verified:false,
           proxy_configuration_consistent:app_proxy.proxy_verified===true&&typeof app_proxy.sandbox_checkout_ready==='boolean'?
-            app_proxy.sandbox_checkout_ready===(missing.length===0):null},
+            app_proxy.sandbox_checkout_ready===routing.sandboxReady:null},
         webhook:{secret_configured:credentialPresence.whop_webhook_secret,
           queue_binding_configured:typeof env.WHOP_ORDER_QUEUE?.send==='function',
           signature_delivery_status:'not_verified',queue_delivery_status:'not_verified'},
