@@ -1,7 +1,7 @@
 // Shared read-only Whop payment/variant/Shopify intent correlation.
 // This function is evidence gathering ONLY. It cannot authorize a charge,
 // set Shopify paid status, change the intent ledger, or create an order.
-import {usdPresentmentCents as cents} from './checkout-environment.js';
+import {checkoutEnvironment,usdPresentmentCents as cents} from './checkout-environment.js';
 const planPrice=price=>{
   if(typeof price!=='number' && typeof price!=='string')return null;
   const raw=String(price);
@@ -12,7 +12,7 @@ const planPrice=price=>{
 const matchMetadata=(metadata,expected)=>metadata&&typeof metadata==='object'&&
   Object.entries(expected).every(([key,value])=>metadata[key]===value);
 export function inspectCheckoutVariantPayment({
-  payment,variant,record,profile,intentId,storeId,paymentId
+  payment,variant,record,profile,intentId,storeId,paymentId,environment='sandbox'
 }){
   const blockers=[];
   const add=code=>{if(!blockers.includes(code))blockers.push(code);};
@@ -24,6 +24,21 @@ export function inspectCheckoutVariantPayment({
     shopify_total_cents:String(record?.total_cents),
     shopify_currency:'USD'
   };
+  // Legacy Sandbox records predate explicit environment metadata. Production
+  // evidence must always carry a separately bound environment and merchant.
+  if(environment==='production'){
+    if(checkoutEnvironment(profile)!=='production'||record?.environment!=='production'||
+       record?.account_id!==profile.account_id||record?.product_id!==profile.product_id)
+      add('PRODUCTION_LEDGER_ENVIRONMENT_OR_MERCHANT_MISMATCH');
+    expectedMeta.shopify_checkout_environment='production';
+    if(payment?.sandbox===true||payment?.test===true||payment?.livemode===false||
+       variant?.sandbox===true||variant?.test===true||variant?.livemode===false)
+      add('PROVIDER_TEST_EVIDENCE_NOT_ACCEPTED');
+  }else if(environment!=='sandbox'||profile?.sandbox===false||
+    (record?.environment!=null&&record.environment!=='sandbox')||
+    payment?.livemode===true||variant?.livemode===true){
+    add('CHECKOUT_ENVIRONMENT_MISMATCH');
+  }
   if(!['variant_created','payment_confirmation_submitted','variant_payment_verified'].includes(record?.state)||
      !/^plan_[A-Za-z0-9]+$/.test(savedPlan)||
      !/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
