@@ -32,6 +32,7 @@ export function previewSandboxVariant({storeId,store,profile,intentId,record}){
     billing_type:'one_time',release_method:'buy_now',
     currency:'usd',initial_price:x.total_cents/100,renewal_price:0,
     visibility:'hidden',allow_multiple_quantity:false,
+    unlimited_stock:false,stock:1,
     title:'Shopify Sandbox Checkout',override_tax_type:'inclusive',
     metadata
   };
@@ -61,7 +62,9 @@ export function verifySandboxVariantResponse(variant,preview){
   if(!validId('plan',variant?.id)||owner!==p.account_id||
      product!==p.product_id||variant?.billing_type!=='one_time'||
      variant?.release_method!=='buy_now'||variant?.currency!=='usd'||
-     variant?.visibility!=='hidden'||
+     variant?.visibility!=='hidden'||variant?.unlimited_stock!==false||
+     variant?.allow_multiple_quantity!==false||
+     variant?.stock!==1||
      amountCents!==preview.amount_cents||
      Math.round(Number(variant?.initial_price)*100)!==preview.amount_cents||
      Number(variant?.renewal_price)!==0||
