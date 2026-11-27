@@ -1,6 +1,7 @@
 // Sandbox-only receipt admission. Verifies Whop payment+variant by fresh API
 // reads, then CAS-records the payment in the existing Shopify shop metafield.
 // No payment creation, orderCreate, webhook queue, or automatic retries.
+import {whopApiBase} from './checkout-environment.js';
 import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.js';
 
 const validCi=id=>/^ci_[a-f0-9]{56}$/.test(String(id||''));
@@ -33,7 +34,7 @@ async function shopifyGql(store,query,variables,fetcher){
   return payload.data;
 }
 async function getWhop(profile,type,id,fetcher){
-  const response=await fetcher('https://sandbox-api.whop.com/api/v1/'+type+'/'+
+  const response=await fetcher(whopApiBase(profile,'sandbox')+'/'+type+'/'+
     encodeURIComponent(id),{
       method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
