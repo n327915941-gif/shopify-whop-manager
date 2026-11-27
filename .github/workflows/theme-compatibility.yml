@@ -1,0 +1,33 @@
+name: Theme compatibility checks
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'extensions/storefront-extension/**'
+      - 'tests/theme-compatibility.mjs'
+      - '.github/workflows/theme-compatibility.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify theme compatibility inventory
+        run: |
+          node --check extensions/storefront-extension/assets/theme-compatibility.js
+          node tests/theme-compatibility.mjs
+          node --check extensions/storefront-extension/assets/storefront.js
+          node tests/storefront-sandbox-entry.mjs
+          node tests/v98-cart-wallet-visibility.mjs
+      - name: Build theme app extension without releasing
+        env:
+          SHOPIFY_CLI_NO_ANALYTICS: '1'
+          SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
+        run: |
+          npm install --no-audit --no-fund
+          npm run shopify:build
