@@ -62,27 +62,36 @@ try{
   const networkArt=new Map();
   // Inspect only the documented public card-network artwork response, not
   // tokens, payment requests, headers, card data, or customer information.
-  separate.on('response',async res=>{
-    try{
-      const url=new URL(res.url());
-      if(!/(^|\.)whop\.com$/.test(url.hostname)||res.request().method()!=='GET'||
-         !/matrix|payment.methods|card.network/.test(url.pathname)||!res.ok())return;
-      const body=await res.json();
-      const visit=(v,depth=0)=>{
-        if(!v||typeof v!=='object'||depth>8)return;
-        if(['visa','mastercard','amex','discover','jcb','diners','unionpay','elo','maestro'].includes(v.brand)&&
-           typeof v.icons?.square?.light?.svg==='string'){
-          const value=v.icons.square.light.svg;
-          if(/^https:\/\//.test(value)){
-            const u=new URL(value);
-            if(/(^|\.)whop\.com$/.test(u.hostname)&&!u.search&&!u.hash)networkArt.set(v.brand,u.href);
-          }else if(value.startsWith('<svg'))networkArt.set(v.brand,'inline_svg');
-        }
-        for(const k of ['data','methods','payment_methods','networks','card','matrix','results'])visit(v[k],depth+1);
-        if(Array.isArray(v))v.forEach(x=>visit(x,depth+1));
-      };
-      visit(body);
-    }catch{}
+  const publicArtUrl=v=>{
+    try{const u=new URL(v);return u.protocol==='https:'&&u.hostname==='content.whop.com'&&
+      u.pathname.startsWith('/payment_methods/')&&!u.search&&!u.hash&&/\.svg$/.test(u.pathname)?u.href:null;}catch{return null;}
+  };
+  const knownBrands=['visa','mastercard','amex','discover','jcb','diners','unionpay','elo','maestro'];
+  const endpoints=new Set(),observedArt=new Set(),pending=[];
+  separate.on('response',res=>{
+    pending.push((async()=>{
+      try{
+        const url=new URL(res.url());
+        if(!/(^|\.)whop\.com$/.test(url.hostname)||!res.ok())return;
+        const art=publicArtUrl(url.href);
+        if(art){observedArt.add(art);return;}
+        const type=res.headers()['content-type']||'';
+        if(!type.includes('json')||!(/payment|elements|checkout|graphql|card|matrix/.test(url.pathname)))return;
+        // Store no body, no headers, no query values and no account identifiers.
+        endpoints.add(url.hostname+url.pathname.replace(/(?:biz|plan|pay|ctok)_[A-Za-z0-9]+/g,'[id]').slice(0,150));
+        const body=await res.json();
+        let visited=0;
+        const visit=(v,depth=0)=>{
+          if(!v||typeof v!=='object'||depth>10||++visited>15000)return;
+          if(knownBrands.includes(v.brand)){
+            const link=publicArtUrl(v.icons?.square?.light?.svg);
+            if(link)networkArt.set(v.brand,link);
+          }
+          for(const x of Object.values(v))visit(x,depth+1);
+        };
+        visit(body);
+      }catch{}
+    })());
   });
   await separate.goto(preview.toString(),{waitUntil:'domcontentloaded'});
   await separate.locator('[data-card-layout="separate"]').waitFor({timeout:30000});
@@ -110,6 +119,16 @@ try{
   if(!await separate.locator('button.pay').isDisabled())fail('UNVERIFIED_PREVIEW_MUST_NOT_CHARGE');
   console.log('actual_separate_hosted_fields_verified: true');
   console.log('actual_separate_card_completeness_verified: true');
+  await Promise.allSettled(pending);
+  for(const f of separate.frames()){
+    try{
+      for(const v of await f.locator('img').evaluateAll(nodes=>nodes.map(n=>n.src))){
+        const art=publicArtUrl(v);if(art)observedArt.add(art);
+      }
+    }catch{}
+  }
+  console.log('official_art_observed:',JSON.stringify([...observedArt]));
+  console.log('public_sdk_response_paths:',JSON.stringify([...endpoints]));
   console.log('official_network_art:',JSON.stringify([...networkArt]));
   console.log('payment_attempted: false');
 }catch(error){
