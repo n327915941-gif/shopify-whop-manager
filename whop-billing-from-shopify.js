@@ -24,5 +24,16 @@ export async function whopBuyerFromShopifyIntent(env,record){
      !/^[A-Z]{2}$/.test(address.state||'')||
      !/^\d{5}(?:-\d{4})?$/.test(address.postal_code||''))
     throw Error('BUYER_SNAPSHOT_INVALID');
-  return {email,billing_address:{...address},shipping_address:{...address}};
+  let billing={...address};
+  if(source.billingSameAsShipping===false){
+    billing={name:field(source.billingName),line1:field(source.billingAddress1),
+      line2:field(source.billingAddress2)||'',city:field(source.billingCity),
+      state:field(source.billingProvinceCode,2),
+      postal_code:field(source.billingZip,10),country:'US'};
+    if(!billing.name||!billing.line1||!billing.city||
+       !/^[A-Z]{2}$/.test(billing.state||'')||
+       !/^\\d{5}(?:-\\d{4})?$/.test(billing.postal_code||''))
+      throw Error('BILLING_SNAPSHOT_INVALID');
+  }
+  return {email,billing_address:billing,shipping_address:{...address}};
 }
