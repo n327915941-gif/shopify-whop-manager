@@ -7,6 +7,7 @@ const MUTATION = `mutation Quote($input:DraftOrderInput!) {
    presentmentCurrencyCode
    warnings { errorCode }
    taxesIncluded
+   taxLines { title rate priceSet { presentmentMoney { amount currencyCode } } }
    lineItems { variant { id } quantity }
    totalLineItemsPriceSet { presentmentMoney { amount currencyCode } }
    totalShippingPriceSet { presentmentMoney { amount currencyCode } }
@@ -97,7 +98,16 @@ export async function v103DraftQuote(store,cart,form,quote,requestFetch=fetch){
   if(subtotal!==quote.subtotal_cents||shippingCents!==quote.shipping_cents||
      discount!==0||total!==subtotal+shippingCents+tax)
     throw Error('DRAFT_FINANCIAL_RECONCILIATION_FAILED');
+  const taxLines=Array.isArray(draft.taxLines)?draft.taxLines.map(line=>{
+    if(typeof line.title!=='string'||!line.title.trim()||
+       !/^(0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/.test(String(line.rate)))
+      throw Error('DRAFT_TAX_LINE_INVALID');
+    return {title:line.title,rate:String(line.rate),amount_cents:take(line.priceSet)};
+  }):[];
+  const taxEvidence=taxLines.reduce((sum,x)=>sum+x.amount_cents,0)===tax?
+    {source:'shopify_admin_draft_calculate',lines:taxLines}:null;
   return {...quote,
+    ...(taxEvidence?{tax_line_snapshot:taxEvidence}:{}),
     ready:true,total_cents:total,total_estimated:false,
     tax_cents:tax,duty_cents:0,discount_cents:0,
     tax_amount_verified:true,discount_amount_verified:true,
