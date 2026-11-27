@@ -6,6 +6,7 @@ import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {V26_CLIENT_SCRIPT} from './v26-client.js';
 import {prepareSandboxCheckoutIntent} from './checkout-intents.js';
 import {buildSandboxCheckoutConfiguration} from './whop-dynamic-checkout.js';
+import {previewSandboxVariant} from './sandbox-variant-preview.js';
 import {createSandboxDynamicCheckout} from './sandbox-checkout-create.js';
 import {inspectLockedSandboxCheckout} from './sandbox-locked-reconcile.js';
 import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
@@ -2410,7 +2411,11 @@ export default {
             shopify_order_created:false},409);
         }
         const proposed=buildSandboxCheckoutConfiguration({intentId,record,profile});
+        const variantPreview=previewSandboxVariant({
+          storeId,store,profile,intentId,record
+        });
         return reply({ok:true,read_only:true,sandbox:true,
+          variant_create_preview:variantPreview,
           intent_id:intentId,amount_cents:record.total_cents,
           currency:record.currency,items:record.items?.length||0,
           dynamic_checkout_created:false,shopify_order_created:false,
