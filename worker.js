@@ -3032,6 +3032,31 @@ export default {
         error: e.message
       },400);
     }
+    // Read-only published storefront compatibility snapshot. No theme API writes.
+    if(u.pathname==='/admin/theme-compatibility' && req.method==='GET'){
+      const storeId=u.searchParams.get('id'),store=own(c.stores,storeId)?c.stores[storeId]:null;
+      if(!store?.enabled)return reply({error:'Store unavailable'},404);
+      const inspect=async path=>{
+        try{
+          const res=await fetch('https://'+store.domain+path,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(10000),headers:{Accept:'text/html'}});
+          if(!res.ok||!res.headers.get('content-type')?.includes('text/html'))
+            return {path,http_status:res.status,available:false};
+          const reader=res.body?.getReader();if(!reader)return {path,available:false};
+          let html='',bytes=0;const decoder=new TextDecoder();
+          try{while(true){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>3000000){await reader.cancel();return {path,available:false,reason:'HTML_LIMIT'};}html+=decoder.decode(next.value,{stream:true});}html+=decoder.decode();}finally{reader.releaseLock();}
+          return {path,http_status:res.status,available:true,
+            app_embed_present:/data-storefront-manager(?:\s|=|>)/i.test(html),
+            compatibility_embed_present:/data-storefront-theme-compatibility(?:\s|=|>)/i.test(html),
+            native_header_markers:/shopify-section-group-header-group/i.test(html),
+            native_cart_markers:/cart-drawer|name=["']checkout["']/i.test(html),
+            accelerated_checkout_markers:/shopify-accelerated-checkout|shopify-payment-button/i.test(html)};
+        }catch{return {path,available:false,reason:'STOREFRONT_UNAVAILABLE'};}
+      };
+      const pages=await Promise.all(['/', '/cart'].map(inspect));
+      return reply({ok:pages.some(p=>p.available),store_id:storeId,shop:store.domain,
+        read_only:true,coverage:'server_rendered_html_markers_only',
+        dynamic_quick_view_verified:false,pages,theme_modified:false,payment_attempted:false});
+    }
     // Merchant-facing order/payment integration status: no tokens returned.
     if (u.pathname === '/admin/payment-sync/status') {
       const armed=env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true';
