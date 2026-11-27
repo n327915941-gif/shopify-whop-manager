@@ -10,6 +10,62 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const discountInput = q('input[placeholder="Discount code"]');
   const apply = q('#v26-apply');
   if (!shipping || !discountInput || !apply) return;
+  // Read the published storefront header without importing arbitrary theme JS or CSS
+  // into the payment document. Rebuild only approved navigation and branding nodes.
+  const themeHeader=q('header.top');
+  if(themeHeader){
+    q('.v27-steps')?.remove();
+    const enhanceHeader=async()=>{
+      try{
+        const response=await fetch('/',{credentials:'same-origin',redirect:'error',cache:'no-cache',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(6000)});
+        if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))return;
+        const markup=await response.text();
+        if(markup.length>3000000)return;
+        const template=document.createElement('template');
+        template.innerHTML=markup;
+        const doc=template.content;
+        const header=doc.querySelector('.shopify-section-group-header-group header,header.header,header.site-header,#shopify-section-header header,header[role="banner"],header');
+        if(!header||header.closest('main'))return;
+        const safeUrl=(value,asset=false)=>{
+          try{
+            const u=new URL(value,location.origin);
+            if(u.protocol!=='https:'||u.username||u.password)return null;
+            if(asset)return u.origin===location.origin||u.hostname==='cdn.shopify.com'?u.href:null;
+            if(u.origin!==location.origin||!/^\/(?:$|collections(?:\/|$)|products(?:\/|$)|pages(?:\/|$)|blogs(?:\/|$)|search(?:\/|$)|account(?:\/|$)|cart(?:\/|$))/.test(u.pathname))return null;
+            return u.pathname+u.search;
+          }catch{return null;}
+        };
+        const logo=header.querySelector('img.header__heading-logo,img.site-header__logo-image,img[class*="logo"],a[href="/"] img');
+        const logoSrc=logo&&safeUrl(logo.getAttribute('src'),true);
+        const shopName=(doc.querySelector('meta[property="og:site_name"]')?.content||logo?.alt||header.querySelector('a[href="/"]')?.textContent||'').trim().slice(0,100);
+        const links=[];
+        const seen=new Set();
+        for(const a of header.querySelectorAll('nav a[href],.header__inline-menu a[href],.site-nav a[href]')){
+          const href=safeUrl(a.getAttribute('href')),label=(a.textContent||'').trim().replace(/\s+/g,' ').slice(0,70);
+          if(!href||!label||seen.has(href))continue;
+          seen.add(href);links.push({href,label});if(links.length>=10)break;
+        }
+        if(!logoSrc&&!shopName&&!links.length)return;
+        const create=(tag,text,parent)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(parent)parent.append(el);return el;};
+        const row=create('div',null);row.className='checkout-theme-header-row';
+        const home=create('a',null,row);home.href='/';home.className='checkout-theme-brand';
+        home.setAttribute('aria-label',shopName||'Store home');
+        if(logoSrc){const img=create('img',null,home);img.src=logoSrc;img.alt=shopName||'Store logo';}
+        else home.textContent=shopName||themeHeader.querySelector('.brand')?.textContent?.split('·')[0]?.trim()||'Store';
+        const nav=create('nav',null,row);nav.setAttribute('aria-label','Store navigation');
+        for(const item of links){const link=create('a',item.label,nav);link.href=item.href;}
+        const actions=create('div',null,row);actions.className='checkout-theme-actions';
+        for(const [label,href] of [['Search','/search'],['Account','/account'],['Cart','/cart']]){
+          const link=create('a',label,actions);link.href=href;
+        }
+        const style=create('style',null,document.head);
+        style.textContent='header.top.checkout-theme-header{height:auto!important;min-height:72px;display:block!important;padding:0 18px;background:white;color:#202124}.checkout-theme-header-row{max-width:1200px;margin:auto;min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:12px 0}.checkout-theme-header-row a{color:inherit;text-decoration:none;font-size:13px}.checkout-theme-header-row a:hover{text-decoration:underline}.checkout-theme-header-row nav,.checkout-theme-actions{display:flex;align-items:center;flex-wrap:wrap;gap:16px}.checkout-theme-brand{font-weight:700;font-size:20px!important;flex:none}.checkout-theme-brand img{display:block;max-width:180px;max-height:56px;width:auto;height:auto;object-fit:contain}@media(max-width:700px){.checkout-theme-header-row{flex-wrap:wrap;gap:12px}.checkout-theme-header-row nav{order:3;width:100%;overflow:auto;flex-wrap:nowrap;white-space:nowrap;padding-bottom:5px}.checkout-theme-actions{gap:10px}}';
+        themeHeader.classList.add('checkout-theme-header');
+        themeHeader.replaceChildren(row);
+      }catch{/* The standalone checkout remains available if theme reading fails. */}
+    };
+    void enhanceHeader();
+  }
   // A visual US dialing prefix belongs outside the input value. Phone data
   // stays in the existing form field; no payment data is ever collected here.
   const phoneInput=q('input[placeholder="+1"]');
