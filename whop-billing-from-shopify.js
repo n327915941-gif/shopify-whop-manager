@@ -32,7 +32,7 @@ export async function whopBuyerFromShopifyIntent(env,record){
       postal_code:field(source.billingZip,10),country:'US'};
     if(!billing.name||!billing.line1||!billing.city||
        !/^[A-Z]{2}$/.test(billing.state||'')||
-       !/^\\d{5}(?:-\\d{4})?$/.test(billing.postal_code||''))
+       !/^\d{5}(?:-\d{4})?$/.test(billing.postal_code||''))
       throw Error('BILLING_SNAPSHOT_INVALID');
   }
   return {email,billing_address:billing,shipping_address:{...address}};
