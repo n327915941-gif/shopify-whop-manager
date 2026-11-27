@@ -10,6 +10,12 @@ const check=(file)=>{
 };
 const worker=check('worker.js');
 const admin=check('admin-v27.js');
+if(worker.indexOf("u.pathname==='/proxy/address-suggestions'")<0||
+   worker.indexOf("u.pathname==='/proxy/address-suggestions'")>worker.indexOf("if (req.method !== 'GET')")||
+   !worker.includes("https://photon.komoot.io/api/")||!worker.includes("ADDRESS_LOOKUP_LIMITER.limit"))
+ throw Error('Free address route must be reachable and rate limited');
+console.log('PASS signed free address suggestion route');
+
 check('sandbox-checkout-create.js');
 check('sandbox-dynamic-receipt.js');
 check('sandbox-locked-reconcile.js');
