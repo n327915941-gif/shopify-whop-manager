@@ -23,6 +23,7 @@ jobs:
           node-version: '22'
       - name: Validate theme entry and complete Worker regressions
         run: |
+          test "$(wc -c < extensions/storefront-extension/assets/storefront.js)" -lt 10000
           node --check extensions/storefront-extension/assets/storefront.js
           node tests/storefront-sandbox-entry.mjs
           node tests/v98-cart-wallet-visibility.mjs
@@ -46,7 +47,7 @@ jobs:
           npx shopify organization list
           npm run shopify:build
       - name: Release existing app extension with sandbox-only entry
-        run: npx shopify app deploy --force
+        run: npx shopify app deploy
       - name: Verify live cart theme and released JavaScript version
         run: |
           node --input-type=module <<'JS'
