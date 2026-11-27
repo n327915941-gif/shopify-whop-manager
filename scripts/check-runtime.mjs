@@ -55,3 +55,5 @@ if(!admin.includes('v134inspectLocked'))throw Error('Locked-checkout read-only U
 if(!whop.includes("billing_type:'one_time'") || !whop.includes("currency:'usd'"))
  throw Error('Sandbox checkout billing contract changed');
 console.log('PASS protected Sandbox checkout structure');
+
+await import('../tests/sandbox-variant-preview.mjs');
