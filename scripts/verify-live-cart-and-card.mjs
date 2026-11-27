@@ -232,6 +232,46 @@ try{
   await page.screenshot({path:'checkout-theme-header-mobile.png'});
   await page.setViewportSize({width:1280,height:900});
   console.log('actual_theme_header_desktop_mobile_verified: true');
+  stage='native_liquid_theme';
+  const storefront=await context.newPage();
+  await storefront.goto(host+'/collections/all',{waitUntil:'domcontentloaded'});
+  const nativeHeaderSelector='.shopify-section-group-header-group';
+  await storefront.locator(nativeHeaderSelector).first().waitFor({timeout:20000});
+  const headerSnapshot=async p=>p.locator(nativeHeaderSelector).evaluateAll(nodes=>nodes.map(n=>({
+    id:n.id, text:n.innerText.trim().replace(/\s+/g,' '),
+    links:[...n.querySelectorAll('a[href]')].map(a=>[a.getAttribute('href'),a.textContent.trim().replace(/\s+/g,' ')]),
+    background:getComputedStyle(n).backgroundColor,
+    colors:[...n.querySelectorAll('a, p, span')].slice(0,60).map(a=>[getComputedStyle(a).color,getComputedStyle(a).fontFamily,getComputedStyle(a).backgroundColor])
+  })));
+  const original=await headerSnapshot(storefront);
+  if(!original.length)fail('STOREFRONT_NATIVE_HEADER_MISSING');
+  const native=await context.newPage();
+  const nativeUrl=host+'/a/checkouts/proxy/checkout?native_theme=1&data='+encodeURIComponent(data);
+  for(let retry=0;retry<4;retry++){
+    await native.goto(nativeUrl,{waitUntil:'domcontentloaded'});
+    if(await native.locator('#native-shopify-checkout-frame').count())break;
+    if(retry===3)fail('NATIVE_LIQUID_THEME_NOT_DEPLOYED');
+    await new Promise(r=>setTimeout(r,15000));
+  }
+  await native.locator(nativeHeaderSelector).first().waitFor({timeout:20000});
+  const inherited=await headerSnapshot(native);
+  if(JSON.stringify(inherited)!==JSON.stringify(original))fail('NATIVE_THEME_HEADER_DOES_NOT_MATCH_STOREFRONT');
+  if(await native.locator('.checkout-theme-header,.checkout-theme-pending').count())fail('CUSTOM_HEADER_STILL_PRESENT');
+  const nativeFrame=native.frameLocator('#native-shopify-checkout-frame');
+  await nativeFrame.locator('#v26-shipping').waitFor({timeout:30000});
+  await nativeFrame.locator('#shopify-early-provider-card iframe').waitFor({timeout:30000});
+  await nativeFrame.locator('#whop-card-brands img.official-network-icon').first().waitFor({timeout:30000});
+  if(await nativeFrame.locator('header.top').count())fail('CUSTOM_HEADER_IN_CHECKOUT_FRAME');
+  if(await nativeFrame.locator('.shell .discount').count())fail('DISABLED_COUPON_IN_NATIVE_FRAME');
+  await native.waitForFunction(()=>document.querySelector('#native-shopify-checkout-frame')?.style.height!=='1250px');
+  await native.screenshot({path:'checkout-native-theme-desktop.png'});
+  await native.setViewportSize({width:390,height:844});
+  await nativeFrame.locator('#v26-shipping').waitFor({timeout:15000});
+  if(await native.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2))fail('NATIVE_THEME_MOBILE_OVERFLOW');
+  await native.screenshot({path:'checkout-native-theme-mobile.png'});
+  await native.close();await storefront.close();
+  console.log('actual_native_liquid_theme_header_matches_storefront: true');
+  console.log('native_theme_isolated_whop_card_verified: true');
   stage='official_card_header';
   const header=page.locator('#whop-card-brands .official-network-strip');
   await header.locator('img.official-network-icon').first().waitFor({timeout:30000});
