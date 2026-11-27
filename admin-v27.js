@@ -403,7 +403,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    const destinations=[
      ['综合检测','healthStore'],['商品与库存','cartInput'],
      ['Whop 支付','paymentInput'],['Sandbox 结账','v100sandboxLab'],
-     ['账户管理','v108AccountRegistry']
+     ['Production 结账测试','v29paymentSync'],['账户管理','v108AccountRegistry']
    ];
    for(const [label,id] of destinations){
      const link=document.createElement('button');
@@ -416,6 +416,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const details=target.closest('details');
        if(details)details.open=true;
        target.scrollIntoView({behavior:'smooth',block:'start'});
+       if(id==='v29paymentSync'&&!$('accounts').hidden)$('v29checkSync')?.click();
      });
      quick.append(link);
    }
@@ -1208,6 +1209,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          finally{preflight.disabled=false;}
        });
        row.append(preflight,hint,result);
+       if(store.checkout_environment!=='production'){
+         const reason=document.createElement('p');reason.textContent='Production Checkout 隔离测试不可用：当前关联环境为 '+(store.checkout_environment||'未识别')+'，需先绑定已启用的正式 Whop 账户。';row.append(reason);
+       }
        if(store.checkout_environment==='production'){
          const preview=document.createElement('button');preview.type='button';
          preview.textContent='正式收款入口预检与预览';
@@ -1220,8 +1224,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            preview.disabled=true;panel.hidden=false;panel.textContent='正在验证正式 Whop 账户、Shopify 权限及已配置 Plan…';
            const read=async path=>{
              const response=await fetch(path,{method:'GET',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+adminToken}});
-             if(!response.ok)throw Error('HTTP '+response.status);
-             return response.json();
+             const data=await response.json();
+             if(!response.ok)throw Error('HTTP '+response.status+(typeof data.reason==='string'?' · '+data.reason:''));
+             return data;
            };
            const suffix='?id='+encodeURIComponent(store.id);
            const [accountResult,planResult,componentResult]=await Promise.allSettled([
@@ -1333,7 +1338,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                    qaBox.append(enter,submit,qaStatus,frame);panel.append(qaBox);
                  }
                }catch{}
-             }else line('Production 组件','未能生成正式账户专属显示测试链接');
+             }else line('Production Checkout 隔离测试','无法生成正式组件链接：'+(componentResult.status==='rejected'?String(componentResult.reason?.message||'读取失败'):String(component?.reason||'返回值未通过验证')));
              const demo=document.createElement('a');demo.href='https://whop.com/network/components/checkout/';demo.target='_blank';demo.rel='noopener noreferrer';demo.textContent='打开 Whop 官方无扣款组件预览';
              const guide=document.createElement('a');guide.href='https://docs.whop.com/third-party-integrations/lasso';guide.target='_blank';guide.rel='noopener noreferrer';guide.textContent='查看 Whop 官方 Shopify 接入指引';
              const links=document.createElement('p');links.append(demo,document.createTextNode(' · '),guide);panel.append(links);
@@ -2073,7 +2078,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    credentialWorkspace.prepend(credentialHeading);
    // Consistent section order for the entire professional page.
    const oldDiagnostics=root.querySelector('.v125-diagnostic-zone');
-   const ordered=[overview,connections,oldDiagnostics,lab,plan,
+   const ordered=[overview,syncSection,connections,oldDiagnostics,lab,plan,
      credentialWorkspace,auxiliary];
    for(const node of ordered)if(node)root.append(node);
 
