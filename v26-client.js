@@ -257,7 +257,18 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     const messageFrame=data=>whopFrame.contentWindow?.postMessage(data,whopFrameOrigin);
     window.addEventListener('shopify-whop-token-plan-invalidated',()=>{
       verifiedTokenPlan=null;
-      messageFrame({kind:'shopify-whop-verified-amount-reset-v1'});
+      messageFrame({kind:'shopify-whop-verified-amount-reset-v1',
+        payment_locked:tokenAttempted});
+    });
+    window.addEventListener('message',event=>{
+      if(event.origin!==whopFrameOrigin||
+         event.source!==whopFrame.contentWindow||
+         event.data?.kind!=='whop-card-details-ready-v1'||
+         !verifiedTokenPlan)return;
+      messageFrame({kind:'shopify-whop-verified-amount-v1',
+        intent_id:verifiedTokenPlan.intent,
+        amount_cents:verifiedTokenPlan.amount,
+        payment_locked:tokenAttempted});
     });
     window.addEventListener('shopify-whop-token-plan-ready',event=>{
       const d=event.detail||{};
@@ -267,9 +278,12 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         return;
       verifiedTokenPlan={intent:d.intent_id,amount:d.amount_cents,
         proof:d.quote_proof};
-      tokenAttempted=false;
+      // A submitted token locks this page against a second charge, even
+      // after an address edit creates another ci_. Manual reconciliation
+      // or a fresh page is required instead of silent retry.
       messageFrame({kind:'shopify-whop-verified-amount-v1',
-        intent_id:d.intent_id,amount_cents:d.amount_cents});
+        intent_id:d.intent_id,amount_cents:d.amount_cents,
+        payment_locked:tokenAttempted});
       sendWhopBilling();
     });
     window.addEventListener('message',event=>{
