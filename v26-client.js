@@ -132,7 +132,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     '<label class="field"><span>State</span><select id="billing-state" aria-label="Billing state" autocomplete="billing address-level1"></select></label>'+
     '<label class="field"><span>ZIP code</span><input id="billing-zip" autocomplete="billing postal-code" placeholder="Billing ZIP code"></label>'+
     '</div></div>';
-  payment?.after(billingPanel);
+  payment?.before(billingPanel);
   const sameBilling=q('#billing-same-as-shipping');
   const billingFields=q('#billing-address-fields');
   const billingState=q('#billing-state');
