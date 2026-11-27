@@ -1208,6 +1208,62 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          finally{preflight.disabled=false;}
        });
        row.append(preflight,hint,result);
+       if(store.checkout_environment==='production'){
+         const preview=document.createElement('button');preview.type='button';
+         preview.textContent='正式收款入口预检与预览';
+         const panel=document.createElement('div');
+         panel.hidden=true;panel.setAttribute('role','status');
+         panel.style.cssText='margin:10px 0;padding:12px;border:1px solid #dce3ed;border-radius:8px;background:#f8fafc;overflow-wrap:anywhere';
+         let previewGeneration=0;
+         preview.addEventListener('click',async()=>{
+           const run=++previewGeneration,adminToken=getToken();
+           preview.disabled=true;panel.hidden=false;panel.textContent='正在验证正式 Whop 账户、Shopify 权限及已配置 Plan…';
+           const read=async path=>{
+             const response=await fetch(path,{method:'GET',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+adminToken}});
+             if(!response.ok)throw Error('HTTP '+response.status);
+             return response.json();
+           };
+           const suffix='?id='+encodeURIComponent(store.id);
+           const [accountResult,planResult]=await Promise.allSettled([
+             read('/admin/production-preflight'+suffix),
+             read('/admin/whop-plan-check'+suffix)
+           ]);
+           try{
+             if(run!==previewGeneration||$('accounts').hidden||getToken()!==adminToken){panel.replaceChildren();panel.hidden=true;return;}
+             panel.replaceChildren();
+             const h=document.createElement('h3');h.textContent='Production · 管理员只读预览';panel.append(h);
+             const line=(label,value)=>{const p=document.createElement('p');p.textContent=label+'：'+value;panel.append(p);};
+             const state=v=>v===true?'通过':v===false?'未通过':'未验证';
+             const account=accountResult.status==='fulfilled'?accountResult.value:null;
+             const plan=planResult.status==='fulfilled'?planResult.value:null;
+             line('店铺',store.id+' · '+store.shop);
+             line('当前绑定环境',account?.environment||'未验证');
+             line('Shopify API',state(account?.shopify_connected));
+             line('Whop 商品 API',state(account?.whop_product_access));
+             line('Whop 商户归属',account?.whop_ownership_status||'未验证');
+             line('Shopify 权限缺失',Array.isArray(account?.missing_shopify_scopes)?account.missing_shopify_scopes.join(', ')||'无':'未验证');
+             line('正式账户技术预检',state(account?.technical_preflight_passed));
+             if(account?.technical_blockers?.length)line('技术阻塞项',account.technical_blockers.join('、'));
+             if(accountResult.status==='rejected')line('账户接口',String(accountResult.reason?.message||'读取失败'));
+             line('已配置 Plan 查询',plan?.configured===false?'未配置':state(plan?.connected));
+             if(plan?.plan_id)line('Plan ID',plan.plan_id);
+             if(plan?.reason)line('Plan 检测说明',String(plan.reason));
+             if(plan?.configured===true&&plan?.connected===true){
+               line('Plan 商户 / 商品归属',state(plan.account_match)+' / '+state(plan.product_match));
+               line('Plan 单次付款',state(plan.one_time));
+               line('Plan 标价（非 Shopify 最终报价）',String(plan.base_price??'未返回')+' '+String(plan.currency||''));
+             }
+             if(planResult.status==='rejected')line('Plan 接口',String(planResult.reason?.message||'读取失败'));
+             line('正式结账与自动建单','未开启；本入口不提交付款、不采集卡号、不创建订单');
+             const note=document.createElement('p');note.textContent='Shopify Payments 测试模式不会限制 Whop Production 的真实扣款。下方为 Whop 官方通用组件演示，不是此店铺已绑定的正式收银会话。';panel.append(note);
+             const demo=document.createElement('a');demo.href='https://whop.com/network/components/checkout/';demo.target='_blank';demo.rel='noopener noreferrer';demo.textContent='打开 Whop 官方无扣款组件预览';
+             const guide=document.createElement('a');guide.href='https://docs.whop.com/third-party-integrations/lasso';guide.target='_blank';guide.rel='noopener noreferrer';guide.textContent='查看 Whop 官方 Shopify 接入指引';
+             const links=document.createElement('p');links.append(demo,document.createTextNode(' · '),guide);panel.append(links);
+             if(professional){const raw=document.createElement('pre');raw.textContent=JSON.stringify({account,plan,read_only:true,payment_attempted:false,order_created:false},null,2);panel.append(raw);}
+           }finally{preview.disabled=false;}
+         });
+         row.append(preview,panel);
+       }
        output.append(row);
      }
      if(!data.stores?.length)output.textContent='暂无 Shopify 店铺';
