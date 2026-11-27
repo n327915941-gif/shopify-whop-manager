@@ -2859,55 +2859,55 @@ export default {
     ) {
       return proxyCheck(u,env);
     }
-    // Optional Google Places (New) address lookup. Never send payment/contact fields.
-    // Requires merchant opt-in, restricted provider key and a rate-limiting binding.
+    // Free address search. Photon public demo is for low-volume sandbox QA only.
+    // Production can use a merchant's Geoapify free-plan key, or manual input.
     if(u.pathname==='/proxy/address-suggestions'&&req.method==='POST'){
       const checked=await proxyCheck(u,env);
       if(!checked.ok)return checked;
       const info=await checked.json();
       if(info.proxy_verified!==true)return reply({error:'Unauthorized proxy'},401);
-      if(env.ADDRESS_AUTOCOMPLETE_ENABLED!=='true'||!env.GOOGLE_PLACES_API_KEY||
-         typeof env.ADDRESS_LOOKUP_LIMITER?.limit!=='function')
+      const geo=typeof env.GEOAPIFY_API_KEY==='string'&&env.GEOAPIFY_API_KEY.length>0;
+      const sandbox=info.sandbox_checkout_ready===true;
+      if((!geo&&!sandbox)||typeof env.ADDRESS_LOOKUP_LIMITER?.limit!=='function')
         return reply({enabled:false,suggestions:[]});
       try{
+        if(Number(req.headers.get('content-length')||0)>1000)return reply({error:'Invalid address lookup'},400);
         const raw=await req.text();
         if(raw.length>1000)return reply({error:'Invalid address lookup'},400);
-        const body=JSON.parse(raw),session=String(body.session||'');
-        if(!/^[a-f0-9-]{36}$/i.test(session))return reply({error:'Invalid address session'},400);
-        const limit=await env.ADDRESS_LOOKUP_LIMITER.limit({key:info.store});
+        const body=JSON.parse(raw),input=String(body.input||'').trim().replace(/\s+/g,' ');
+        if(input.length<5||input.length>160||!/^\d+[A-Za-z]?(?:[-/]\d+)?\s+\S/.test(input)||/[@\r\n]/.test(input))
+          return reply({enabled:true,suggestions:[]});
+        const limit=await env.ADDRESS_LOOKUP_LIMITER.limit({key:'address-search'});
         if(!limit.success)return reply({error:'Address lookup busy'},429);
-        const headers={'X-Goog-Api-Key':env.GOOGLE_PLACES_API_KEY,'Content-Type':'application/json'};
-        if(body.action==='suggest'){
-          const input=String(body.input||'').trim();
-          if(input.length<5||input.length>180||!/[0-9]/.test(input)||/[@\r\n]/.test(input))
-            return reply({enabled:true,suggestions:[]});
-          const res=await fetch('https://places.googleapis.com/v1/places:autocomplete',{
-            method:'POST',redirect:'error',signal:AbortSignal.timeout(4500),
-            headers:{...headers,'X-Goog-FieldMask':'suggestions.placePrediction.placeId,suggestions.placePrediction.text.text'},
-            body:JSON.stringify({input,sessionToken:session,includedRegionCodes:['us'],languageCode:'en',includedPrimaryTypes:['street_address','premise','subpremise']})});
-          if(!res.ok)return reply({error:'Address lookup unavailable'},502);
-          const json=await res.json();
-          return reply({enabled:true,suggestions:(json.suggestions||[]).map(x=>x.placePrediction)
-            .filter(x=>/^[A-Za-z0-9_-]{1,200}$/.test(x?.placeId||'')&&typeof x?.text?.text==='string')
-            .slice(0,5).map(x=>({id:x.placeId,label:x.text.text.slice(0,300)}))});
+        const url=new URL(geo?'https://api.geoapify.com/v1/geocode/autocomplete':'https://photon.komoot.io/api/');
+        if(geo){
+          url.searchParams.set('text',input);url.searchParams.set('format','json');
+          url.searchParams.set('filter','countrycode:us');url.searchParams.set('apiKey',env.GEOAPIFY_API_KEY);
+        }else{
+          url.searchParams.set('q',input);url.searchParams.set('countrycode','US');url.searchParams.set('layer','house');
         }
-        if(body.action==='details'){
-          const id=String(body.id||'');
-          if(!/^[A-Za-z0-9_-]{1,200}$/.test(id))return reply({error:'Invalid address selection'},400);
-          const res=await fetch('https://places.googleapis.com/v1/places/'+encodeURIComponent(id)+'?sessionToken='+encodeURIComponent(session)+'&languageCode=en',{
-            method:'GET',redirect:'error',signal:AbortSignal.timeout(4500),
-            headers:{...headers,'X-Goog-FieldMask':'addressComponents'}});
-          if(!res.ok)return reply({error:'Address lookup unavailable'},502);
-          const json=await res.json(),parts=json.addressComponents||[];
-          const get=(type,short=false)=>String(parts.find(p=>p.types?.includes(type))?.[short?'shortText':'longText']||'').slice(0,150);
-          const street=[get('street_number'),get('route')].filter(Boolean).join(' ');
-          const city=get('locality')||get('postal_town')||get('sublocality_level_1');
-          const state=get('administrative_area_level_1',true),zip=get('postal_code'),unit=get('subpremise');
-          if(get('country',true)!=='US'||!get('street_number')||!get('route')||!city||!/^[A-Z]{2}$/.test(state)||!/^\d{5}$/.test(zip))
-            return reply({error:'Incomplete street address; enter manually'},422);
-          return reply({address:{street,city,state,zip,unit}});
+        url.searchParams.set('limit','8');url.searchParams.set('lang','en');
+        const res=await fetch(url.toString(),{redirect:'error',signal:AbortSignal.timeout(4500),headers:{Accept:'application/json','User-Agent':'ShopifyWhopCheckout/1.0 (sandbox address suggestions)'}});
+        if(!res.ok)return reply({error:'Address lookup unavailable'},502);
+        const json=await res.json();
+        const states='Alabama:AL|Alaska:AK|Arizona:AZ|Arkansas:AR|California:CA|Colorado:CO|Connecticut:CT|Delaware:DE|District of Columbia:DC|Florida:FL|Georgia:GA|Hawaii:HI|Idaho:ID|Illinois:IL|Indiana:IN|Iowa:IA|Kansas:KS|Kentucky:KY|Louisiana:LA|Maine:ME|Maryland:MD|Massachusetts:MA|Michigan:MI|Minnesota:MN|Mississippi:MS|Missouri:MO|Montana:MT|Nebraska:NE|Nevada:NV|New Hampshire:NH|New Jersey:NJ|New Mexico:NM|New York:NY|North Carolina:NC|North Dakota:ND|Ohio:OH|Oklahoma:OK|Oregon:OR|Pennsylvania:PA|Rhode Island:RI|South Carolina:SC|South Dakota:SD|Tennessee:TN|Texas:TX|Utah:UT|Vermont:VT|Virginia:VA|Washington:WA|West Virginia:WV|Wisconsin:WI|Wyoming:WY';
+        const stateMap=new Map(states.split('|').map(s=>s.split(':')));
+        const validStates=new Set(stateMap.values()),seen=new Set(),suggestions=[];
+        const rows=geo?json.results:(json.features||[]).map(f=>f.properties);
+        for(const p of Array.isArray(rows)?rows:[]){
+          if(String(p?.country_code||p?.countrycode||'').toUpperCase()!=='US')continue;
+          const number=String(p.housenumber||'').trim(),road=String(p.street||'').trim();
+          const street=(number+' '+road).trim(),city=String(p.city||p.town||p.village||'').trim();
+          const rawState=String(p.state_code||p.statecode||p.state||'');
+          const state=stateMap.get(rawState)||rawState.replace(/^US-/,'').toUpperCase();
+          const zip=String(p.postcode||'').trim();
+          if(!number||!road||!city||!validStates.has(state)||!/^\d{5}(?:-\d{4})?$/.test(zip)||street.length>150||city.length>100)continue;
+          const label=street+', '+city+', '+state+' '+zip;
+          if(seen.has(label.toLowerCase()))continue;
+          seen.add(label.toLowerCase());suggestions.push({address:{street,city,state,zip,unit:''},label,source:geo?'geoapify':'photon'});
+          if(suggestions.length===5)break;
         }
-        return reply({error:'Invalid address lookup'},400);
+        return reply({enabled:true,suggestions,source:geo?'geoapify':'photon'});
       }catch{return reply({error:'Address lookup unavailable'},502);}
     }
     // US ZIP city/state suggestion; the upstream service receives ZIP only.
