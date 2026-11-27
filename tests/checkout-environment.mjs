@@ -73,7 +73,7 @@ const fakeSave=async(url,opts)=>{
  assert.equal(url,'https://api.cloudflare.com/client/v4/accounts/'+'a'.repeat(32)+'/workers/scripts/whop-to-shopify/secrets');
  const b=JSON.parse(opts.body);
  assert.equal(b.name,'ADMIN_PASSWORD_VERIFIER');assert.equal(b.type,'secret_text');
- assert.match(b.text,/^v1:[0-9a-f]{32}:[0-9a-f]{64}$/);
+ assert.match(b.text,/^v2:[0-9a-f]{32}:[0-9a-f]{64}$/);
  savedVerifier=b.text;writes++;return Response.json({success:true});
 };
 const pwd='628413';
@@ -93,6 +93,7 @@ assert.equal(exceeded.status,429);assert.equal((await exceeded.json()).reason,'A
 const login=await managerAuth(authReq('login',{password:pwd}),setEnv,'login',fakeSave);
 assert.equal(login.status,200);const {session_token}=await login.json();
 assert.notEqual(session_token,qaAdmin);assert.equal(await verifyManagerSession(setEnv,session_token),true);
+assert.equal((await managerAuth(authReq('login',{password:pwd}),{...setEnv,ADMIN_TOKEN:'different-recovery-token-32-characters'},'login',fakeSave)).status,401);
 assert.equal(await verifyManagerSession(setEnv,session_token+'0'),false);
 const managerConfig=await worker.fetch(new Request('https://worker.test/admin/config',{headers:{Authorization:'Bearer '+session_token}}),setEnv);
 assert.equal(managerConfig.status,200);
