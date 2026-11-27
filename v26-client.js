@@ -141,6 +141,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   sameBilling?.addEventListener('change',()=>{
     billingFields.hidden=sameBilling.checked;
     for(const el of billingFields.querySelectorAll('input,select'))el.required=!sameBilling.checked;
+    if(lastQuote?.payment_reconciliation_ready)prepare.disabled=false;
     sendWhopBilling();
   });
   const explicitBilling=()=>({
@@ -151,6 +152,18 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     postalCode:val('#billing-zip').slice(0,250),
     country:'US'
   });
+  const billingSnapshot=()=>sameBilling?.checked!==false?
+    {billingSameAsShipping:true}:
+    {billingSameAsShipping:false,billingName:val('#billing-name'),
+      billingAddress1:val('#billing-line1'),billingAddress2:val('#billing-line2'),
+      billingCity:val('#billing-city'),billingProvinceCode:val('#billing-state'),
+      billingZip:val('#billing-zip')};
+  const billingComplete=()=>{
+    if(sameBilling?.checked!==false)return true;
+    return !!(val('#billing-name')&&val('#billing-line1')&&
+      val('#billing-city')&&val('#billing-state')&&
+      /^\\d{5}(?:-\\d{4})?$/.test(val('#billing-zip')));
+  };
   function complete(f) {
     return f.email.includes('@') && f.lastName && f.address1 && f.city && f.provinceCode && f.zip.length >= 3;
   }
@@ -495,7 +508,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if(!prepare.disabled && data.payment_reconciliation_ready===true &&
          data.total_estimated===false && !(data.quote_blockers||[]).length){
         const verifiedKey=JSON.stringify({total:data.total_cents,
-          buyer:fieldData(),shippingHandles:[...shippingHandles],
+          buyer:{...fieldData(),...billingSnapshot()},shippingHandles:[...shippingHandles],
           discount:discountInput.value.trim()});
         if(lastAutoPreparedQuoteKey!==verifiedKey){
           lastAutoPreparedQuoteKey=verifiedKey;
@@ -516,10 +529,14 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   }
   prepare.addEventListener('click',async()=>{
     if(prepare.disabled || !lastQuote?.payment_reconciliation_ready)return;
+    if(!billingComplete()){
+      prepareInfo.textContent='Complete the separate billing address before continuing.';
+      q('#billing-address-fields input:invalid')?.focus();return;
+    }
     prepare.disabled=true;
     prepareInfo.textContent='Saving verified checkout intent in Shopify (no Whop payment)...';
     try {
-      const body={...fieldData(),shippingHandles,
+      const body={...fieldData(),...billingSnapshot(),shippingHandles,
         discountCode:discountInput.value.trim(),prepare_intent:true};
       const resp=await fetch(window.location.pathname+window.location.search,{
         method:'POST',credentials:'same-origin',cache:'no-store',
@@ -614,7 +631,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     q(selector)?.addEventListener('change',() => {invalidateQuote();shippingHandles=[];methods.clear();quote();});
   }
   for (const input of document.querySelectorAll('.left input, .left select')) {
-    if (input.closest('.payment-slot')) continue;
+    if (input.closest('.payment-slot') || input.closest('#checkout-billing-address')) continue;
     input.addEventListener('input',() => {
       invalidateQuote();
       shippingHandles = [];
