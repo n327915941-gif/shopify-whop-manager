@@ -35,6 +35,20 @@ assert.equal(result.order.taxLines[0].rate,'0.1');
 assert.equal(result.order.discountCode.itemFixedDiscountCode.code,'SAVE200');
 assert.equal(result.order.lineItems[0].variantId,'gid://shopify/ProductVariant/1234567890');
 assert.equal(result.order.shippingAddress.address1,'123 Test Ave');
+assert.equal(result.order.billingAddress.address1,'123 Test Ave');
+const differentBilling={firstName:'Separate',lastName:'Payer',
+  address1:'45 Payment Road',city:'San Diego',provinceCode:'CA',
+  countryCode:'US',zip:'92101'};
+const separateResult=build({...base,checkout:{...base.checkout,
+  billing_same_as_shipping:false,billing_address:differentBilling}});
+assert.equal(separateResult.ok,true);
+assert.equal(separateResult.order.shippingAddress.address1,'123 Test Ave');
+assert.equal(separateResult.order.billingAddress.address1,'45 Payment Road');
+assert.equal(separateResult.order.billingAddress.firstName,'Separate');
+assert.equal(build({...base,checkout:{...base.checkout,
+  billing_same_as_shipping:false,billing_address:null}})
+ .reason,'confirmed_billing_address_required');
+
 assert.equal(build({...base,receipt:{...base.receipt,charged_cents:11299}}).reason,'charged_total_mismatch');
 assert.equal(build({...base,receipt:{...base.receipt,refunded:true}}).reason,'provider_payment_not_verified');
 assert.equal(build({...base,receipt:{...base.receipt,account_id:'biz_Other'}}).reason,'cross_provider_checkout_identity_unverified');
