@@ -41,22 +41,27 @@ jobs:
           if amount['currencyCode']!='USD' or decimal.Decimal(amount['amount'])*100!=25898:raise SystemExit('ORDER_AMOUNT_MISMATCH')
           records=[];cursor=None
           for _ in range(10):
-              page=gql('query($cursor:String){shop{metafields(first:100,namespace:"whop_checkout",after:$cursor){nodes{value} pageInfo{hasNextPage endCursor}}}}',{'cursor':cursor})['shop']['metafields']
+              page=gql('query($cursor:String){shop{metafields(first:100,namespace:"whop_checkout",after:$cursor){nodes{key value} pageInfo{hasNextPage endCursor}}}}',{'cursor':cursor})['shop']['metafields']
               for node in page['nodes']:
                   try:r=json.loads(node['value'])
                   except Exception:continue
-                  if r.get('shopify_order_id')==oid and r.get('store')==sid and r.get('profile')==s['whop_profile']:records.append(r)
+                  if r.get('shopify_order_id')==oid and r.get('store')==sid and r.get('profile')==s['whop_profile']:records.append((node['key'],r))
               if not page['pageInfo']['hasNextPage']:break
               cursor=page['pageInfo']['endCursor']
           if len(records)!=1:raise SystemExit('ORDER_LEDGER_NOT_UNIQUE')
-          r=records[0];pid=r.get('payment_id','')
+          intent,r=records[0];pid=r.get('payment_id','')
           import re
           if not re.fullmatch(r'pay_[A-Za-z0-9]{1,100}',pid) or r.get('state')!='order_created' or pid!=order['metafield']['value'] or r.get('total_cents')!=25898:raise SystemExit('ORDER_LEDGER_MISMATCH')
-          w=json.loads(b['WHOP_ACCOUNTS']['text'])[s['whop_profile']]
-          if w.get('sandbox') is not True or w.get('enabled') is not True:raise SystemExit('NOT_SANDBOX')
-          p=call('https://sandbox-api.whop.com/api/v1/payments/'+pid,{'Authorization':'Bearer '+w['api_key'],'Api-Version-Date':'2026-11-25','Accept':'application/json'})
-          card=(p.get('payment_instrument') or {}).get('card') or {}
-          checks={'payment_id':p.get('id')==pid,'account':p.get('account_id')==w['account_id'],'paid':p.get('status')=='paid' and p.get('substatus')=='succeeded','variant':p.get('variant_id')==r.get('variant_id'),'brand':card.get('brand')=='visa','last4':card.get('last4')=='4242'}
+          # Use the existing signed read-only Worker audit. The Whop API key
+          # stays in the Worker secret; GitHub must not extract it.
+          import time,hmac,hashlib
+          for _ in range(8):
+              stamp=str(int(time.time()))
+              signature=hmac.new(s['client_secret'].encode(),('sandbox-payment-audit-v1\n'+sid+'\n'+intent+'\n'+stamp).encode(),hashlib.sha256).hexdigest()
+              audit=call('https://whop-to-shopify.n327915941.workers.dev/internal/sandbox-payment-audit',{'Content-Type':'application/json','x-audit-timestamp':stamp,'x-audit-signature':signature},{'store_id':sid,'intent_id':intent})
+              if 'card_receipt' in audit:break
+              time.sleep(15)
+          checks={'verified_audit':audit.get('ok') is True,'order':audit.get('shopify_order_id')==oid,'payment_id':audit.get('ledger_payment_id')==pid,'amount':audit.get('amount_cents')==25898,'brand':(audit.get('card_receipt') or {}).get('brand')=='visa','last4':(audit.get('card_receipt') or {}).get('last4')=='4242'}
           print('actual_sandbox_card_acceptance:',json.dumps(checks))
           if not all(checks.values()):raise SystemExit('ACTUAL_CARD_DATA_NOT_VERIFIED')
           print('Masked card: VISA •••• 4242')
