@@ -2899,6 +2899,7 @@ export default {
           sandboxProfile.account_id:null;
         return new Response(v26RenderCartPreview(verified,null,null,{
           name:s.name,domain:s.domain,paymentPreviewAccount:firstPaintAccount,nativeBody,
+          liveCheckoutUnavailable:sandboxProfile?.sandbox!==true,
           tokenPayEnabled:env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&
             s.whop_token_payment_enabled===true
         }),{
@@ -4153,6 +4154,13 @@ body{color:var(--checkout-ink)}
   if(storeBrand?.nativeBody){
     rendered=rendered.replace('</style>','.shell{min-height:0!important}html,body{min-height:0!important;height:auto!important}</style>');
   }
+  // An old saved checkout URL must never look like a working payment form
+  // when the merchant has rebound the shop to a non-sandbox account.
+  if(storeBrand?.liveCheckoutUnavailable){
+    rendered=rendered
+      .replace('<div class="payment-slot">','<div role="alert" data-live-checkout-unavailable="true" style="padding:14px;border:1px solid #dce5ee;border-radius:9px;background:#f5f7fa;color:#334155;font-size:13px;line-height:1.6;margin:12px 0"><strong>Payment is currently unavailable on this page.</strong><p style="margin:8px 0">No payment has been taken. Return to your cart to use the store\'s available checkout options.</p><a href="/cart" style="color:#005bd3">Return to cart</a></div><div class="payment-slot" hidden>')
+      .replace('<p class="terms">Payment is securely processed by Whop.</p>','<p class="terms">No payment has been processed.</p>');
+  }
   const nativeBridge=storeBrand?.nativeBody?'<script>(()=>{if(parent===window)return;const publish=()=>{const h=Math.ceil(document.body.getBoundingClientRect().height);if(h>=200&&h<=10000)parent.postMessage({kind:"native-checkout-height-v1",height:h},location.origin);};document.querySelectorAll("a[href^=\\\"/\\\"]").forEach(a=>a.target="_top");const observer=new ResizeObserver(publish);observer.observe(document.body);window.addEventListener("load",publish);publish();})();</script>':'';
-  return rendered.replace('</body>', () => V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT+nativeBridge+'</body>');
+  return rendered.replace('</body>', () => (storeBrand?.liveCheckoutUnavailable?'':V26_CLIENT_SCRIPT+(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT)+nativeBridge+'</body>');
 }
