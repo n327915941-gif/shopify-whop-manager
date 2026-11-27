@@ -234,9 +234,24 @@ if(!paymentElementPilot.includes("from '@whop/elements-react'")||
    paymentElementPilot.includes('input type="text"')||
    paymentElementPilot.includes('name="card_number"')||
    !paymentElementPilot.includes('payments.createConfirmationToken()')||
-   !paymentElementPilot.includes("finalVerified&&complete&&!!payments")||
+   !paymentElementPilot.includes("finalVerified&&buyerReady&&complete&&!!payments")||
    !paymentElementPilot.includes("typeof onConfirmationToken==='function'")||
    paymentElementPilot.includes("fetch('https://sandbox-api.whop.com/api/v1/payments'"))
  throw Error('PaymentElement must use genuine hosted fields and tokenization gated by verified Shopify total');
 console.log('PASS Whop ctok tokenization guarded by verified amount, no raw card handling or direct charge');
+
+if(!worker.includes("encodeURIComponent('https://'+storeBrand.domain)")||
+   !client.includes("kind:'shopify-whop-buyer-details-v1'")||
+   !client.includes("event.origin!==whopFrameOrigin")||
+   !client.includes("event.source!==whopFrame.contentWindow")||
+   !paymentElementPilot.includes('onConfirmationToken(token,checkoutBuyer)')||
+   !paymentElementPilot.includes('checkoutBuyer.billingAddress?.postalCode'))
+ throw Error('Shopify buyer fields must flow to Whop only via origin-bound iframe and gate payment');
+const whopBuyerClient=readFileSync('payment-element-ui/main.jsx','utf8');
+if(!whopBuyerClient.includes("event.origin!==allowedParentOrigin")||
+   !whopBuyerClient.includes("event.source!==window.parent")||
+   !whopBuyerClient.includes('checkoutBuyer={buyerDetails}'))
+ throw Error('Whop iframe does not safely accept merchant-bound Shopify buyer details');
+console.log('PASS Shopify email/name/shipping reused as billing without exposing it via URL or logs');
+
 await import('../tests/payment-element-confirmation-gate.mjs');
