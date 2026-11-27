@@ -132,7 +132,8 @@ export async function createSandboxPaymentFromToken({
         account_id:profile.account_id,variant_id:record.variant_id,
         confirmation_token:confirmationToken,apply_surcharge:false,
         email:whopBuyer.email,
-        billing_address:whopBuyer.billing_address,
+        // Card confirmation tokens carry the billing address from the hosted SDK.
+        // Whop's create-payment billing_address field is exclusively for PayPal.
         shipping_address:whopBuyer.shipping_address,
         metadata:{shopify_intent_id:intentId,
           shopify_store_id:storeId,shopify_quote_digest:record.quote_hash,
