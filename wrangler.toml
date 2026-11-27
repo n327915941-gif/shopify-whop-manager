@@ -17,3 +17,9 @@ queue = "whop-to-shopify-orders"
 max_batch_size = 1
 max_batch_timeout = 1
 max_retries = 4
+
+# Conservative per-location request cap for free address suggestions.
+[[ratelimits]]
+name = "ADDRESS_LOOKUP_LIMITER"
+namespace_id = "135027"
+simple = { limit = 12, period = 60 }
