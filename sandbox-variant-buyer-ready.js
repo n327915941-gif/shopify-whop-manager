@@ -1,3 +1,4 @@
+import {checkoutEnvironment,whopApiBase} from './checkout-environment.js';
 import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-snapshot.js';
 import {verifySandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
 // Read-only gate before exposing a payable Sandbox plan to the buyer.
@@ -24,7 +25,7 @@ export async function inspectSandboxBuyerPlanReadiness({
 },fetcher=fetch,nowSeconds=Math.floor(Date.now()/1000)){
   if(!/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
      !store?.enabled||store?.whop_embed_test_enabled!==true||
-     !profile?.enabled||profile?.sandbox!==true||
+     !profile?.enabled||checkoutEnvironment(profile)!=='sandbox'||
      !Array.isArray(cart?.items)||!cart.items.length||
      cart.items.length>25||!form||typeof form!=='object'||
      typeof env?.ADMIN_TOKEN!=='string'||env.ADMIN_TOKEN.length<24)
@@ -130,7 +131,7 @@ export async function inspectSandboxBuyerPlanReadiness({
       return deny('BUYER_DETAILS_OR_SHIPPING_CHANGED');
     stage='whop';
     const variantResponse=await fetcher(
-      'https://sandbox-api.whop.com/api/v1/variants/'+encodeURIComponent(record.variant_id),{
+      whopApiBase(profile,'sandbox')+'/variants/'+encodeURIComponent(record.variant_id),{
         method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),
         headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json',
           'Api-Version-Date':'2026-11-25'}
