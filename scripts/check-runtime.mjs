@@ -15,6 +15,7 @@ check('sandbox-locked-reconcile.js');
 check('sandbox-variant-preview.js');
 check('sandbox-variant-create.js');
 check('sandbox-variant-payment-readonly.js');
+check('sandbox-variant-receipt-ledger.js');
 check('whop-webhook-signature.js');
 check('whop-order-webhook-gate.js');
 const whop=check('whop-dynamic-checkout.js');
@@ -111,3 +112,5 @@ await import('../tests/sandbox-variant-payment-readonly.mjs');
 await import('../tests/whop-webhook-signature.mjs');
 
 await import('../tests/whop-order-webhook-gate.mjs');
+
+await import('../tests/sandbox-variant-receipt-ledger.mjs');
