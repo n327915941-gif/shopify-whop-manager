@@ -91,13 +91,25 @@ function App(){
         phone:read(raw.phone)
       });
     };
+    // Same authenticated parent channel as the checkout messages. Send only
+    // layout dimensions; never card data. Avoid the fixed-height empty area.
+    let lastHeight=0;
+    const resize=()=>{
+      const height=Math.ceil(document.getElementById('root').getBoundingClientRect().height)+4;
+      if(height<80||height>1000||height===lastHeight)return;
+      lastHeight=height;
+      window.parent.postMessage({kind:'whop-card-layout-height-v1',height},allowedParentOrigin);
+    };
+    const observer=new ResizeObserver(resize);
+    observer.observe(document.getElementById('root'));
+    resize();
     window.addEventListener('message',receive);
     window.parent.postMessage({kind:'whop-card-details-ready-v1'},allowedParentOrigin);
-    return ()=>window.removeEventListener('message',receive);
+    return ()=>{observer.disconnect();window.removeEventListener('message',receive);};
   },[]);
   const [account,setAccount]=useState(starting);
   const [entry,setEntry]=useState(starting);
-  const [status,setStatus]=useState('Initializing Whop hosted payment fields…');
+  const [status,setStatus]=useState('');
   const amount=Number.isSafeInteger(initialAmount)&&initialAmount>=100&&
     initialAmount<=10000000?initialAmount:5699;
   const valid=/^biz_[A-Za-z0-9]{3,160}$/.test(account);
@@ -128,7 +140,7 @@ function App(){
             intent_id:verifiedIntent,confirmation_token:token
           },allowedParentOrigin);
         }:null}
-        onProviderState={e=>{if(!tokenSubmitted)setStatus(e.complete&&!e.payable?'Waiting for final Shopify quote.':'');}}/>:
+        onProviderState={e=>{if(!tokenSubmitted)setStatus(e.complete&&!e.payable?'Complete delivery details to continue.':'');}}/>:
         <p role="status">Sandbox merchant configuration unavailable.</p>}
       {!settlement&&(!valid||status)&&<p role="status" className="status">{valid?status:'Payment fields unavailable.'}</p>}
       <p className="foot">Card fields are securely hosted by Whop. Payment submission becomes available only after the Shopify order total is confirmed.</p>
