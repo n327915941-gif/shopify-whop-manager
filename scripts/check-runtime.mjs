@@ -144,6 +144,16 @@ if(!dynamic.includes('const mountGeneration=readinessGeneration;')||
    !dynamic.includes('Payment event belongs to an earlier checkout'))
  throw Error('Whop card payment can mount after Shopify checkout quote invalidation');
 console.log('PASS stale async Whop Elements loads cannot mount after quote changes');
+
+if(dynamic.includes("notice.textContent='The independent $1 Whop test")||
+   !dynamic.includes("shell.style.display='none'")||
+   !dynamic.includes("embed.style.display='none'")||
+   !dynamic.includes("shell.style.display='block'")||
+   !client.includes("target.replaceChildren();")||
+   !client.includes("target.style.display = 'none'"))
+ throw Error('Buyer payment must hide old test messaging and empty checkout placeholders');
+console.log('PASS unverified checkout hides $1 text and empty card surface');
+
 if(!worker.includes('const order_claim_preview=planSandboxShopifyOrderClaim({')||
    !worker.includes('redacted_order_evidence,\n          order_claim_preview')||
    !worker.includes('orderEvidence:redacted_order_evidence,storeId'))
