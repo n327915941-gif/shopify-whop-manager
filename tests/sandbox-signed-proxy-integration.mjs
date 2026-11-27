@@ -213,7 +213,7 @@ console.log('PASS shared Sandbox and Production address suggestions: provider pr
    assert.match(publicHtml,/reference-shipping-option/);
    assert.match(publicHtml,/checkout-address-suggestions/);
    assert.match(publicHtml,/checkout-billing-address/);
-   assert.match(publicHtml,/if\(quoteOnly \|\| prepare\.disabled/);
+   assert.match(publicHtml,/if\(quoteOnly \|\| paymentAttemptLocked \|\| prepare\.disabled/);
    assert.match(publicHtml,/data-live-checkout-unavailable="true"/);
    assert.match(publicHtml,/id="shopify-production-provider-card"/);
    assert.match(publicHtml,/production_preview=1/);

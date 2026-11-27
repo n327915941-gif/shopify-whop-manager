@@ -529,7 +529,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     };
     // Single prominent buyer-facing outcome. Restore editable details only
     // when the exact provider payment reports a failure. Never unlock payment.
-    const showPaymentOutcome=state=>{
+    const showPaymentOutcome=(state,failure)=>{
       hideProgress();
       paymentOutcomeVisible=true;
       setStatus('');setPaymentHint('');
@@ -539,7 +539,24 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         review_required:['Payment needs review','We could not confirm the payment outcome. Please contact the store. Do not submit another payment.'],
         pending_timeout:['Payment confirmation pending','Your payment may still be processing. Please contact the store to check its status. Do not pay again.']
       };
-      const [title,body]=messages[state]||messages.review_required;
+      const declines={
+        insufficient_funds:['Insufficient funds','Your card does not have sufficient funds for this purchase.'],
+        expired_card:['Card expired','Your card has expired.'],
+        invalid_card_number:['Invalid card number','Please check your card number.'],
+        invalid_cvc:['Invalid security code','Please check your card security code.'],
+        invalid_cvc_or_expiration:['Invalid card details','Please check the card expiry date and security code.'],
+        card_not_supported:['Card not supported','This payment method is not supported.'],
+        generic_decline:['Card declined','Your card was declined.'],
+        card_declined_by_issuer:['Card declined','Your card issuer declined the payment.'],
+        bank_declined:['Card declined','Your bank declined the payment.'],
+        contact_issuer:['Contact your bank','Your card issuer could not approve this payment.'],
+        processing_error:['Payment processing error','The payment could not be processed.']
+      };
+      let [title,body]=messages[state]||messages.review_required;
+      if(state==='payment_failed'&&Object.hasOwn(declines,failure?.decline_code)){
+        const [specificTitle,specificBody]=declines[failure.decline_code];
+        title=specificTitle;body=specificBody+' No order has been confirmed. You may change your delivery or billing details. Contact the store to verify the payment before making another attempt.';
+      }
       let banner=q('#checkout-payment-outcome');
       if(!banner){
         banner=document.createElement('div');banner.id='checkout-payment-outcome';banner.setAttribute('role','alert');banner.tabIndex=-1;
@@ -578,7 +595,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
                 showReceipt({...result,cart_updated:cartUpdated,direct_buy_now:directBuyNow});
               }
               if(result.state==='order_created')hideProgress();
-              else showPaymentOutcome(result.state);
+              else showPaymentOutcome(result.state,result.failure);
               return;
             }
             if(result.state==='payment_verified')showProgress('Payment verified. Confirming your order…');

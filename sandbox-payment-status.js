@@ -63,7 +63,9 @@ async function readCheckoutPaymentStatus({env,storeId,store,profile,intentId,quo
           // Keep the existing CAS lock even for reported failures.
           if(exact&&p.paid_at==null&&['open','void','uncollectible'].includes(p.status)&&
              ['failed','blocked','canceled','uncollectible','price_too_low'].includes(p.substatus)){
-            failure={provider_status:p.status,provider_substatus:p.substatus,
+            const buyerSafeCodes=['insufficient_funds','expired_card','invalid_card_number','invalid_cvc','invalid_cvc_or_expiration','card_not_supported','generic_decline','card_declined_by_issuer','bank_declined','contact_issuer','processing_error'];
+            const code=buyerSafeCodes.includes(p.decline_code)?p.decline_code:null;
+            failure={provider_status:p.status,provider_substatus:p.substatus,decline_code:code,
               terminal_uncollected:['void','uncollectible'].includes(p.status)};
           }
         }
