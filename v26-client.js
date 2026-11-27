@@ -84,11 +84,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         if(banner)banner.className='checkout-theme-announcement';
         const style=create('style',null,document.head);
         style.textContent='header.top.checkout-theme-header{height:auto!important;min-height:0;display:block!important;padding:0;background:white;color:#292929;border-bottom:1px solid #e3e1df}.checkout-theme-header-row{display:grid;grid-template-columns:1fr minmax(0,auto) 1fr;grid-template-rows:minmax(58px,auto) minmax(36px,auto);align-items:center;margin:auto;padding:0;max-width:none;column-gap:16px}.checkout-theme-header-row a{color:inherit;text-decoration:none}.checkout-theme-header-row a:hover{text-decoration:underline}.checkout-theme-brand{grid-column:2;grid-row:1;text-align:center;font-family:Georgia,serif;font-size:16px!important;font-weight:700;letter-spacing:0}.checkout-theme-brand img{display:block;max-width:180px;max-height:48px;width:auto;height:auto;object-fit:contain}.checkout-theme-search{grid-column:1;grid-row:1;justify-self:start;margin-left:24px}.checkout-theme-actions{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:18px;margin-right:34px}.checkout-theme-icon{display:inline-flex;position:relative;align-items:center;justify-content:center;width:28px;height:36px}.checkout-theme-icon svg{width:19px;height:19px;display:block}.checkout-theme-cart-count{position:absolute;right:-5px;top:1px;min-width:17px;height:17px;border-radius:50%;padding:0 3px;display:grid;place-items:center;background:#444;color:#fff;font:10px/1 system-ui,sans-serif}.checkout-theme-header-row nav{grid-column:1/-1;grid-row:2;border-top:1px solid #e3e1df;display:flex;align-items:center;justify-content:center;gap:22px;min-height:36px;padding:7px 18px;overflow-x:auto;white-space:nowrap;font:14px/1.4 Georgia,serif}.checkout-theme-announcement{text-align:center;padding:8px 12px;background:#f2f2f2;color:#242424;font-size:12px}@media(max-width:700px){.checkout-theme-header-row{column-gap:6px;grid-template-rows:minmax(54px,auto) minmax(36px,auto)}.checkout-theme-search{margin-left:12px}.checkout-theme-actions{margin-right:14px;gap:8px}.checkout-theme-brand img{max-width:140px;max-height:42px}.checkout-theme-header-row nav{gap:18px;justify-content:safe center}}';
+        themeHeader.classList.remove('checkout-theme-pending');
+        themeHeader.removeAttribute('aria-hidden');
         themeHeader.classList.add('checkout-theme-header');
         themeHeader.replaceChildren(...(banner?[banner,row]:[row]));
       }catch{/* The standalone checkout remains available if theme reading fails. */}
     };
-    void enhanceHeader();
+    void enhanceHeader().finally(()=>{if(themeHeader.classList.contains('checkout-theme-pending'))themeHeader.hidden=true;});
   }
   // A visual US dialing prefix belongs outside the input value. Phone data
   // stays in the existing form field; no payment data is ever collected here.
