@@ -41,6 +41,7 @@ export async function discoverShopifyStore(body,requestFetch=fetch,{internalToke
     }else result.scope_check='unknown';
     let selectedToken=null;
     let canCreate=false;
+    let candidates=[];
     const compatibleToken=n=>{const scopes=new Set((Array.isArray(n?.accessScopes)?n.accessScopes:[]).map(x=>x?.handle));return typeof n?.accessToken==='string'&&n.accessToken.length>0&&n.accessToken.length<=500&&scopes.has('unauthenticated_write_checkouts')&&scopes.has('unauthenticated_read_product_listings');};
     try{
       const listing=await read('https://'+domain+'/admin/api/2026-10/graphql.json',{
@@ -53,6 +54,7 @@ export async function discoverShopifyStore(body,requestFetch=fetch,{internalToke
         const parsed=await listing.json(),connection=parsed?.data?.shop?.storefrontAccessTokens;
         if(!parsed.errors?.length&&connection?.pageInfo?.hasNextPage===false&&Array.isArray(connection.nodes)){
           const compatible=connection.nodes.filter(compatibleToken);
+          candidates=compatible;
           canCreate=connection.nodes.length===0;
           if(!canCreate&&!compatible.length)result.storefront_status='no_compatible_token';
           if(canCreate)result.storefront_status='creation_available';
@@ -61,6 +63,17 @@ export async function discoverShopifyStore(body,requestFetch=fetch,{internalToke
         }
       }else result.storefront_status='inventory_http_error';
     }catch(error){result.storefront_status='inventory_request_failed';result.reason=['TimeoutError','AbortError'].includes(error?.name)?'timeout':'network_or_response_error';}
+    if(internalToken&&createToken&&candidates.length){
+      selectedToken=null;
+      let rejected=0;
+      for(const candidate of candidates.slice(0,10)){
+        const verified=await verifyStorefrontToken(domain,candidate.accessToken,requestFetch);
+        if(verified.verified){selectedToken=candidate.accessToken;result.storefront_status='available';break;}
+        if([401,403].includes(verified.provider_http_status))rejected++;
+        else {result.storefront_status='verification_inconclusive';break;}
+      }
+      if(!selectedToken&&rejected===candidates.length&&Array.isArray(granted)&&required.every(scope=>granted.some(x=>x?.handle===scope)))canCreate=true;
+    }
     if(internalToken&&createToken&&canCreate&&!selectedToken){
       result.stage='storefront_create';
       try {
@@ -71,7 +84,9 @@ export async function discoverShopifyStore(body,requestFetch=fetch,{internalToke
         result.provider_http_status=created.status;
         const data=created.ok?await created.json():null,payload=data?.data?.storefrontAccessTokenCreate;
         if(!data?.errors?.length&&Array.isArray(payload?.userErrors)&&!payload.userErrors.length&&compatibleToken(payload.storefrontAccessToken)){
-          selectedToken=payload.storefrontAccessToken.accessToken;result.storefront_status='created';
+          const verified=await verifyStorefrontToken(domain,payload.storefrontAccessToken.accessToken,requestFetch);
+          if(verified.verified){selectedToken=payload.storefrontAccessToken.accessToken;result.storefront_status='created';}
+          else{result.storefront_status='created_unverified';result.provider_http_status=verified.provider_http_status;result.reason=verified.reason;}
         }else result.storefront_status='creation_failed';
       }catch{result.storefront_status='creation_unknown';}
     }
