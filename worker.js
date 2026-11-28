@@ -1722,7 +1722,7 @@ render = function(items,kind) {
 ` + '</script>'
 );
 // V12.1.0 Shopify App Proxy 签名验证
-async function proxyCheck(u,env) {
+async function proxyCheck(u,env,{diagnosticOnly=false}={}) {
   const q = u.searchParams;
   for (
     const k of [
@@ -1759,7 +1759,7 @@ async function proxyCheck(u,env) {
     },503);
   }
   const entry = Object.entries(c.stores).find(
-    ([,s]) => s.enabled && s.domain === shop
+    ([,s]) => (s.enabled || diagnosticOnly) && s.domain === shop
   );
   if (!entry) {
     return reply({
@@ -1812,6 +1812,7 @@ async function proxyCheck(u,env) {
       shop: s.domain
     }
   );
+  if(diagnosticOnly&&s.enabled!==true)return reply({status:'ok',version:VERSION,proxy_verified:true,store:id,shop:s.domain,whop_binding_enabled:false,sandbox_checkout_ready:false,production_checkout_navigation_ready:false,production_checkout_enabled:false,database_required:false,payment_enabled:false,automatic_order_sync:false});
   const routing=checkoutRouteReadiness(s,c.whops[s.whop_profile],env);
   // V12.1.0 新增只读诊断返回值
   return reply({
@@ -3498,7 +3499,7 @@ export default {
         u.searchParams.has('signature')
       )
     ) {
-      return proxyCheck(u,env);
+      return proxyCheck(u,env,{diagnosticOnly:u.pathname==='/proxy/diagnostic'&&req.method==='GET'});
     }
     // US ZIP city/state suggestion; the upstream service receives ZIP only.
     if(u.pathname==='/proxy/zip' && req.method==='GET') {
@@ -3660,7 +3661,6 @@ export default {
         return verifyStorefrontToken(s.domain,s.storefront_access_token);
       };
       const proxy=async()=>{
-        if(!s.enabled)return null;
         const res=await fetch('https://'+s.domain+'/a/checkouts/proxy/diagnostic',{redirect:'manual',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json'}});
         const d=res.ok&&res.headers.get('content-type')?.includes('application/json')?await res.json():null;
         return {http_status:res.status,verified:d?.proxy_verified===true&&d.store===id&&d.shop===s.domain&&d.version===VERSION};
@@ -3673,7 +3673,7 @@ export default {
       add('scopes',missing===null?'unknown':state(missing.length===0),missing===null?'Installed permissions unavailable':missing.length?'Missing: '+missing.join(', '):'Required permissions granted');
       add('storefront',token?.verified?'pass':token?.missing?'pending':'unknown',token?.verified?'Storefront product query verified; cart writes not tested':token?.missing?'Storefront token missing':'Storefront read not verified; HTTP '+(token?.provider_http_status||'unknown')+' · '+(token?.reason||'unknown'));
       add('whop',whop?.connected&&whop?.account_ownership_verified?'pass':'pending',whop?.connected&&whop?.account_ownership_verified?'Product and account ownership verified':'Check Whop environment, product and key; HTTP '+(whop?.http_status||'unknown'));
-      add('proxy',appProxy?.verified?'pass':'unknown',appProxy?.verified?'Signed App Proxy response verified':!s.enabled?'Enable store before testing signed App Proxy':'Check App Proxy /a/checkouts; HTTP '+(appProxy?.http_status||'unknown'));
+      add('proxy',appProxy?.verified?'pass':'unknown',appProxy?.verified?'App Proxy 签名验证通过（不启用付款）':'请检查 App Proxy /a/checkouts；HTTP '+(appProxy?.http_status||'unknown'));
       add('binding',state(!!w&&s.enabled===true&&w.enabled===true),s.enabled&&w?.enabled?'Store and linked Whop enabled':'Confirm association and enable both accounts');
       const route=checkoutRouteReadiness(s,w,env);
       add('environment',environment==='sandbox'?state(route.sandboxExecutionReady):environment==='production'?state(route.productionCheckoutEnabled):'pending',environment==='sandbox'?(route.blockers.join('; ')||'Sandbox execution settings ready'):environment==='production'?(route.productionCheckoutEnabled?'Production release configured; real payment not tested':'Production release not configured or prerequisites missing'):'Choose explicit Sandbox or Production account');
