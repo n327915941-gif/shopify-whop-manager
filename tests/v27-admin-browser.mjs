@@ -127,6 +127,9 @@ try{
  await optionalToken.fill('fixture-storefront-token');
  await page.locator('#v108Inputs input[data-field="domain"]').fill('fixture.myshopify.com');
  assert.equal(await optionalToken.inputValue(),'fixture-storefront-token');
+ // Clear synthetic draft before switching account types; the UI protects unsaved credentials.
+ await optionalToken.fill('');
+ await page.locator('#v108Inputs input[data-field="domain"]').fill('');
  await page.getByRole('button',{name:'+ 添加 Whop',exact:true}).click();
  assert.equal(await page.locator('#v108Kind').inputValue(),'whop');
  assert.equal(await page.locator('#v108Inputs input[data-field="account_id"]').isVisible(),false);
