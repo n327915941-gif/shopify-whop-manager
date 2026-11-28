@@ -1293,17 +1293,32 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const pages=Array.isArray(theme?.pages)?theme.pages:[];
      const hasEmbed=pages.some(p=>p.available===true&&p.app_embed_present===true);
      const allReadable=pages.length>0&&pages.every(p=>p.available===true);
-     const checks=kind==='whop'?report.checks:report.checks.filter(x=>['installation','scopes','storefront','proxy','binding','environment'].includes(x.key)).concat([{key:'theme',state:hasEmbed?'pass':allReadable?'pending':'unknown',detail:hasEmbed?'发现 Storefront Manager 页面标记；尚未验证浏览器实际跳转':allReadable?'未发现应用嵌入，请在已发布主题启用 Storefront Manager':'无法读取公开页面，可能有密码保护；请在主题编辑器确认'}]);
-     const passed=checks.filter(x=>x.state==='pass').length;
+     const checks=kind==='whop'?report.checks:report.checks.filter(x=>['installation','scopes','storefront','proxy','binding','environment'].includes(x.key)).concat([{key:'theme',state:theme?.theme_embed_state==='pass'?'pass':theme?.theme_embed_state==='pending'?'pending':theme?.theme_manual_confirmed?'manual_confirmed':'unknown',detail:theme?.theme_embed_state==='pass'?'已检测到组件启用；未验证浏览器实际跳转':theme?.theme_embed_state==='pending'?'主题配置显示组件未启用':theme?.theme_manual_confirmed?'运营人员已确认，服务端已保存；未通过 API 独立验证':'自动检测无法确认，请在主题编辑器检查'}]);
+     const passed=checks.filter(x=>x.state==='pass'||x.state==='manual_confirmed').length;
      onboardingReport.replaceChildren();
      const summary=document.createElement('p');summary.style.fontWeight='700';summary.textContent=id+' · '+passed+'/'+checks.length+' 项通过 · '+(checks.length-passed)+' 项待完成或确认';
      const progress=document.createElement('progress');progress.max=checks.length;progress.value=passed;progress.style.width='100%';onboardingReport.append(summary,progress);
-     const statusNames={pass:'已通过',pending:'待配置',unknown:'待确认',manual:'需手动验证'};
+     const statusNames={pass:'已通过',pending:'待配置',unknown:'待确认',manual:'需手动验证',manual_confirmed:'人工已确认'};
      for(const c of checks){
        const item=document.createElement('div');item.style.cssText='padding:9px 0;border-bottom:1px solid #e5ebf3';
        const title=document.createElement('strong');title.textContent=kind==='whop'&&c.key==='credentials'?'Whop 核心凭证':kind==='whop'&&c.key==='binding'?'Whop 账户启用状态':onboardingLabels[c.key]||c.key;
-       const status=document.createElement('span');status.style.cssText='margin-left:8px;font-weight:650;color:'+(c.state==='pass'?'#167343':'#a35a12');status.textContent=statusNames[c.state]||'待确认';
+       const status=document.createElement('span');status.style.cssText='margin-left:8px;font-weight:650;color:'+((c.state==='pass'||c.state==='manual_confirmed')?'#167343':'#a35a12');status.textContent=statusNames[c.state]||'待确认';
        const detail=document.createElement('div');detail.style.cssText='font-size:12px;color:#536579;overflow-wrap:anywhere';detail.textContent=c.detail||'';item.append(title,status,detail);onboardingReport.append(item);
+       if(c.key==='theme'){
+         const guide=document.createElement('details');guide.style.marginTop='8px';
+         const label=document.createElement('summary');label.textContent='操作引导';guide.append(label);
+         const steps=document.createElement('ol');
+         for(const instruction of ['登录 Shopify 后台，进入 在线商店 → 主题。','在当前发布主题点击编辑主题。','选择左侧 应用嵌入（App embeds），找到 Storefront Manager。','打开应用嵌入开关，确认 Enable Storefront Manager 已勾选。','点击保存，返回此处重新自检。']){const li=document.createElement('li');li.textContent=instruction;steps.append(li);}
+         guide.append(steps);
+         if(/^[a-z0-9][a-z0-9-]*[.]myshopify[.]com$/.test(theme?.shop||'')){const link=document.createElement('a');link.href='https://'+theme.shop+'/admin/themes/current/editor?context=apps';link.target='_blank';link.rel='noopener noreferrer';link.textContent='前往主题编辑器';guide.append(link);}
+         if(c.state==='unknown'){
+           const msg=document.createElement('p');msg.textContent='自动检测无法确认时，可人工确认；记录保存于服务端，主题变更后重新检查。';guide.append(msg);
+           const box=document.createElement('input');box.type='checkbox';const checkLabel=document.createElement('label');checkLabel.append(box,document.createTextNode(' 我已确认当前发布主题中的 Storefront Manager 已开启并保存。'));guide.append(checkLabel);
+           const confirm=document.createElement('button');confirm.type='button';confirm.textContent='确认已启用';confirm.disabled=true;box.addEventListener('change',()=>{confirm.disabled=!box.checked;});guide.append(confirm);
+           confirm.addEventListener('click',async()=>{if(!active()||!box.checked)return;confirm.disabled=true;try{const response=await fetch('/admin/theme-compatibility'+query,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({confirm:true}),signal:AbortSignal.timeout(60000)});const result=await response.json();if(!active())return;if(!response.ok||!result.success){msg.textContent='保存失败：'+(result.error||response.status);confirm.disabled=false;return;}msg.textContent='服务端已接受保存，请重新自检验证配置生效。';box.disabled=true;confirm.textContent='已提交确认';}catch{if(active()){msg.textContent='请求失败，请重新自检后重试。';confirm.disabled=false;}}});
+         }
+         item.append(guide);
+       }
      }
      if(kind==='whop'){const hook=document.createElement('p');hook.textContent='Webhook 接收地址：'+report.webhook_url;hook.style.overflowWrap='anywhere';onboardingReport.append(hook);
      const copy=document.createElement('button');copy.type='button';copy.textContent='复制 Webhook 地址';copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(report.webhook_url);copy.textContent='已复制';}catch{copy.textContent='复制失败，请手动复制地址';}});onboardingReport.append(copy);}
