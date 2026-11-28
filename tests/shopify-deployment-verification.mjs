@@ -9,7 +9,7 @@ assert.equal(Buffer.from(await sealGitHubSecret('shopify-test-fixture',pk,epheme
 const app='fixture-shopify-app-id-12345678',id='store_test',credential='fixture-service-account-secret-123456';
 const hash=s=>createHash('sha256').update(s).digest('hex').toUpperCase();
 const env={ADMIN_TOKEN:'fixture-admin-authentication-secret-123456',GITHUB_DEPLOY_TOKEN:'fixture-github-secret-123456',['SHOPIFY_DEPLOY_'+hash(app)]:credential};
-let request,secretName,deleted=false,conclusion='success';
+let request,secretName,mode='verify',deleted=false,conclusion='success';
 const requestFetch=async(url,opts)=>{
   assert.match(url,/^https:\/\/api\.github\.com\/repos\/n327915941-gif\/shopify-whop-manager\//);
   assert.equal(opts.redirect,'manual');
@@ -17,8 +17,8 @@ const requestFetch=async(url,opts)=>{
   if(url.endsWith('/shopify-isolated-verify.yml'))return Response.json({state:'active'});
   if(url.endsWith('/public-key'))return Response.json({key:pk,key_id:'fixture-key'});
   if(opts.method==='PUT'){const data=JSON.parse(opts.body);assert.equal(data.key_id,'fixture-key');assert.ok(!opts.body.includes(credential));assert.ok(Buffer.from(data.encrypted_value,'base64').length>48);secretName=url.split('/').pop();return new Response(null,{status:201});}
-  if(url.endsWith('/dispatches')){const payload=JSON.parse(opts.body);assert.equal(payload.ref,'main');assert.equal(payload.inputs.client_id,app);request=payload.inputs.request_id;assert.equal(secretName,'SHOPIFY_VERIFY_'+hash(app+':'+request));assert.ok(!opts.body.includes(credential));return new Response(null,{status:204});}
-  if(url.includes('/runs?'))return Response.json({workflow_runs:[{display_title:'Shopify verify '+request,event:'workflow_dispatch',head_branch:'main',status:'completed',conclusion,id:123}]});
+  if(url.endsWith('/dispatches')){const payload=JSON.parse(opts.body);assert.equal(payload.ref,'main');assert.equal(payload.inputs.client_id,app);request=payload.inputs.request_id;mode=payload.inputs.mode;assert.equal(secretName,'SHOPIFY_VERIFY_'+hash(app+':'+request));assert.ok(!opts.body.includes(credential));return new Response(null,{status:204});}
+  if(url.includes('/runs?'))return Response.json({workflow_runs:[{display_title:'Shopify '+mode+' '+request,event:'workflow_dispatch',head_branch:'main',status:'completed',conclusion,id:123}]});
   if(opts.method==='DELETE'){assert.ok(url.endsWith('/'+secretName));deleted=true;return new Response(null,{status:204});}
   throw Error('Unexpected provider request');
 };
@@ -33,3 +33,10 @@ const status=await check({action:'status',confirm:id,request_id:request,ticket:s
 assert.equal(status.result.state,'read_verified');assert.equal(status.result.publication_verified,false);assert.ok(deleted);
 conclusion='failure';assert.equal((await check({action:'status',confirm:id,request_id:request,ticket:started.result.ticket})).result.authorization_verified,false);
 console.log('PASS native libsodium fixture, encrypted transfer, target binding, signed status, cleanup, no false release verification');
+
+conclusion='success';
+const published=await check({action:'start',confirm:id,mode:'publish'});
+assert.equal(published.result.publication_verified,false);
+assert.equal((await check({action:'status',confirm:id,request_id:request,ticket:published.result.ticket})).status,403);
+const release=await check({action:'status',confirm:id,request_id:request,ticket:published.result.ticket,mode:'publish'});
+assert.equal(release.result.state,'published');assert.equal(release.result.publication_verified,true);
