@@ -6,7 +6,7 @@ const mock=async(url,opts)=>{
   requests.push([url,opts.method]);
   assert.equal(opts.headers.Authorization,'Bearer '+key);
   assert.equal(opts.redirect,'error');
-  if(url.endsWith('/accounts/me'))return Response.json({id:'biz_123',title:'Example',secret:key});
+  if(url.includes('/accounts?'))return Response.json({data:[{id:'biz_123',title:'Example',secret:key}],page_info:{has_next_page:false}});
   const q=new URL(url).searchParams;
   assert.equal(q.get('account_id'),'biz_123');
   return Response.json({data:[{id:q.has('after')?'prod_2':'prod_1',title:'Example',account:{id:'biz_123'},private:key}],page_info:{has_next_page:!q.has('after'),end_cursor:'next'}});
@@ -18,6 +18,9 @@ assert.ok(requests.every(([url,method])=>url.startsWith('https://sandbox-api.who
 assert.ok(!JSON.stringify(found).includes(key));
 assert.equal((await discoverWhopAccount({environment:'unknown',api_key:key},mock)).status,400);
 assert.equal((await discoverWhopAccount({environment:'production',api_key:key},async url=>{assert.ok(url.startsWith('https://api.whop.com/'));return Response.json({error:key},{status:403});})).status,403);
-const mismatch=await discoverWhopAccount({environment:'production',api_key:key},async url=>url.endsWith('/accounts/me')?Response.json({id:'biz_123'}):Response.json({data:[{id:'prod_1',account:{id:'biz_999'}}],page_info:{has_next_page:false}}));
+const mismatch=await discoverWhopAccount({environment:'production',api_key:key},async url=>url.includes('/accounts?')?Response.json({data:[{id:'biz_123'}],page_info:{has_next_page:false}}):Response.json({data:[{id:'prod_1',account:{id:'biz_999'}}],page_info:{has_next_page:false}}));
 assert.equal(mismatch.status,502);
 console.log('PASS Whop account discovery: read-only, pagination, environment, permission failure, ownership and no credential response');
+
+const ambiguous=await discoverWhopAccount({environment:'production',api_key:key},async()=>Response.json({data:[{id:'biz_123'},{id:'biz_456'}],page_info:{has_next_page:false}}));
+assert.equal(ambiguous.status,422);assert.equal(ambiguous.result.reason,'multiple_accounts_require_selection');

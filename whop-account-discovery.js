@@ -16,7 +16,19 @@ export async function discoverWhopAccount(body,requestFetch=fetch){
     try{return await response.json();}catch{reason='invalid_json';throw new Error('Invalid provider JSON');}
   };
   try{
-    const account=await get('/accounts/me');
+    const accounts=new Map(),accountCursors=new Set();
+    let accountCursor='';
+    for(let i=0;i<10;i++){
+      const q=new URLSearchParams({first:'100'});if(accountCursor)q.set('after',accountCursor);
+      const page=await get('/accounts?'+q);
+      if(!Array.isArray(page?.data)||typeof page.page_info?.has_next_page!=='boolean')return fail(502);
+      for(const a of page.data){if(!/^biz_[A-Za-z0-9]{1,100}$/.test(a?.id||''))return fail(502);accounts.set(a.id,a);}
+      if(!page.page_info.has_next_page){accountCursor='';break;}
+      accountCursor=page.page_info.end_cursor;if(typeof accountCursor!=='string'||!accountCursor||accountCursors.has(accountCursor))return fail(502);accountCursors.add(accountCursor);
+    }
+    if(accountCursor){reason='account_list_limit';return fail(422);}
+    if(accounts.size!==1){reason=accounts.size?'multiple_accounts_require_selection':'account_identity_missing';return fail(422);}
+    const account=[...accounts.values()][0];
     if(!/^biz_[A-Za-z0-9]{1,100}$/.test(account?.id||'')){reason='account_identity_missing';return fail(502);}
     const safeTitle=x=>typeof x==='string'?x.slice(0,160):'';
     const products=new Map(),seen=new Set();
@@ -31,7 +43,7 @@ export async function discoverWhopAccount(body,requestFetch=fetch){
         if(!/^prod_[A-Za-z0-9]{1,100}$/.test(p?.id||'')||p.account?.id!==account.id)return fail(502);
         products.set(p.id,{id:p.id,title:safeTitle(p.title)});
       }
-      if(!data.page_info.has_next_page)return {status:200,result:{ok:true,environment,account:{id:account.id,title:safeTitle(account.title)},products:[...products.values()]}};
+      if(!data.page_info.has_next_page)return {status:200,result:{ok:true,environment,account:{id:account.id,title:safeTitle(account.title||account.name)},products:[...products.values()]}};
       cursor=data.page_info.end_cursor;
       if(typeof cursor!=='string'||!cursor||seen.has(cursor))return fail(502);
       seen.add(cursor);
