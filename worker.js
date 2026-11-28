@@ -1,6 +1,6 @@
 import {enhanceAdminHtml} from './admin-v27.js';
 import {discoverWhopAccount} from './whop-account-discovery.js';
-import {discoverShopifyStore} from './shopify-store-discovery.js';
+import {discoverShopifyStore,verifyStorefrontToken} from './shopify-store-discovery.js';
 import {v26ParseCart,v26CartSnapshot} from './shopify-cart-readonly.js';
 import {managerAuth,verifyManagerSession} from './manager-auth.js';
 import {issueMerchantPreviewTicket,verifyMerchantPreviewTicket} from './merchant-preview-ticket.js';
@@ -3636,11 +3636,8 @@ export default {
       const found=await discoverShopifyStore(store,fetch,{internalToken:true,createToken:true});
       const token=found.internal_storefront_token;
       if(found.status!==200||!token)return reply({error:'无法自动获取 Storefront Token；请检查应用 Storefront API 权限，或手动配置。',stage:found.result?.stage||null,storefront_status:found.result?.storefront_status||null,provider_http_status:found.result?.provider_http_status||null,reason:found.result?.reason||null,missing_storefront_scopes:found.result?.missing_storefront_scopes||[]},422);
-      try{
-        const probe=await fetch('https://'+store.domain+'/api/2026-10/graphql.json',{method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),headers:{'Content-Type':'application/json','X-Shopify-Storefront-Access-Token':token},body:JSON.stringify({query:'query OnboardingStorefrontProbe { shop { name } products(first:1){nodes{id}} }'})});
-        const data=probe.ok?await probe.json():null;
-        if(!data?.data?.shop?.name||!Array.isArray(data?.data?.products?.nodes)||data.errors?.length)return reply({error:'Storefront Token 未通过读取验证',provider_http_status:probe.status},422);
-      }catch{return reply({error:'Storefront Token 验证请求失败'},502);}
+      const verification=await verifyStorefrontToken(store.domain,token);
+      if(!verification.verified)return reply({error:'Storefront Token 未通过读取验证',...verification},verification.provider_http_status===null?502:422);
       const saved=await updateCredential(env,{kind:'shopify',id,confirm:id,patch:{storefront_access_token:token}});
       return reply(saved.ok?{success:true,storefront_status:found.result.storefront_status,read_verified:true,note:'配置写入已接受，重新自检确认生效'}:saved.result,saved.status);
     }
@@ -3658,9 +3655,7 @@ export default {
       const probe=async(fn)=>{try{return await fn();}catch{return null;}};
       const storefront=async()=>{
         if(!valid(s.storefront_access_token))return {missing:true};
-        const res=await fetch('https://'+s.domain+'/api/2026-10/graphql.json',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json','X-Shopify-Storefront-Access-Token':s.storefront_access_token},body:JSON.stringify({query:'query OnboardingStorefrontProbe { shop { name } products(first:1){nodes{id}} }'})});
-        const d=res.ok?await res.json():null;
-        return {http_status:res.status,verified:!!d?.data?.shop?.name&&Array.isArray(d?.data?.products?.nodes)&&!d.errors?.length};
+        return verifyStorefrontToken(s.domain,s.storefront_access_token);
       };
       const proxy=async()=>{
         if(!s.enabled)return null;
@@ -3674,7 +3669,7 @@ export default {
       const scopes=installation?.installation_verified&&Array.isArray(installation.scopes)?installation.scopes:null;
       const missing=scopes?required.filter(x=>!scopes.includes(x)&&!(x.startsWith('read_')&&scopes.includes('write_'+x.slice(5)))):null;
       add('scopes',missing===null?'unknown':state(missing.length===0),missing===null?'Installed permissions unavailable':missing.length?'Missing: '+missing.join(', '):'Required permissions granted');
-      add('storefront',token?.verified?'pass':token?.missing?'pending':'unknown',token?.verified?'Storefront product query verified; cart writes not tested':token?.missing?'Storefront token missing':'Storefront read not verified; HTTP '+(token?.http_status||'unknown'));
+      add('storefront',token?.verified?'pass':token?.missing?'pending':'unknown',token?.verified?'Storefront product query verified; cart writes not tested':token?.missing?'Storefront token missing':'Storefront read not verified; HTTP '+(token?.provider_http_status||'unknown')+' · '+(token?.reason||'unknown'));
       add('whop',whop?.connected&&whop?.account_ownership_verified?'pass':'pending',whop?.connected&&whop?.account_ownership_verified?'Product and account ownership verified':'Check Whop environment, product and key; HTTP '+(whop?.http_status||'unknown'));
       add('proxy',appProxy?.verified?'pass':'unknown',appProxy?.verified?'Signed App Proxy response verified':!s.enabled?'Enable store before testing signed App Proxy':'Check App Proxy /a/checkouts; HTTP '+(appProxy?.http_status||'unknown'));
       add('binding',state(!!w&&s.enabled===true&&w.enabled===true),s.enabled&&w?.enabled?'Store and linked Whop enabled':'Confirm association and enable both accounts');
