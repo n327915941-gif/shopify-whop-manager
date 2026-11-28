@@ -3644,6 +3644,18 @@ export default {
       return reply(saved.ok?{success:true,storefront_status:found.result.storefront_status,read_verified:true,note:'配置写入已接受，重新自检确认生效'}:saved.result,saved.status);
     }
     // Onboarding checks are read-only and support newly saved, disabled profiles.
+    if(u.pathname==='/admin/shopify-deployment-authorization'&&req.method==='GET'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      const id=u.searchParams.get('id'),store=own(c.stores,id)?c.stores[id]:null;
+      if(!store)return reply({error:'Store not found'},404);
+      const token=typeof env.GITHUB_DEPLOY_TOKEN==='string'?env.GITHUB_DEPLOY_TOKEN.trim():'';
+      if(!token)return reply({ok:false,reason:'GITHUB_DEPLOY_TOKEN_MISSING',read_only:true},503);
+      const base='https://api.github.com/repos/n327915941-gif/shopify-whop-manager';
+      const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','User-Agent':'Shopify-Whop-Manager','X-GitHub-Api-Version':'2022-11-28'};
+      const check=async path=>{try{const res=await fetch(base+path,{headers,redirect:'error',signal:AbortSignal.timeout(10000)});return {ok:res.ok,http_status:res.status};}catch{return {ok:false,http_status:null};}};
+      const [actions,secrets]=await Promise.all([check('/actions/workflows?per_page=1'),check('/actions/secrets/public-key')]);
+      return reply({ok:actions.ok&&secrets.ok,read_only:true,store_id:id,actions_read:actions,secrets_public_key_read:secrets,write_permissions_verified:false,publication_available:false});
+    }
     if(u.pathname==='/admin/onboarding-selfcheck'&&req.method==='GET'){
       const id=u.searchParams.get('id'),s=own(c.stores,id)?c.stores[id]:null;
       if(!s)return reply({error:'Store not found'},404);
