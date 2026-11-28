@@ -62,7 +62,39 @@ async function processVariantWebhookReceipt({config,profileId,paymentId,accountI
         details.paid_at_present=payment.paid_at!=null;
         details.decline_code=allowed(payment.decline_code,['insufficient_funds','expired_card','invalid_card_number','invalid_cvc','invalid_cvc_or_expiration','card_not_supported','generic_decline','card_declined_by_issuer','bank_declined','contact_issuer','processing_error','authentication_required']);
       }
-      return diagnostic('SANDBOX_WEBHOOK_PAYMENT_NOT_VERIFIED',details);
+      // Pending payments must never enter receipt admission. For explicit
+      // admin diagnostics only, independently read the provider-owned Plan
+      // to distinguish stores sharing the same Whop account.
+      if(production&&diagnosticOnly&&identity&&checks.variant_id_valid&&expectedStoreId){
+        details.store_attribution={verified:false,selected_store_matched:null,reason:'PLAN_METADATA_UNVERIFIED'};
+        try{
+          const planResponse=await fetcher(
+            whopApiBase(profile,environment)+'/variants/'+encodeURIComponent(payment.variant_id),{
+              method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers
+            });
+          details.store_attribution.http_status=planResponse.status;
+          if(planResponse.ok){
+            const plan=await planResponse.json(),meta=plan?.metadata;
+            const sid=String(meta?.shopify_store_id||''),iid=String(meta?.shopify_intent_id||''),digest=String(meta?.shopify_quote_digest||'');
+            const candidate=config?.stores?.[sid];
+            const attributed=plan?.id===payment.variant_id&&plan?.account?.id===profile.account_id&&
+              plan?.product?.id===profile.product_id&&payment.product_id===profile.product_id&&
+              meta?.shopify_checkout_environment==='production'&&
+              payment.sandbox!==true&&payment.test!==true&&payment.livemode!==false&&
+              plan.sandbox!==true&&plan.test!==true&&plan.livemode!==false&&
+              /^[A-Za-z0-9_-]{1,64}$/.test(sid)&&Object.hasOwn(config?.stores||{},sid)&&
+              /^ci_[a-f0-9]{56}$/.test(iid)&&/^[a-f0-9]{64}$/.test(digest)&&
+              iid==='ci_'+digest.slice(0,56)&&candidate?.whop_profile===profileId;
+            if(attributed){
+              details.store_attribution={verified:true,scope:'provider_plan_metadata',store_id:sid,
+                selected_store_matched:sid===expectedStoreId,
+                reason:sid===expectedStoreId?'SELECTED_STORE_MATCHED':'PAYMENT_SELECTED_STORE_MISMATCH',
+                http_status:planResponse.status};
+            }
+          }
+        }catch{details.store_attribution.reason='PLAN_READ_UNAVAILABLE';}
+      }
+      return diagnostic(production?'PRODUCTION_WEBHOOK_PAYMENT_NOT_VERIFIED':'SANDBOX_WEBHOOK_PAYMENT_NOT_VERIFIED',details);
     }
     const variantResponse=await fetcher(
       whopApiBase(profile,environment)+'/variants/'+encodeURIComponent(payment.variant_id),{
