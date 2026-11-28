@@ -1328,7 +1328,11 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          repair.addEventListener('click',async()=>{if(!active()||!window.confirm('为当前店铺 '+id+' 自动获取或创建 Storefront Token 并保存？'))return;repair.disabled=true;feedback.textContent='正在获取、验证并保存…';try{
            const response=await fetch('/admin/onboarding-storefront-token',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({store_id:id,confirm:id}),signal:AbortSignal.timeout(90000)});
            const result=await response.json();if(!active())return;
-           if(!response.ok||!result.success){feedback.textContent='获取失败：'+(result.error||response.status)+' '+[result.stage,result.storefront_status,result.provider_http_status].filter(Boolean).join(' · ');manual.open=true;repair.disabled=false;return;}
+           if(!response.ok||!result.success){const stages={token:'Admin API 令牌获取',shop:'店铺身份验证',storefront_inventory:'Storefront 令牌查询',storefront_create:'Storefront 令牌创建'};
+           const reasons={access_token_missing:'Shopify 响应缺少访问令牌',timeout:'请求超时',network_or_response_error:'网络或响应异常',provider_http_error:'Shopify HTTP 请求失败',shop_identity_unverified:'店铺身份无法确认'};
+           const states={missing_scopes:'应用尚未获得所需权限',multiple_tokens:'存在多个符合条件的令牌',no_compatible_token:'现有令牌权限不匹配',creation_failed:'创建令牌被拒绝',creation_unknown:'创建结果未确认',inventory_http_error:'令牌列表请求失败',inventory_request_failed:'无法读取令牌列表',manual_required:'未能确定可用令牌'};
+           const missing=Array.isArray(result.missing_storefront_scopes)?result.missing_storefront_scopes:[];
+           feedback.textContent='获取失败：'+(result.error||response.status)+' · '+[stages[result.stage]||result.stage,states[result.storefront_status]||result.storefront_status,reasons[result.reason]||result.reason,result.provider_http_status?'Shopify HTTP '+result.provider_http_status:null,missing.length?'缺少权限：'+missing.join(', '):null].filter(Boolean).join(' · ');manual.open=true;repair.disabled=false;return;}
            feedback.textContent='令牌已验证，服务端已接受保存；正在重新自检。';await runOnboarding(id,kind);
          }catch{if(active()){feedback.textContent='请求失败或超时，请先重新自检再重试。';repair.disabled=false;}}});
        }
