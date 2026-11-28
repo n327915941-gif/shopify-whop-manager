@@ -3814,7 +3814,7 @@ export default {
       add('webhook',valid(w?.webhook_secret)?'manual':'pending',valid(w?.webhook_secret)?'已配置签名密钥；实际投递及路由需验证':'缺少签名密钥');
       add('sync',state(s.enable_order_import===true&&s.enable_webhook_order_sync===true&&env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true'),'检查全局及店铺订单同步开关；未执行建单');
       add('isolation','manual','实际付款归属与跨店铺防重复建单需独立联调验证');
-      return reply({read_only:true,store_id:id,environment,checks,webhook_url:w?u.origin+'/webhook/'+encodeURIComponent(s.whop_profile):null,payment_attempted:false,order_created:false});
+      return reply({read_only:true,store_id:id,whop_id:w?s.whop_profile:null,environment,checks,webhook_url:w?u.origin+'/webhook/'+encodeURIComponent(s.whop_profile):null,payment_attempted:false,order_created:false});
     }
     if(u.pathname==='/admin/onboarding-selfcheck'&&req.method==='GET'){
       const id=u.searchParams.get('id'),s=own(c.stores,id)?c.stores[id]:null;
