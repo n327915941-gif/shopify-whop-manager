@@ -36,6 +36,16 @@ import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
 const VERSION = 'V26.2.4';
+const DEFAULT_PAYMENT_COMPONENT_ORIGIN='https://whop-payment-element-preview.n327915941.workers.dev';
+function paymentComponentOrigin(value){
+  if(value==null||value==='')return DEFAULT_PAYMENT_COMPONENT_ORIGIN;
+  try{
+    const u=new URL(value);
+    if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash||u.port||!u.hostname.includes('.'))throw Error('Invalid origin');
+    return u.origin;
+  }catch{throw Error('INVALID_PAYMENT_COMPONENT_ORIGIN');}
+}
+
 const MERCHANT_PREVIEW_CLIENT='<script>'+String.raw`
 (()=>{
 const q=s=>document.querySelector(s),val=s=>q(s)?.value?.trim()||'',money=n=>Number.isSafeInteger(n)?'USD '+(n/100).toFixed(2):'Not calculated';
@@ -2617,7 +2627,7 @@ export default {
         const snapshot=await v26CartSnapshot(store,cart);
         const proof=await test('whop',profile);
         if(!proof.connected||!proof.account_ownership_verified)return reply({error:'Production Whop account not verified'},409);
-        const frame=new URL('https://whop-payment-element-preview.n327915941.workers.dev/');
+        const frame=new URL(paymentComponentOrigin(env.WHOP_PAYMENT_COMPONENT_ORIGIN)+'/');
         frame.searchParams.set('account',profile.account_id);
         frame.searchParams.set('production_preview','1');
         frame.searchParams.set('amount',String(Math.max(100,snapshot.total)));
@@ -2627,7 +2637,7 @@ export default {
         html=html.replace('</body>',()=>MERCHANT_PREVIEW_CLIENT+'</body>');
         return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
           'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
-          'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; img-src https: data:; frame-src https://whop-payment-element-preview.n327915941.workers.dev; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+          'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; img-src https: data:; frame-src "+paymentComponentOrigin(env.WHOP_PAYMENT_COMPONENT_ORIGIN)+"; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
       }catch{return reply({error:'Merchant preview unavailable',payment_enabled:false},400);}
     }
     // Merchant-only acceptance of real Shopify catalog and quote, with no Whop
@@ -3432,7 +3442,7 @@ export default {
         const proof=await test('whop',profile);
         if(!proof.connected||!proof.account_ownership_verified)
           return reply({ok:false,reason:'PRODUCTION_ACCOUNT_NOT_VERIFIED'},409);
-        const preview=new URL('https://whop-payment-element-preview.n327915941.workers.dev/');
+        const preview=new URL(paymentComponentOrigin(env.WHOP_PAYMENT_COMPONENT_ORIGIN)+'/');
         preview.searchParams.set('account',profile.account_id);
         preview.searchParams.set('production_preview','1');
         const rawAmount=u.searchParams.get('amount_cents')||'5699';
@@ -3446,7 +3456,7 @@ export default {
       if(!store?.enabled||!store.whop_embed_test_enabled||
          !profile?.enabled||profile.sandbox!==true)
         return reply({ok:false,reason:'SANDBOX_STORE_BINDING_REQUIRED'},409);
-      const preview=new URL('https://whop-payment-element-preview.n327915941.workers.dev/');
+      const preview=new URL(paymentComponentOrigin(env.WHOP_PAYMENT_COMPONENT_ORIGIN)+'/');
       preview.searchParams.set('account',profile.account_id);
       preview.searchParams.set('amount','5699');
       return reply({ok:true,preview_url:preview.toString(),
@@ -3522,6 +3532,7 @@ export default {
         const firstPaintAccount=release.sandbox_ready||productionLive?sandboxProfile.account_id:null;
         return new Response(v26RenderCartPreview(verified,null,null,{
           name:s.name,domain:s.domain,paymentPreviewAccount:firstPaintAccount,nativeBody,
+          paymentComponentOrigin:paymentComponentOrigin(env.WHOP_PAYMENT_COMPONENT_ORIGIN),
           liveCheckoutUnavailable:release.environment!=='sandbox'&&!productionLive,
           productionLive,
           productionQuoteOnly:release.environment==='production'&&sandboxProfile?.enabled===true&&!productionLive,
@@ -3632,7 +3643,7 @@ export default {
               "script-src 'unsafe-inline'; " +
               "style-src 'unsafe-inline'; " +
               "connect-src 'self'; " +
-              "frame-src https://whop-payment-element-preview.n327915941.workers.dev; " +
+              "frame-src "+paymentComponentOrigin(env.WHOP_PAYMENT_COMPONENT_ORIGIN)+"; " +
               "frame-ancestors 'none'; " +
               "base-uri 'none'; " +
               "form-action 'none'"
@@ -5098,10 +5109,10 @@ body{color:var(--checkout-ink)}
   if(/^biz_[A-Za-z0-9]+$/.test(String(storeBrand?.paymentPreviewAccount||''))){
     const subtotal=cart.items.reduce((sum,item)=>sum+item.cents*item.quantity,0);
     const amount=Number.isSafeInteger(subtotal)&&subtotal>=100?subtotal:100;
-    const url='https://whop-payment-element-preview.n327915941.workers.dev/?embed=1'+(storeBrand?.productionLive?'&production_payment=1':'')+'&account='+
+    const url=paymentComponentOrigin(storeBrand?.paymentComponentOrigin)+'/?embed=1'+(storeBrand?.productionLive?'&production_payment=1':'')+'&account='+
       encodeURIComponent(storeBrand.paymentPreviewAccount)+'&amount='+amount+'&card_layout=combined&parent_origin='+
       encodeURIComponent('https://'+storeBrand.domain);
-    const frame='<div id="shopify-early-provider-card"'+
+    const frame='<div id="shopify-early-provider-card" data-payment-component-origin="'+v26Escape(paymentComponentOrigin(storeBrand?.paymentComponentOrigin))+'"'+
       (storeBrand?.productionLive?' data-production-token-pay-enabled="true"':storeBrand?.tokenPayEnabled?' data-sandbox-token-pay-enabled="true"':'')+
       ' style="margin:0 0 16px">'+
       '<iframe title="Whop '+(storeBrand?.productionLive?'Production':'Sandbox')+' secure credit-card fields" loading="eager"'+
@@ -5141,7 +5152,7 @@ body{color:var(--checkout-ink)}
   if(storeBrand?.productionQuoteOnly&&/^biz_[A-Za-z0-9]+$/.test(String(storeBrand.productionPreviewAccount||''))){
     const amount=cart.total;
     if(Number.isSafeInteger(amount)&&amount>=100&&amount<=10000000){
-      const url=new URL('https://whop-payment-element-preview.n327915941.workers.dev/');
+      const url=new URL(paymentComponentOrigin(storeBrand?.paymentComponentOrigin)+'/');
       url.searchParams.set('production_preview','1');
       url.searchParams.set('embed','1');
       url.searchParams.set('account',storeBrand.productionPreviewAccount);
