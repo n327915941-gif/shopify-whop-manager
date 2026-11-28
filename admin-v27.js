@@ -1706,7 +1706,16 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      if(!response.ok||!Array.isArray(data.records))throw Error('HTTP '+response.status);
      if(!more)historyOutput.replaceChildren();
      const states={payment_confirmation_preparing:'提交结果待核查',payment_confirmation_submitted:'已提交，最终结果待核查',variant_payment_verified:'付款已核验',order_create_preparing:'付款已核验，建单处理中',order_created:'订单已确认',unknown:'状态待核查'};
-     for(const item of data.records){const row=document.createElement('article');row.style.cssText='padding:12px;border-bottom:1px solid #dce5ef;overflow-wrap:anywhere';const title=document.createElement('strong');title.textContent=(item.reason?'请求异常，需核查':states[item.state]||'待核查')+' · USD 
+     for(const item of data.records){const row=document.createElement('article');row.style.cssText='padding:12px;border-bottom:1px solid #dce5ef;overflow-wrap:anywhere';const title=document.createElement('strong');title.textContent=(item.reason?'请求异常，需核查':states[item.state]||'待核查')+' · USD$'+(item.amount_cents/100).toFixed(2);const info=document.createElement('p');info.textContent=[item.attempt_at?new Date(item.attempt_at*1000).toLocaleString():'时间未知',item.profile,item.environment,item.payment_id||'未记录 Payment ID',item.provider_http_status?'Whop HTTP '+item.provider_http_status:null,item.error_code,item.reason,item.order_created?'已建单':'未确认建单'].filter(Boolean).join(' · ');const ref=document.createElement('small');ref.textContent=item.intent_id;row.append(title,info,ref);historyOutput.append(row);}
+     if(!data.records.length){const p=document.createElement('p');p.textContent='本页没有已记录的付款尝试，不代表没有付款请求。';historyOutput.append(p);}
+     historyCursor=data.has_more?data.next_cursor:null;historyMore.hidden=!historyCursor;
+   }catch(error){if(active())historyOutput.textContent='付款记录读取失败：'+error.message+'。不代表没有交易。';}
+ }
+ $('paymentHistoryLoad').addEventListener('click',()=>loadPaymentHistory());
+ historyStore.addEventListener('change',()=>loadPaymentHistory());
+ historyMore.addEventListener('click',()=>loadPaymentHistory(true));
+ new MutationObserver(()=>{if($('accounts').hidden){historyRevision++;historyOutput.replaceChildren();historyStore.replaceChildren();historyMore.hidden=true;historyCursor=null;}}).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
+
 
  const themeSection=document.createElement('section');
  themeSection.id='themeCompatibilityPanel';
@@ -3363,15 +3372,6 @@ export function enhanceAdminHtml(html) {
   return html.replace('</head>',()=>EXTRA_CSS+'</head>')
     .replace('</body>',()=>EXTRA_JS+'</body>');
 }
-+(item.amount_cents/100).toFixed(2);const info=document.createElement('p');info.textContent=[item.attempt_at?new Date(item.attempt_at*1000).toLocaleString():'时间未知',item.profile,item.environment,item.payment_id||'未记录 Payment ID',item.provider_http_status?'Whop HTTP '+item.provider_http_status:null,item.error_code,item.reason,item.order_created?'已建单':'未确认建单'].filter(Boolean).join(' · ');const ref=document.createElement('small');ref.textContent=item.intent_id;row.append(title,info,ref);historyOutput.append(row);}
-     if(!data.records.length){const p=document.createElement('p');p.textContent='本页没有已记录的付款尝试，不代表没有付款请求。';historyOutput.append(p);}
-     historyCursor=data.has_more?data.next_cursor:null;historyMore.hidden=!historyCursor;
-   }catch(error){if(active())historyOutput.textContent='付款记录读取失败：'+error.message+'。不代表没有交易。';}
- }
- $('paymentHistoryLoad').addEventListener('click',()=>loadPaymentHistory());
- historyStore.addEventListener('change',()=>loadPaymentHistory());
- historyMore.addEventListener('click',()=>loadPaymentHistory(true));
- new MutationObserver(()=>{if($('accounts').hidden){historyRevision++;historyOutput.replaceChildren();historyStore.replaceChildren();historyMore.hidden=true;historyCursor=null;}}).observe($('accounts'),{attributes:true,attributeFilter:['hidden']});
 
 
  const themeSection=document.createElement('section');
