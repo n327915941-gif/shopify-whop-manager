@@ -1723,6 +1723,28 @@ render = function(items,kind) {
 ` + '</script>'
 );
 // V12.1.0 Shopify App Proxy 签名验证
+
+// Short-lived signed evidence returned only after Shopify HMAC validation.
+// Save evidence in a dedicated per-store secret, separate from checkout configuration.
+async function onboardingEvidence(env,id,store,kind,proof=null){
+  if(typeof env.ADMIN_TOKEN!=='string'||env.ADMIN_TOKEN.length<32)return null;
+  const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(env.ADMIN_TOKEN),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+  const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
+  const binding='ONBOARDING_'+(await hash(id+':'+kind)).toUpperCase();
+  const credentialName='SHOPIFY_DEPLOY_'+(await hash(store.client_id)).toUpperCase();
+  const identity=JSON.stringify([id,store.domain,store.client_id,store.client_secret,kind,kind==='publish'?env[credentialName]||'':'']);
+  const sign=async payload=>Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode(identity+'\n'+payload))),b=>b.toString(16).padStart(2,'0')).join('');
+  const decode=async value=>{if(typeof value!=='string'||value.length>1000)return null;const parts=value.split('.');if(parts.length!==2||!/^[a-f0-9]{64}$/.test(parts[1]))return null;try{const payload=JSON.parse(atob(parts[0]));if(!await crypto.subtle.verify('HMAC',key,Uint8Array.from(parts[1].match(/../g),x=>parseInt(x,16)),enc.encode(identity+'\n'+parts[0])))return null;return payload;}catch{return null;}};
+  const issue=async data=>{const payload=btoa(JSON.stringify({...data,at:Date.now()}));return payload+'.'+await sign(payload);};
+  const read=async()=>{const data=await decode(env[binding]);return data&&data.saved===true&&Number.isFinite(data.at)?data:null;};
+  const save=async data=>{
+    if(!credentialWriteReady(env))return false;
+    const value=await issue({...data,saved:true});
+    try{const res=await fetch('https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/whop-to-shopify/secrets',{method:'PUT',redirect:'manual',signal:AbortSignal.timeout(45000),headers:{Authorization:'Bearer '+env.CLOUDFLARE_MANAGEMENT_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({name:binding,type:'secret_text',text:value})});return res.ok&&(await res.json())?.success===true;}catch{return false;}
+  };
+  return {issue,decode,read,save};
+}
+
 async function proxyCheck(u,env,{diagnosticOnly=false}={}) {
   const q = u.searchParams;
   for (
@@ -1813,6 +1835,10 @@ async function proxyCheck(u,env,{diagnosticOnly=false}={}) {
       shop: s.domain
     }
   );
+  if(diagnosticOnly&&q.get('onboarding_evidence')==='1'){
+    const evidence=await onboardingEvidence(env,id,s,'proxy');
+    return reply({proxy_verified:true,store:id,shop:s.domain,diagnostic_only:true,payment_enabled:false,automatic_order_sync:false,evidence:evidence?await evidence.issue({verified:true}):null});
+  }
   if(diagnosticOnly&&(!s.enabled||!c.whops[s.whop_profile]))return reply({status:'ok',version:VERSION,proxy_verified:true,store:id,shop:s.domain,diagnostic_only:true,payment_enabled:false,automatic_order_sync:false,production_checkout_enabled:false,sandbox_checkout_ready:false});
   const routing=checkoutRouteReadiness(s,c.whops[s.whop_profile],env);
   // V12.1.0 新增只读诊断返回值
@@ -3319,7 +3345,7 @@ export default {
       }catch{return reply({error:'Address lookup unavailable'},502);}
     }
     // Only explicitly allowlisted authenticated onboarding writes continue to the admin router.
-    const onboardingWrite=req.method==='POST'&&['/admin/theme-compatibility','/admin/onboarding-storefront-token','/admin/shopify-deployment-token','/admin/shopify-deployment-verify'].includes(u.pathname);
+    const onboardingWrite=req.method==='POST'&&['/admin/theme-compatibility','/admin/onboarding-storefront-token','/admin/shopify-deployment-token','/admin/shopify-deployment-verify','/admin/shopify-onboarding-evidence'].includes(u.pathname);
     if (req.method !== 'GET') {
       if(!onboardingWrite)return reply({
         error: 'Method not allowed'
@@ -3678,6 +3704,19 @@ export default {
       }
       return reply({success:true,store_id:id,authorization_verified:false,publication_available:false});
     }
+    if(u.pathname==='/admin/shopify-onboarding-evidence'&&['GET','POST'].includes(req.method)){
+      const id=u.searchParams.get('id'),store=own(c.stores,id)?c.stores[id]:null;
+      if(!store)return reply({error:'Store not found'},404);
+      const proxy=await onboardingEvidence(env,id,store,'proxy'),publish=await onboardingEvidence(env,id,store,'publish');
+      if(!proxy||!publish)return reply({error:'Evidence unavailable'},503);
+      if(req.method==='GET')return reply({proxy:await proxy.read(),publication:await publish.read()});
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
+      let body;try{const raw=await req.text();if(raw.length>2048)throw Error('size');body=JSON.parse(raw);}catch{return reply({error:'Invalid request'},400);}
+      const proof=await proxy.decode(body.evidence);
+      if(body.confirm!==id||!proof||proof.verified!==true||proof.saved===true||!Number.isFinite(proof.at)||Math.abs(Date.now()-proof.at)>600000)return reply({error:'Invalid or expired proxy evidence'},400);
+      const saved=await proxy.save({verified:true});
+      return reply({success:saved},saved?200:502);
+    }
     if(u.pathname==='/admin/shopify-deployment-verify'&&req.method==='POST'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
       const id=u.searchParams.get('id'),store=own(c.stores,id)?c.stores[id]:null;
@@ -3685,6 +3724,11 @@ export default {
       if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
       let body;try{const raw=await req.text();if(raw.length>2048)throw Error('size');body=JSON.parse(raw);}catch{return reply({error:'Invalid request'},400);}
       const checked=await shopifyVerification({env,store,id,body});
+      if(body.action==='status'&&body.mode==='publish'&&checked.result.publication_verified===true){
+        const evidence=await onboardingEvidence(env,id,store,'publish');
+        const existing=await evidence?.read();
+        checked.result.evidence_saved=existing?.run_id===checked.result.run_id||await evidence?.save({verified:true,run_id:checked.result.run_id})===true;
+      }
       return reply(checked.result,checked.status);
     }
     if(u.pathname==='/admin/shopify-deployment-authorization'&&req.method==='GET'){
@@ -3738,7 +3782,8 @@ export default {
       add('scopes',missing===null?'unknown':state(missing.length===0),missing===null?'Installed permissions unavailable':missing.length?'Missing: '+missing.join(', '):'Required permissions granted');
       add('storefront',token?.verified?'pass':token?.missing?'pending':'unknown',token?.verified?'Storefront product query verified; cart writes not tested':token?.missing?'Storefront token missing':'Storefront read not verified; HTTP '+(token?.provider_http_status||'unknown')+' · '+(token?.reason||'unknown'));
       add('whop',whop?.connected&&whop?.account_ownership_verified?'pass':'pending',whop?.connected&&whop?.account_ownership_verified?'Product and account ownership verified':'Check Whop environment, product and key; HTTP '+(whop?.http_status||'unknown'));
-      add('proxy',appProxy?.verified?'pass':'unknown',appProxy?.verified?'Signed App Proxy response verified independently of Whop':'App Proxy /a/checkouts; HTTP '+(appProxy?.http_status||'unknown')+' · '+(appProxy?.reason||'TRANSPORT_UNCONFIRMED'));
+      const previousProxy=await (await onboardingEvidence(env,id,s,'proxy'))?.read();
+      add('proxy',appProxy?.verified||((appProxy?.reason==='UPSTREAM_AUTH_REQUIRED'||appProxy?.reason==='UPSTREAM_REDIRECT')&&previousProxy?.verified===true)?'pass':'unknown',appProxy?.verified?'Signed App Proxy response verified independently of Whop':((appProxy?.reason==='UPSTREAM_AUTH_REQUIRED'||appProxy?.reason==='UPSTREAM_REDIRECT')&&previousProxy?.verified===true)?'浏览器签名验证已通过（历史记录；服务器访问受限）':'App Proxy /a/checkouts; HTTP '+(appProxy?.http_status||'unknown')+' · '+(appProxy?.reason||'TRANSPORT_UNCONFIRMED'));
       add('binding',state(!!w&&s.enabled===true&&w.enabled===true),s.enabled&&w?.enabled?'Store and linked Whop enabled':'Confirm association and enable both accounts');
       const route=checkoutRouteReadiness(s,w,env);
       add('environment',environment==='sandbox'?state(route.sandboxExecutionReady):environment==='production'?state(route.productionCheckoutEnabled):'pending',environment==='sandbox'?(route.blockers.join('; ')||'Sandbox execution settings ready'):environment==='production'?(route.productionCheckoutEnabled?'Production release configured; real payment not tested':'Production release not configured or prerequisites missing'):'Choose explicit Sandbox or Production account');
