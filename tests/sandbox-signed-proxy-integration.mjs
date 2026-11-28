@@ -178,6 +178,22 @@ console.log('PASS shared Sandbox and Production address suggestions: provider pr
  }
  assert.equal(apiCalls,before);
 }
+// Disabled/unbound stores may use only the exact signed read-only diagnostic.
+{
+ const before=apiCalls;
+ const disabled={...env,SHOPIFY_STORES:JSON.stringify({[storeId]:{...store,enabled:false,whop_profile:''}})};
+ const valid=await worker.fetch(new Request(await signedUrl('/proxy/diagnostic')),disabled);
+ assert.equal(valid.status,200);
+ const data=await valid.json();
+ assert.equal(data.proxy_verified,true);
+ assert.equal(data.diagnostic_only,true);
+ assert.equal(data.payment_enabled,false);
+ assert.equal(data.automatic_order_sync,false);
+ assert.equal(data.production_checkout_enabled,false);
+ assert.equal((await worker.fetch(new Request(await signedUrl('/proxy/diagnostic',false)),disabled)).status,401);
+ assert.equal((await worker.fetch(new Request(await signedUrl('/proxy/zip')),disabled)).status,401);
+ assert.equal(apiCalls,before);
+}
 // Production merchant acceptance reads actual catalog in deployment; fixture
 // here checks authentication and that only Shopify quote operations are issued.
 {
