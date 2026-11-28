@@ -1735,7 +1735,7 @@ async function proxyCheck(u,env,{diagnosticOnly=false}={}) {
   ) {
     if (q.getAll(k).length !== 1) {
       return reply({
-        error: 'Invalid proxy request'
+        error: 'Invalid proxy request',...(diagnosticOnly?{diagnostic_source:'worker_proxy',reason:'SIGNED_PARAMETERS_MISSING'}:{})
       },400);
     }
   }
@@ -1748,7 +1748,7 @@ async function proxyCheck(u,env,{diagnosticOnly=false}={}) {
     !/^[a-f0-9]{64}$/.test(sig)
   ) {
     return reply({
-      error: 'Invalid or expired proxy signature'
+      error: 'Invalid or expired proxy signature',...(diagnosticOnly?{diagnostic_source:'worker_proxy',reason:'SIGNATURE_FORMAT_OR_TIMESTAMP_INVALID'}:{})
     },401);
   }
   let c;
@@ -1764,7 +1764,7 @@ async function proxyCheck(u,env,{diagnosticOnly=false}={}) {
   );
   if (!entry) {
     return reply({
-      error: 'Unauthorized proxy'
+      error: 'Unauthorized proxy',...(diagnosticOnly?{diagnostic_source:'worker_proxy',reason:'SHOP_NOT_CONFIGURED'}:{})
     },401);
   }
   const [id,s] = entry;
@@ -1803,7 +1803,7 @@ async function proxyCheck(u,env,{diagnosticOnly=false}={}) {
   );
   if (!verified) {
     return reply({
-      error: 'Unauthorized proxy'
+      error: 'Unauthorized proxy',...(diagnosticOnly?{diagnostic_source:'worker_proxy',reason:'SIGNATURE_MISMATCH'}:{})
     },401);
   }
   console.log(
@@ -3726,8 +3726,9 @@ export default {
       };
       const proxy=async()=>{
         const res=await fetch('https://'+s.domain+'/a/checkouts/proxy/diagnostic',{redirect:'manual',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json'}});
-        const d=res.ok&&res.headers.get('content-type')?.includes('application/json')?await res.json():null;
-        return {http_status:res.status,verified:d?.proxy_verified===true&&d.store===id&&d.shop===s.domain&&d.version===VERSION};
+        let d=null;try{if(res.headers.get('content-type')?.includes('application/json'))d=await res.json();}catch{}
+        const reason=d?.diagnostic_source==='worker_proxy'&&['SIGNED_PARAMETERS_MISSING','SIGNATURE_FORMAT_OR_TIMESTAMP_INVALID','SHOP_NOT_CONFIGURED','SIGNATURE_MISMATCH'].includes(d.reason)?d.reason:res.status===401?'UPSTREAM_AUTH_REQUIRED':res.status>=300&&res.status<400?'UPSTREAM_REDIRECT':res.status===404?'PROXY_PATH_NOT_FOUND':'PROXY_RESPONSE_UNVERIFIED';
+        return {http_status:res.status,reason,verified:res.ok&&d?.proxy_verified===true&&d.store===id&&d.shop===s.domain&&d.version===VERSION};
       };
       const [installation,whop,token,appProxy]=await Promise.all([probe(()=>installationTest(s)),probe(()=>test('whop',w)),probe(storefront),probe(proxy)]);
       add('installation',installation?.installation_verified?'pass':'pending',installation?.installation_verified?'Installed application and shop identity verified':'Check installation and Client ID/Secret; HTTP '+(installation?.http_status||'unknown'));
@@ -3737,7 +3738,7 @@ export default {
       add('scopes',missing===null?'unknown':state(missing.length===0),missing===null?'Installed permissions unavailable':missing.length?'Missing: '+missing.join(', '):'Required permissions granted');
       add('storefront',token?.verified?'pass':token?.missing?'pending':'unknown',token?.verified?'Storefront product query verified; cart writes not tested':token?.missing?'Storefront token missing':'Storefront read not verified; HTTP '+(token?.provider_http_status||'unknown')+' · '+(token?.reason||'unknown'));
       add('whop',whop?.connected&&whop?.account_ownership_verified?'pass':'pending',whop?.connected&&whop?.account_ownership_verified?'Product and account ownership verified':'Check Whop environment, product and key; HTTP '+(whop?.http_status||'unknown'));
-      add('proxy',appProxy?.verified?'pass':'unknown',appProxy?.verified?'Signed App Proxy response verified independently of Whop':'Check App Proxy /a/checkouts; HTTP '+(appProxy?.http_status||'unknown'));
+      add('proxy',appProxy?.verified?'pass':'unknown',appProxy?.verified?'Signed App Proxy response verified independently of Whop':'App Proxy /a/checkouts; HTTP '+(appProxy?.http_status||'unknown')+' · '+(appProxy?.reason||'TRANSPORT_UNCONFIRMED'));
       add('binding',state(!!w&&s.enabled===true&&w.enabled===true),s.enabled&&w?.enabled?'Store and linked Whop enabled':'Confirm association and enable both accounts');
       const route=checkoutRouteReadiness(s,w,env);
       add('environment',environment==='sandbox'?state(route.sandboxExecutionReady):environment==='production'?state(route.productionCheckoutEnabled):'pending',environment==='sandbox'?(route.blockers.join('; ')||'Sandbox execution settings ready'):environment==='production'?(route.productionCheckoutEnabled?'Production release configured; real payment not tested':'Production release not configured or prerequisites missing'):'Choose explicit Sandbox or Production account');
@@ -3790,8 +3791,9 @@ export default {
                   body:JSON.stringify({query})});
                 return {http_status:r.status,body:r.ok?await r.json():null};
               };
-              const scopes=await query('query{currentAppInstallation{accessScopes{handle} app{apiKey handle}}}');
-              const installedApp=scopes.body?.data?.currentAppInstallation?.app;
+              const scopes=await query('query{currentAppInstallation{accessScopes{handle}}}');
+              const identity=await query('query{currentAppInstallation{app{apiKey handle}}}').catch(()=>null);
+              const installedApp=identity?.body?.data?.currentAppInstallation?.app;
               const appHandle=installedApp?.apiKey===store.client_id&&/^[a-z0-9][a-z0-9-]*$/i.test(installedApp?.handle||'')?installedApp.handle:null;
               const handles=scopes.body?.data?.currentAppInstallation?.accessScopes;
               if(!Array.isArray(handles))themeCheck={status:'scope_check_unavailable',http_status:scopes.http_status};
