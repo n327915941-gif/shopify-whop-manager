@@ -3374,6 +3374,35 @@ export default {
         error: 'Method not allowed'
       },405);
     }
+    // Authenticated, read-only history of persisted payment claims. No buyer data returned.
+    if(u.pathname==='/admin/payment-attempt-history'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      const id=u.searchParams.get('store_id'),cfg=config(env),store=own(cfg.stores,id)?cfg.stores[id]:null;
+      if(!store)return reply({error:'Store not found'},404);
+      const cursor=u.searchParams.get('cursor')||null;
+      if(cursor&&cursor.length>1024)return reply({error:'Invalid cursor'},400);
+      try{
+        const auth=await fetch('https://'+store.domain+'/admin/oauth/access_token',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json'},body:JSON.stringify({grant_type:'client_credentials',client_id:store.client_id,client_secret:store.client_secret})});
+        if(!auth.ok)return reply({error:'Shopify authentication failed',provider_http_status:auth.status},502);
+        const token=(await auth.json()).access_token;
+        if(!token)return reply({error:'Shopify authentication unavailable'},502);
+        const res=await fetch('https://'+store.domain+'/admin/api/2026-10/graphql.json',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},body:JSON.stringify({query:'query PaymentAttemptHistory($after:String){shop{metafields(first:50,namespace:"whop_checkout",after:$after){nodes{key value} pageInfo{hasNextPage endCursor}}}}',variables:{after:cursor}})});
+        if(!res.ok)return reply({error:'Shopify history unavailable',provider_http_status:res.status},502);
+        const data=await res.json(),page=data?.data?.shop?.metafields;
+        if(data.errors?.length||!Array.isArray(page?.nodes))return reply({error:'Shopify history query unverified'},502);
+        const records=[];
+        for(const node of page.nodes){
+          if(!/^ci_[a-f0-9]{56}$/.test(node.key||''))continue;
+          let r;try{r=JSON.parse(node.value);}catch{continue;}
+          if(r?.v!==2||r.store!==id||!/^whop_[A-Za-z0-9_-]{1,64}$/.test(r.profile||'')||!Number.isSafeInteger(r.total_cents)||r.total_cents<=0||r.currency!=='USD')continue;
+          if(!Number.isSafeInteger(r.payment_attempt_started_at)&&!r.payment_id&&!r.payment_failure_reason)continue;
+          const code=x=>typeof x==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{1,95}$/.test(x)?x:null;
+          const state=['payment_confirmation_preparing','payment_confirmation_submitted','variant_payment_verified','order_create_preparing','order_created'].includes(r.state)?r.state:'unknown';
+          records.push({intent_id:node.key,store_id:id,profile:r.profile,environment:r.environment==='production'?'production':r.environment==='sandbox'?'sandbox':'unknown',amount_cents:r.total_cents,currency:'USD',attempt_at:Number.isSafeInteger(r.payment_attempt_started_at)?r.payment_attempt_started_at:null,state,payment_id:/^pay_[A-Za-z0-9]{1,100}$/.test(r.payment_id||'')?r.payment_id:null,provider_http_status:Number.isInteger(r.payment_provider_http_status)&&r.payment_provider_http_status>=400&&r.payment_provider_http_status<=599?r.payment_provider_http_status:null,error_code:code(r.payment_provider_error_code),reason:code(r.payment_failure_reason),order_created:state==='order_created'&&/^gid:\/\/shopify\/Order\/\d+$/.test(r.shopify_order_id||'')});
+        }
+        return reply({read_only:true,records,has_more:page.pageInfo?.hasNextPage===true,next_cursor:page.pageInfo?.hasNextPage===true?page.pageInfo.endCursor:null,coverage:'persisted_claims_only',provider_status_live:false});
+      }catch{return reply({error:'Payment history unavailable'},502);}
+    }
     // Isolated configuration switches exercise readiness only, not actual events or writes.
     if(u.pathname==='/admin/order-sync-qa'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
