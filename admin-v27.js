@@ -1318,7 +1318,61 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    onboardingDialog.addEventListener('close',()=>{onboardingRevision++;});
    onboardingDialog.append(heading,onboardingReport,onboardingRetry,close);document.body.append(onboardingDialog);
  }
+ async function runCompleteOnboarding(id,whopId){
+   if(document.body.dataset.v27Mode!=='simple'||$('accounts').hidden)return;
+   onboardingUI();onboardingId=id;onboardingKind='complete';$('v108OnboardingHeading').textContent='新店铺完整接入自检';
+   const rev=++onboardingRevision,token=getToken();
+   if(!onboardingDialog.open)onboardingDialog.showModal();
+   onboardingReport.textContent='正在检查 '+id+' …';onboardingRetry.disabled=true;
+   const active=()=>rev===onboardingRevision&&token===getToken()&&!$('accounts').hidden&&onboardingDialog.open;
+   const get=async path=>{try{const r=await fetch(path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(45000),headers:{Authorization:'Bearer '+token}});return r.ok?await r.json():null;}catch{return null;}};
+   const q='?id='+encodeURIComponent(id);
+   try{
+     // Reuse existing endpoints. Resolve the saved association from the
+     // authoritative report rather than an unsaved dropdown selection.
+     const [shop,association,theme,deploy]=await Promise.all([
+       get('/admin/onboarding-selfcheck'+q),get('/admin/association-selfcheck'+q),
+       get('/admin/theme-compatibility'+q),get('/admin/shopify-deployment-token'+q)]);
+     if(!active())return;
+     const bound=association?.whop_id;
+     const whop=typeof bound==='string'&&bound?await get('/admin/whop-onboarding-selfcheck?id='+encodeURIComponent(bound)):null;
+     if(!active())return;
+     const unknown=(key,detail)=>({key,state:'unknown',detail});
+     const rows=(report,keys)=>keys.map(key=>report?.checks?.find(c=>c.key===key)||unknown(key,'现有自检未返回此项'));
+     const groups=[
+       ['Shopify 店铺',[
+         ...rows(shop,['installation','scopes','storefront','proxy','store_enabled']),
+         {key:'theme',state:theme?.theme_embed_state==='pass'?'pass':theme?.theme_embed_state==='pending'?'pending':theme?.theme_manual_confirmed?'manual_confirmed':'unknown',detail:theme?.theme_embed_state==='pass'?'主题组件已核验；不代表实际浏览器跳转已验证':'请在独立 Shopify 自检核对主题组件及操作引导'},
+         {key:'deployment_token',state:deploy?.configured===true?'manual':deploy?.configured===false?'pending':'unknown',detail:deploy?.configured===true?'部署凭证已配置，实际发布授权需单独验证':'部署凭证未配置或无法读取'},
+         {key:'cart_quote',state:'manual',detail:'商品读取不代表完整购物车运费报价已通过。使用 Shopify 独立自检的购物车验证入口，再核对实际报价。'}],'shopify',id],
+       ['Whop 账户',[
+         ...rows(whop,['credentials','identity','whop','environment','binding','webhook']),
+         {key:'api_permission_review',state:'manual',detail:'创建 Plan、扣款等写权限需独立核对，不发起真实付款。'}],'whop',bound],
+       ['店铺关联及订单同步',rows(association,['association','plan','routing','environment','queue','sync','isolation']),'association',id],
+       ['实际联测',[{key:'payment_test',state:'manual',detail:'正式付款及 Shopify 建单需要运营人员独立确认，本次不执行。'}],null,null]
+     ];
+     onboardingReport.replaceChildren();
+     const all=groups.flatMap(g=>g[1]),pass=all.filter(c=>c.state==='pass').length;
+     const summary=document.createElement('p');summary.textContent=id+' · 自动通过 '+pass+'/'+all.length+' 项；其他项目需配置、核对或人工验证。';onboardingReport.append(summary);
+     const progress=document.createElement('progress');progress.max=all.length;progress.value=pass;progress.style.width='100%';onboardingReport.append(progress);
+     const names={pass:'已通过',pending:'待配置',unknown:'待确认',manual:'需验证',manual_confirmed:'人工已确认'};
+     const extra={deployment_token:'Shopify 部署凭证',cart_quote:'购物车及运费报价',api_permission_review:'Whop API 权限核对',payment_test:'付款及建单联测'};
+     for(const [heading,checks,kind,target] of groups){
+       const section=document.createElement('section');section.style.cssText='margin:16px 0;padding:10px;border:1px solid #dce5ef;border-radius:8px';
+       const title=document.createElement('h3');title.textContent=heading;section.append(title);
+       for(const c of checks){
+         const row=document.createElement('p');row.style.cssText='margin:8px 0;overflow-wrap:anywhere';
+         const strong=document.createElement('strong');strong.textContent=(extra[c.key]||onboardingLabels[c.key]||c.key)+' · '+(names[c.state]||'待确认');
+         const detail=document.createElement('div');detail.style.fontSize='12px';detail.textContent=c.detail||'';row.append(strong,detail);section.append(row);
+       }
+       if(kind&&target){const button=document.createElement('button');button.type='button';button.textContent='打开原有独立自检 / 修复引导';button.addEventListener('click',()=>{if(active())runOnboarding(target,kind);});section.append(button);}
+       onboardingReport.append(section);
+     }
+   }catch{if(active())onboardingReport.textContent='完整自检未完成，请重新检查；不会自动修改账户或发起付款。';}
+   finally{if(active())onboardingRetry.disabled=false;}
+ }
  async function runOnboarding(id,kind='shopify'){
+   if(kind==='complete')return runCompleteOnboarding(id);
    if(document.body.dataset.v27Mode!=='simple'||$('accounts').hidden)return;
    onboardingUI();onboardingId=id;onboardingKind=kind;$('v108OnboardingHeading').textContent=kind==='whop'?'Whop 账户一键自检':kind==='association'?'店铺关联独立检查':'Shopify 店铺一键自检';const rev=++onboardingRevision,token=getToken();
    if(!onboardingDialog.open)onboardingDialog.showModal();
@@ -1626,7 +1680,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        });
        const associationCheck=document.createElement('button');associationCheck.type='button';associationCheck.textContent='关联账户检查';associationCheck.className='v108-onboarding-check';
        associationCheck.addEventListener('click',()=>runOnboarding(store.id,'association'));
-       const routingHeader=document.createElement('div');routingHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';routingHeader.append(routingLabel);if(document.body.dataset.v27Mode==='simple')routingHeader.append(associationCheck);
+       const routingHeader=document.createElement('div');routingHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';routingHeader.append(routingLabel);if(document.body.dataset.v27Mode==='simple'){routingHeader.append(associationCheck);const complete=document.createElement('button');complete.type='button';complete.className='v108-onboarding-check';complete.textContent='完整接入自检';complete.addEventListener('click',()=>runCompleteOnboarding(store.id));routingHeader.append(complete);}
        label.append(select);row.append(heading,currentText,label,save,notice,routingHeader,routingButton,routingNotice);
        linksOutput.append(row);
      }
