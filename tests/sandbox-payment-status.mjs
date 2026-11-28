@@ -146,9 +146,11 @@ const run=new Function('document','q','hideProgress','setStatus','setPaymentHint
  'let paymentOutcomeVisible=false;'+freeze+outcome+';return {freezeBuyerFields,showPaymentOutcome};');
 const ui=run(documentFixture,query,()=>progressHidden++,()=>{},()=>{});
 ui.freezeBuyerFields();assert.ok(fields.every(x=>x.disabled));
+ui.showPaymentOutcome('payment_verified');assert.ok(fields.every(x=>x.disabled));
+assert.equal(banner.children[0].textContent,'Payment successful');assert.match(banner.style.cssText,/#15803d/);
 ui.showPaymentOutcome('pending_timeout');assert.ok(fields.every(x=>x.disabled));
 ui.showPaymentOutcome('payment_failed');assert.equal(fields[0].disabled,false);assert.equal(fields[1].disabled,false);assert.equal(fields[2].disabled,true);
-assert.equal(banner.children[0].textContent,'Payment unsuccessful');assert.equal(progressHidden,2);assert.equal(focused,2);
+assert.equal(banner.children[0].textContent,'Payment unsuccessful');assert.equal(progressHidden,3);assert.equal(focused,3);
 ui.showPaymentOutcome('payment_failed',{decline_code:'insufficient_funds'});
 assert.equal(banner.children[0].textContent,'Insufficient funds');
 assert.match(banner.children[1].textContent,/sufficient funds/);
