@@ -50,3 +50,6 @@ assert.match(html,/enable_webhook_order_sync/);
 assert.match(html,/enable_order_import/);
 assert.doesNotMatch(html,/testShopSecret|testWhopSecret/);
 console.log('PASS: boolean config and secure paid-sync toggles, rejecting missing plan and nonboolean');
+
+// Exercise release isolation in the existing pull-request workflow.
+await import('./production-release-control.mjs');

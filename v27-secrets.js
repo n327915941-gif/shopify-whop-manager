@@ -346,21 +346,28 @@ export async function configureProductionRelease(env,{store,profile,body},reques
     if(typeof body.approval_reference!=='string'||body.approval_reference.trim().length<8||body.approval_reference.trim().length>160||/[\r\n]/.test(body.approval_reference))blockers.push('授权参考编号格式不符合要求');
     if(blockers.length)return deny(409,'正式发布条件未满足：'+blockers.join('；'));
   }
-  let previous;
-  try{previous=JSON.parse(env.WHOP_PRODUCTION_RELEASE||'null');}catch{return deny(409,'Invalid existing release configuration');}
-  if(previous?.enabled===true&&(previous.shop!==store.domain||previous.profile!==store.whop_profile))
-    return deny(409,'Another store has an active release. Disable that release first.');
-  const next=body.enabled?{enabled:true,shop:store.domain,profile:store.whop_profile,
+  let previous,registry;
+  try{
+    previous=JSON.parse(env.WHOP_PRODUCTION_RELEASE||'null');
+    registry=JSON.parse(env.WHOP_PRODUCTION_RELEASES||'{}');
+    if(!registry||typeof registry!=='object'||Array.isArray(registry))throw Error('Invalid registry');
+  }catch{return deny(409,'Invalid existing release configuration');}
+  const next={enabled:body.enabled,shop:store.domain,profile:store.whop_profile,
     account_id:profile.account_id,product_id:profile.product_id,
-    approval_reference:body.approval_reference.trim(),merchant_attestation:true}: {enabled:false};
-  const desired={WHOP_PRODUCTION_RELEASE:JSON.stringify(next),WHOP_PRODUCTION_ORDER_WRITE_ENABLED:String(body.enabled)};
+    ...(body.enabled?{approval_reference:body.approval_reference.trim(),merchant_attestation:true}:{})};
+  // The existing legacy shop remains on its original binding. New shops never
+  // overwrite it or its global order-write flag.
+  const useLegacy=previous?.shop===store.domain||(!previous?.shop&&!Object.keys(registry).length);
+  const desired=useLegacy?
+    {WHOP_PRODUCTION_RELEASE:JSON.stringify(next),WHOP_PRODUCTION_ORDER_WRITE_ENABLED:String(body.enabled)}:
+    {WHOP_PRODUCTION_RELEASES:JSON.stringify({...registry,[store.domain]:{...next,order_write_enabled:body.enabled}})};
   const lookup=await releaseSettingsRequest(env,'GET',requestFetch);
   if(!lookup.ok)return {status:lookup.status,result:lookup.result};
   const bindings=lookup.data.result?.bindings;
   if(!Array.isArray(bindings)||!bindings.length||bindings.length>100||
      bindings.some(b=>!b||typeof b.name!=='string'||!/^[A-Za-z_][A-Za-z0-9_]*$/.test(b.name))||
      new Set(bindings.map(b=>b.name)).size!==bindings.length)return deny(409,'Binding inventory unavailable');
-  for(const name of Object.keys(desired)){
+  for(const name of new Set([...Object.keys(desired),'WHOP_PRODUCTION_RELEASE','WHOP_PRODUCTION_ORDER_WRITE_ENABLED','WHOP_PRODUCTION_RELEASES'])){
     const live=bindings.find(b=>b.name===name);
     if(live&&(live.type!=='plain_text'||typeof live.text!=='string'||live.text!==env[name]))
       return deny(409,'Release binding changed or is not a plain-text setting; use Cloudflare settings');
