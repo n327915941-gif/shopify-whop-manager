@@ -84,6 +84,17 @@ async function writeShopifyPlainText(env,expectedText,newText,requestFetch) {
     note:'Cloudflare accepted Shopify binding update; refresh inventory to confirm'}}; 
 }
 
+// Store theme attestations separately from general credential patches.
+export async function saveThemeConfirmation(env,id,theme,requestFetch=fetch){
+  if(!credentialWriteReady(env))return {status:503,result:{error:'Secure configuration writing unavailable'}};
+  if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)||!/^gid:\/\/shopify\/OnlineStoreTheme\/\d+$/.test(theme?.id||'')||!Number.isFinite(Date.parse(theme.updated_at)))return {status:400,result:{error:'Verified theme identity required'}};
+  let stores;try{stores=JSON.parse(env.SHOPIFY_STORES);}catch{return {status:503,result:{error:'Stored configuration unavailable'}};}
+  if(!objectValue(stores)||!Object.hasOwn(stores,id))return {status:404,result:{error:'Store not found'}};
+  const record=stores[id],confirmation={theme_id:theme.id,theme_updated_at:theme.updated_at,domain:record.domain,client_id:record.client_id,confirmed_at:new Date().toISOString()};
+  const next={...stores,[id]:{...record,theme_confirmation:confirmation}};
+  const saved=await writeShopifyPlainText(env,env.SHOPIFY_STORES,JSON.stringify(next),requestFetch);
+  return saved.ok?{status:200,result:{success:true,theme_id:confirmation.theme_id,confirmed_at:confirmation.confirmed_at,verification:'merchant_attestation'}}:{status:saved.status,result:saved.result};
+}
 export function credentialWriteReady(env) {
   return typeof env.CLOUDFLARE_MANAGEMENT_TOKEN==='string' && env.CLOUDFLARE_MANAGEMENT_TOKEN.length>30 &&
     /^[0-9a-f]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID||'');
