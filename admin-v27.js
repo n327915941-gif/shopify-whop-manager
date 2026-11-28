@@ -1657,31 +1657,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          }catch{notice.textContent='保存状态未知，请刷新核对后再操作。';v114Toast(notice.textContent,'warning');}
          finally{credentialSyncActive=false;updateSave();}
        });
-       const routingLabel=document.createElement('label');routingLabel.textContent='Checkout 自动跳转（Sandbox）';
-       const routingButton=document.createElement('button');routingButton.type='button';
-       const routingOn=store.fields?.whop_embed_test_enabled?.value===true;
-       const currentSandbox=whops.find(w=>w.id===current)?.fields?.sandbox?.value===true;
-       routingButton.textContent=routingOn?'已开启 · 点击关闭':'已关闭 · 点击开启';
-       routingButton.disabled=!v108Writable||(!currentSandbox&&!routingOn);
-       const routingNotice=document.createElement('span');routingNotice.className='v110muted';
-       routingNotice.textContent=currentSandbox?'仅控制沙盒前台跳转，不自动开启付款或建单。':'正式入口未发布，当前保留 Shopify 原生结账。';
-       routingButton.addEventListener('click',async()=>{
-         if(credentialSyncActive)return;
-         credentialSyncActive=true;routingButton.disabled=true;
-         try{
-           const res=await fetch('/admin/credentials/upsert',{method:'POST',cache:'no-store',
-             headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
-             body:JSON.stringify({kind:'shopify',id:store.id,confirm:store.id,patch:{whop_embed_test_enabled:!routingOn}})});
-           const body=await res.json();
-           if(res.ok&&body.success===true)await syncCredentialViews('shopify',store.id,body,message=>{routingNotice.textContent=message;$('v108Feedback').textContent=message;});
-           else{routingNotice.textContent=v111CloudflareError(body);v114Toast(routingNotice.textContent,'error');}
-         }catch{routingNotice.textContent='保存状态未知，请刷新核对后再操作。';}
-         finally{credentialSyncActive=false;routingButton.disabled=!v108Writable||(!currentSandbox&&!routingOn);}
-       });
        const associationCheck=document.createElement('button');associationCheck.type='button';associationCheck.textContent='关联账户检查';associationCheck.className='v108-onboarding-check';
        associationCheck.addEventListener('click',()=>runOnboarding(store.id,'association'));
-       const routingHeader=document.createElement('div');routingHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';routingHeader.append(routingLabel);if(document.body.dataset.v27Mode==='simple'){routingHeader.append(associationCheck);const complete=document.createElement('button');complete.type='button';complete.className='v108-onboarding-check';complete.textContent='完整接入自检';complete.addEventListener('click',()=>runCompleteOnboarding(store.id));routingHeader.append(complete);}
-       label.append(select);row.append(heading,currentText,label,save,notice,routingHeader,routingButton,routingNotice);
+       const routingHeader=document.createElement('div');routingHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';if(document.body.dataset.v27Mode==='simple'){routingHeader.append(associationCheck);const complete=document.createElement('button');complete.type='button';complete.className='v108-onboarding-check';complete.textContent='完整接入自检';complete.addEventListener('click',()=>runCompleteOnboarding(store.id));routingHeader.append(complete);}
+       label.append(select);row.append(heading,currentText,label,save,notice,routingHeader);
        linksOutput.append(row);
      }
      if(!linksOutput.children.length)linksOutput.textContent='暂无可关联的 Shopify 店铺';
