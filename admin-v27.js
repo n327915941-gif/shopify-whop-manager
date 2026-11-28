@@ -523,9 +523,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  '<li>新安装时按当前项目配置 App Proxy：前缀 <code>a</code>，子路径 <code>checkouts</code>，目标为本管理中心的 Worker 根地址（不含 /dashboard 或 /manager）。已有正常代理不要重复修改。</li></ol></section>'+
  '<section class="setup-guide-step"><h3><span class="setup-guide-number">二</span>添加 Whop 账户</h3><ol>'+
  '<li>进入 Whop 对应环境，先选择 Sandbox 测试公司；正式账户与测试账户分开配置。</li>'+
- '<li>获取公司 Account ID（<code>biz_</code>）、产品 Product ID（<code>prod_</code>），在 Developer → API Keys 创建对应权限的 API Key。</li>'+
+ '<li>在 Developer → Account API Keys 创建密钥，保留现有支付权限并开启 <code>company:basic:read</code>、<code>access_pass:basic:read</code>（固定测试 Plan 查询可选 <code>plan:basic:read</code>）。</li>'+
  '<li>在 Webhooks 配置对应账户的接收端点，取得 Signing Secret；端点、事件和签名要求以项目的实际部署配置为准。固定测试 Plan（<code>plan_</code>）可选，不作为动态购物车报价。</li>'+
- '<li>管理中心 → Whop 配置 → 添加 Whop；填写自定义内部编号（如 <code>whop_sandbox_02</code>）、名称、凭证和环境，保存。新增账户默认停用。</li></ol></section>'+
+ '<li>管理中心 → Whop 配置 → 添加 Whop；选择环境，填写 API Key，点击自动获取账户及产品；单个产品自动选中，多产品下拉选择。填写内部编号、Webhook Secret 后保存。新增账户默认停用；查询失败可手动填写 ID。</li></ol></section>'+
  '<section class="setup-guide-step"><h3><span class="setup-guide-number">三</span>添加 Shopify 店铺</h3><ol>'+
  '<li>Shopify 后台 → Settings → Domains，复制永久 <code>xxx.myshopify.com</code> 域名。</li>'+
  '<li>管理中心 → 店铺管理 → 添加店铺，填写内部编号（如 <code>store_02</code>）、名称、域名、Client ID、Client Secret。</li>'+
@@ -1106,8 +1106,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        result.cloudflare_error_codes.join(','):'未知')+'。';
  }
  const v108Fields={
-   whop:[['account_id','Whop 官方 Account ID (biz_...)'],['product_id','Product ID (prod_...)'],
-     ['api_key','Sandbox / 正式 API Key'],['webhook_secret','Webhook Secret'],
+   whop:[['api_key','Sandbox / 正式 API Key'],['account_id','Whop 官方 Account ID (自动获取)'],['product_id','Product ID (自动获取)'],
+     ['webhook_secret','Webhook Secret'],
      ['embed_test_plan_id','测试 Plan（可选）']],
    shopify:[['domain','myshopify.com 域名'],['client_id','Shopify Client ID'],
      ['client_secret','Client Secret'],['whop_profile','绑定的 Whop 内部编号']]
@@ -1116,7 +1116,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    id:['内部编号从哪里来？','这是你自己创建的管理编号，不需要在 Shopify 或 Whop 查找。Whop 可用 whop_sandbox_02，Shopify 可用 store_02；同类型不能重复。'],
    account_id:['如何获取 Whop biz_ Account ID？','进入对应环境的 Whop 后台（Sandbox 与正式环境分开）→ 切换正确公司 → Developer / API 设置或公司详情，找到 Company / Account ID（以 biz_ 开头）。必须与创建 API Key 的公司一致。'],
    product_id:['如何获取 Whop Product ID？','Whop 对应环境 → Products → 进入要用于结账的产品 → 查找 Product ID（prod_ 开头）。不要把 Plan ID（plan_）填在这里。'],
-   api_key:['Sandbox / 正式 API Key 在哪里创建？','Whop 对应环境 → Developer → API Keys，创建该公司所属的密钥，并授予结账配置和支付查询所需权限。Sandbox 密钥只能用于 Sandbox；密钥只填写在本页面，不要发在聊天或截图中。'],
+   api_key:['Sandbox / 正式 API Key 在哪里创建？','Whop 对应环境 → Developer → API Keys，创建该公司所属的密钥，开启 company:basic:read、access_pass:basic:read，保留结账配置和支付查询所需权限。Sandbox 密钥只能用于 Sandbox；密钥只填写在本页面，不要发在聊天或截图中。'],
    webhook_secret:['Webhook Secret 在哪里获取？','Whop 对应环境 → Developer → Webhooks → 创建或打开对应 Endpoint → Signing Secret。不要把 API Key 或 Webhook URL 填入此字段。未配置签名校验前，不启用自动订单同步。'],
    embed_test_plan_id:['测试 Plan ID（可选）从哪里获取？','Whop 对应环境 → Products → 当前产品 → Plans / Variants，复制 plan_ 开头的 ID。这是固定金额的测试 Plan，动态购物车总金额不应直接复用 $1 Plan。'],
    domain:['Shopify 域名从哪里获取？','Shopify 管理后台 → Settings → Domains，复制以 .myshopify.com 结尾的店铺永久域名，不包含 https:// 或 /admin。'],
@@ -1157,7 +1157,52 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      label.append(select);root.append(label);
      const envNote=document.createElement('p');
      envNote.className='v135-help';envNote.textContent='选择 Sandbox 时，biz_、prod_、plan_、API Key 都必须来自 Whop Sandbox；正式账户使用正式环境的对应凭证。';
+     root.prepend(label);
      root.append(envNote);
+     const key=root.querySelector('input[data-field="api_key"]');
+     const account=root.querySelector('input[data-field="account_id"]');
+     const product=root.querySelector('input[data-field="product_id"]');
+     const plan=root.querySelector('input[data-field="embed_test_plan_id"]');
+     const area=document.createElement('div');area.style.gridColumn='1/-1';
+     const button=document.createElement('button');button.type='button';button.id='v108WhopDiscover';button.textContent='自动获取账户及产品';
+     const feedback=document.createElement('p');feedback.id='v108WhopDiscoveryStatus';feedback.setAttribute('role','status');
+     const pickLabel=document.createElement('label');pickLabel.textContent='选择 Whop 产品';
+     const pick=document.createElement('select');pick.id='v108WhopProductSelect';pickLabel.hidden=true;pickLabel.append(pick);
+     area.append(button,feedback,pickLabel);
+     const keyLabel=key.closest('label');
+     (keyLabel.nextElementSibling?.classList.contains('v135-help')?keyLabel.nextElementSibling:keyLabel).after(area);
+     let revision=0,discovered=false;
+     const reset=()=>{
+       revision++;button.disabled=false;pick.replaceChildren();pickLabel.hidden=true;
+       if(discovered){account.value='';product.value='';plan.value='';discovered=false;}
+       feedback.textContent='';account.readOnly=false;product.readOnly=false;
+     };
+     key.addEventListener('input',reset);select.addEventListener('change',reset);
+     pick.addEventListener('change',()=>{product.value=pick.value;plan.value='';});
+     button.addEventListener('click',async()=>{
+       const apiKey=key.value.trim(),environment=select.value,token=getToken();
+       if(!apiKey){feedback.textContent='请先填写 Account API Key';return;}
+       const current=++revision;
+       button.disabled=true;feedback.textContent='正在读取 Whop 账户及产品…';
+       const active=()=>current===revision&&button.isConnected&&!$('accounts').hidden&&token===getToken()&&apiKey===key.value.trim()&&environment===select.value;
+       try{
+         const res=await fetch('/admin/credentials/whop-discover',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({environment,api_key:apiKey})});
+         const data=await res.json();
+         if(!active())return;
+         if(!res.ok||data.ok!==true){
+           feedback.textContent='自动查询失败（HTTP '+res.status+'，'+(data.stage==='products'?'产品':'账户')+'）。检查环境、密钥和读取权限，或手动填写 ID。';return;
+         }
+         discovered=true;account.value=data.account.id;account.readOnly=true;product.value='';plan.value='';
+         if(!$('v108Name').value.trim())$('v108Name').value=data.account.title||data.account.id;
+         pick.replaceChildren();
+         const blank=document.createElement('option');blank.value='';blank.textContent='请选择产品';pick.append(blank);
+         for(const p of data.products){const o=document.createElement('option');o.value=p.id;o.textContent=(p.title||'未命名产品')+' · '+p.id;pick.append(o);}
+         pickLabel.hidden=data.products.length===0;product.readOnly=data.products.length>0;
+         if(data.products.length===1){pick.value=data.products[0].id;product.value=pick.value;}
+         feedback.textContent=data.products.length===0?'账户已识别，暂无产品。请先在 Whop 创建产品或手动填写。':'账户已识别，找到 '+data.products.length+' 个产品。';
+       }catch{if(active())feedback.textContent='查询失败，请检查连接，或手动填写 ID。';}
+       finally{if(active())button.disabled=false;}
+     });
    }
  }
  $('v108Kind').addEventListener('change',v108Draw);v108Draw();
@@ -1337,7 +1382,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    for(const input of $('v108Inputs').querySelectorAll('input[data-field]')){
      if(input.value.trim())patch[input.dataset.field]=input.value.trim();
    }
-   if(kind==='whop')patch.sandbox=$('v108Environment').value==='sandbox';
+   if(kind==='whop'){
+     if($('v108WhopDiscover')?.disabled)return;
+     patch.sandbox=$('v108Environment').value==='sandbox';
+   }
    if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)||!patch.name){
      $('v108Feedback').textContent='请填写有效的内部编号和显示名称';v114Toast($('v108Feedback').textContent,'error');return;
    }
@@ -1349,7 +1397,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        body:JSON.stringify({kind,id,confirm:id,create:true,patch})});
      const data=await res.json();
      if(res.ok&&data.success===true){
-       for(const input of $('v108Inputs').querySelectorAll('input'))input.value='';
+       v108Draw();
        $('v108Id').value='';$('v108Name').value='';$('v108Note').value='';
        await syncCredentialViews(kind,id,data,message=>{$('v108Feedback').textContent=message;});
      }else{$('v108Feedback').textContent=v111CloudflareError(data);v114Toast($('v108Feedback').textContent,'error');}

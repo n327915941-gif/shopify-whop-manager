@@ -10,6 +10,8 @@ const check=(file)=>{
 };
 const worker=check('worker.js');
 const admin=check('admin-v27.js');
+check('whop-account-discovery.js');
+await import('../tests/whop-account-discovery.mjs');
 if(worker.indexOf("u.pathname==='/proxy/address-suggestions'")<0||
    worker.indexOf("u.pathname==='/proxy/address-suggestions'")>worker.indexOf("if (req.method !== 'GET')")||
    !worker.includes("https://photon.komoot.io/api/")||!worker.includes("ADDRESS_LOOKUP_LIMITER.limit"))

@@ -1,4 +1,5 @@
 import {enhanceAdminHtml} from './admin-v27.js';
+import {discoverWhopAccount} from './whop-account-discovery.js';
 import {v26ParseCart,v26CartSnapshot} from './shopify-cart-readonly.js';
 import {managerAuth,verifyManagerSession} from './manager-auth.js';
 import {issueMerchantPreviewTicket,verifyMerchantPreviewTicket} from './merchant-preview-ticket.js';
@@ -2873,6 +2874,15 @@ export default {
       const result=await updateCredential(env,{kind:'shopify',id:b.store_id,confirm:b.store_id,
         patch:{whop_embed_test_plan_id:b.plan_id}});
       return reply({...result.result,verification_source:verificationSource,detail_status:detailStatus},result.status);
+    }
+    if (u.pathname === '/admin/credentials/whop-discover' && req.method==='POST') {
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
+      let body;
+      try{const raw=await req.text();if(raw.length>1500)return reply({error:'Payload too large'},413);body=JSON.parse(raw);}
+      catch{return reply({error:'Invalid JSON'},400);}
+      const discovered=await discoverWhopAccount(body);
+      return reply(discovered.result,discovered.status);
     }
     if (u.pathname === '/admin/credentials/upsert' && req.method==='POST') {
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
