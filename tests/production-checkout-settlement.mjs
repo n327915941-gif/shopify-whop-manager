@@ -117,7 +117,9 @@ try{
  assert.equal((await worker.fetch(await request(tokenPath,tokenBody),routeEnv)).status,409);
  const pending=await (await worker.fetch(await request(statusPath,statusBody),routeEnv)).json();
  assert.equal(pending.shopify_order_created,false);
- assert.equal(pending.payment_verified,false);
+ assert.equal(pending.payment_verified,true);
+ assert.equal(pending.state,'payment_verified');
+ assert.equal(routeFixture.stats().orders,0);
  let ack=0;
  const message=body=>({body,attempts:1,ack:()=>ack++,retry:()=>{throw Error('unexpected retry');}});
  await worker.queue({messages:[message(queued[0])]},routeEnv);
