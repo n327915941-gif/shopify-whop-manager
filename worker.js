@@ -2762,7 +2762,10 @@ export default {
               return reply({ok:false,stage:'intent',reason:'EXISTING_PAYMENT_REQUIRES_RECONCILIATION',payment_attempted:false},409);
             const args={env,storeId:meta.store,store,profile:boundProfile,intentId:prepared.intent_id,quoteProof:prepared.quote_proof};
             const plan=await ensureBuyerProductionPlan(args);
-            if(!plan.ok)return reply({ok:false,stage:'plan',reason:plan.reason||'PLAN_PREPARATION_FAILED',payment_attempted:false},plan.status||409);
+            if(!plan.ok)return reply({ok:false,stage:'plan',reason:plan.reason||'PLAN_PREPARATION_FAILED',payment_attempted:false,
+              provider_status:Number.isInteger(plan.provider_status)&&plan.provider_status>=400&&plan.provider_status<=599?plan.provider_status:null,
+              provider_error_code:typeof plan.provider_error_code==='string'&&/^[a-z][a-z0-9_-]{1,64}$/.test(plan.provider_error_code)?plan.provider_error_code:null,
+              locked_for_review:plan.locked_for_review===true},plan.status||409);
             const verified=await inspectProductionBuyerPlanReadiness({...args,cart,form});
             if(!verified.ok||verified.plan_id!==plan.variant_id||verified.amount_cents!==prepared.amount_cents)
               return reply({ok:false,stage:'readiness',reason:verified.reason||'PRODUCTION_PLAN_MISMATCH',payment_attempted:false},409);
