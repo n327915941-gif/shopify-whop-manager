@@ -19,5 +19,9 @@
   "devDependencies": {
     "wrangler": "^4.0.0",
     "@shopify/cli": "^5.0.0"
+  },
+  "dependencies": {
+    "tweetnacl": "1.0.3",
+    "blakejs": "1.2.1"
   }
 }
