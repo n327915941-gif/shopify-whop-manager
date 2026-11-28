@@ -1048,7 +1048,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if(productionLive){
         if(resp.ok&&result.ok===true&&result.production_payment_ready===true&&result.currency==='USD'&&result.amount_cents===lastQuote?.total_cents){
           window.dispatchEvent(new CustomEvent('shopify-whop-token-plan-ready',{detail:{intent_id:result.intent_id,amount_cents:result.amount_cents,quote_proof:result.quote_proof}}));
-        }else setStatus('Secure payment not available for this quote. No payment has been attempted.','error');
+        }else{
+          const reason=typeof result.reason==='string'&&/^[A-Z][A-Z0-9_]{2,95}$/.test(result.reason)?result.reason:
+            !resp.ok?'PREPARATION_HTTP_'+resp.status:
+            result.amount_cents!==lastQuote?.total_cents?'QUOTE_AMOUNT_MISMATCH':'PAYMENT_READINESS_UNCONFIRMED';
+          const stage=['intent','plan','readiness','release'].includes(result.stage)?result.stage:'preparation';
+          setStatus('Secure payment not available for this quote. No payment has been attempted. Reference: '+stage+' / '+reason,'error');
+        }
         return;
       }
       if(resp.ok && result.ok===true && result.intent_id){
