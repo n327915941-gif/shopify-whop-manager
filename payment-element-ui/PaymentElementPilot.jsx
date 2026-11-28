@@ -104,7 +104,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
     <BrandingElement/>
     </div>
     {!separateFields&&!cardReady&&cardLoadSlow&&!error&&<p role="status">Whop card fields have not reported ready. Check the linked merchant's card payment method or reload. No payment has been attempted.</p>}
-    <button className="pay" type="button" disabled={busy||disabledByParent}
+    <button className="pay" type="button" disabled={!payEnabled}
       onClick={()=>void submit()}>
       {busy?'Processing payment…':disabledByParent?'Payment unavailable':'Pay now'}
     </button>
@@ -123,8 +123,8 @@ export function PaymentElementPilot({
     return <p role="status">Payment methods are unavailable.</p>;
   // Production token submission is deliberately not connected to any public route.
   const finalVerified=verifiedAmountCents===amount&&typeof onConfirmationToken==='function';
-  return <CardRenderBoundary key={environment+':'+accountId}><WhopElements elements={elements} environment={environment}>
-    <Payments key={environment+':'+accountId} accountId={accountId}
+  return <CardRenderBoundary key={environment+':'+accountId+':'+amount}><WhopElements elements={elements} environment={environment}>
+    <Payments key={environment+':'+accountId+':'+amount} accountId={accountId}
       currency="usd" amount={amount} appearance={referenceAppearance}>
       <Fields finalVerified={finalVerified} amount={amount} separateFields={separateFields}
         checkoutBuyer={checkoutBuyer} disabledByParent={disabledByParent}
