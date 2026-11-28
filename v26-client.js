@@ -608,7 +608,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     };
     // Status polling is read-only and never retries a payment POST.
     const pollSettlement=async plan=>{
-      const deadline=Date.now()+45000;
+      const deadline=Date.now()+120000;
+      let paymentVerified=false;
       while(Date.now()<deadline){
         try{
           const url=new URL(location.href);
@@ -645,10 +646,16 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
               }
               return;
             }
-            if(result.state==='payment_verified')showProgress('Payment verified. Confirming your order…');
+            if(result.state==='payment_verified'&&result.payment_verified===true){paymentVerified=true;showProgress('Payment successful. Confirming your order…');}
           }else if(response.status===401)break;
         }catch{}
         await new Promise(resolve=>setTimeout(resolve,3000));
+      }
+      if(paymentVerified){
+        hideProgress();
+        setPaymentHint('Payment successful. Your order is being confirmed. Do not pay again.');
+        messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'payment_verified'});
+        return;
       }
       showPaymentOutcome('pending_timeout');
       messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'pending_timeout',parent_outcome_visible:true});
