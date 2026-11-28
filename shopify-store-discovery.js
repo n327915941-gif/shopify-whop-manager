@@ -1,5 +1,5 @@
-// Read-only Shopify identity lookup. Never return or store access tokens.
-export async function discoverShopifyStore(body,requestFetch=fetch,{internalToken=false}={}){
+// Identity lookup is read-only unless an explicitly confirmed save requests token creation.
+export async function discoverShopifyStore(body,requestFetch=fetch,{internalToken=false,createToken=false}={}){
   const domain=String(body?.domain||'').trim().toLowerCase();
   const clientId=typeof body?.client_id==='string'?body.client_id.trim():'';
   const secret=typeof body?.client_secret==='string'?body.client_secret.trim():'';
@@ -24,6 +24,8 @@ export async function discoverShopifyStore(body,requestFetch=fetch,{internalToke
     if(j.errors?.length||shop?.myshopifyDomain!==domain||typeof shop.name!=='string'||!shop.name.trim())return fail(0);
     const result={ok:true,shop:{name:shop.name.slice(0,160),domain},storefront_status:'manual_required'};
     let selectedToken=null;
+    let canCreate=false;
+    const compatibleToken=n=>{const scopes=new Set((Array.isArray(n?.accessScopes)?n.accessScopes:[]).map(x=>x?.handle));return typeof n?.accessToken==='string'&&n.accessToken.length>0&&n.accessToken.length<=500&&scopes.has('unauthenticated_write_checkouts')&&scopes.has('unauthenticated_read_product_listings');};
     try{
       const listing=await requestFetch('https://'+domain+'/admin/api/2026-10/graphql.json',{
         method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
@@ -32,16 +34,26 @@ export async function discoverShopifyStore(body,requestFetch=fetch,{internalToke
       if(listing.ok){
         const parsed=await listing.json(),connection=parsed?.data?.shop?.storefrontAccessTokens;
         if(!parsed.errors?.length&&connection?.pageInfo?.hasNextPage===false&&Array.isArray(connection.nodes)){
-          const compatible=connection.nodes.filter(n=>{
-            const scopes=new Set((Array.isArray(n.accessScopes)?n.accessScopes:[]).map(x=>x?.handle));
-            return typeof n.accessToken==='string'&&n.accessToken.length>0&&n.accessToken.length<=500&&
-              scopes.has('unauthenticated_write_checkouts')&&scopes.has('unauthenticated_read_product_listings');
-          });
+          const compatible=connection.nodes.filter(compatibleToken);
+          canCreate=connection.nodes.length===0;
           if(compatible.length===1){selectedToken=compatible[0].accessToken;result.storefront_status='available';}
           else if(compatible.length>1)result.storefront_status='multiple_tokens';
         }
       }
     }catch{/* identity succeeded; token lookup is optional and never leaks provider data */}
+    if(internalToken&&createToken&&canCreate&&!selectedToken){
+      try {
+        const created=await requestFetch('https://'+domain+'/admin/api/2026-10/graphql.json',{
+          method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+          headers:{'Content-Type':'application/json','X-Shopify-Access-Token':d.access_token},
+          body:JSON.stringify({query:'mutation ManagerCreateStorefrontToken($input: StorefrontAccessTokenInput!) { storefrontAccessTokenCreate(input:$input) { storefrontAccessToken { accessToken accessScopes { handle } } userErrors { field message } } }',variables:{input:{title:'Storefront Manager'}}})});
+        result.provider_http_status=created.status;
+        const data=created.ok?await created.json():null,payload=data?.data?.storefrontAccessTokenCreate;
+        if(!data?.errors?.length&&Array.isArray(payload?.userErrors)&&!payload.userErrors.length&&compatibleToken(payload.storefrontAccessToken)){
+          selectedToken=payload.storefrontAccessToken.accessToken;result.storefront_status='created';
+        }else result.storefront_status='creation_failed';
+      }catch{result.storefront_status='creation_unknown';}
+    }
     // The administrator-facing response contains status only. The selected token
     // can be used inside an explicitly confirmed new-store save, never as an API response.
     return {status:200,result,...(internalToken&&selectedToken?{internal_storefront_token:selectedToken}:{})};
