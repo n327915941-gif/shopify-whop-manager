@@ -2757,15 +2757,15 @@ export default {
           }
           if(body.prepare_intent===true){
             const prepared=await prepareProductionCheckoutIntent(env,{storeId:meta.store,store,profile:boundProfile,cart,quote:q,form});
-            if(!prepared.ok)return reply(prepared,prepared.status||409);
+            if(!prepared.ok)return reply({ok:false,stage:'intent',reason:prepared.reason||'INTENT_PREPARATION_FAILED',payment_attempted:false},prepared.status||409);
             if(!['quoted','variant_created'].includes(prepared.state)||!prepared.quote_proof)
-              return reply({ok:false,reason:'EXISTING_PAYMENT_REQUIRES_RECONCILIATION',payment_attempted:false},409);
+              return reply({ok:false,stage:'intent',reason:'EXISTING_PAYMENT_REQUIRES_RECONCILIATION',payment_attempted:false},409);
             const args={env,storeId:meta.store,store,profile:boundProfile,intentId:prepared.intent_id,quoteProof:prepared.quote_proof};
             const plan=await ensureBuyerProductionPlan(args);
-            if(!plan.ok)return reply(plan,plan.status||409);
+            if(!plan.ok)return reply({ok:false,stage:'plan',reason:plan.reason||'PLAN_PREPARATION_FAILED',payment_attempted:false},plan.status||409);
             const verified=await inspectProductionBuyerPlanReadiness({...args,cart,form});
             if(!verified.ok||verified.plan_id!==plan.variant_id||verified.amount_cents!==prepared.amount_cents)
-              return reply({ok:false,reason:verified.reason||'PRODUCTION_PLAN_MISMATCH',payment_attempted:false},409);
+              return reply({ok:false,stage:'readiness',reason:verified.reason||'PRODUCTION_PLAN_MISMATCH',payment_attempted:false},409);
             return reply({ok:true,production_payment_ready:true,state:'variant_created',intent_id:prepared.intent_id,
               amount_cents:verified.amount_cents,currency:'USD',quote_proof:prepared.quote_proof,payment_attempted:false,shopify_order_created:false});
           }
