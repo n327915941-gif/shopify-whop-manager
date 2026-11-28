@@ -3314,7 +3314,9 @@ export default {
         return reply({enabled:true,suggestions,source:geo?'geoapify':'photon'});
       }catch{return reply({error:'Address lookup unavailable'},502);}
     }
-    if (req.method !== 'GET') {
+    // Only these two authenticated onboarding write handlers continue to the admin router.
+    const onboardingWrite=req.method==='POST'&&['/admin/theme-compatibility','/admin/onboarding-storefront-token'].includes(u.pathname);
+    if (req.method !== 'GET'&&!onboardingWrite) {
       return reply({
         error: 'Method not allowed'
       },405);
