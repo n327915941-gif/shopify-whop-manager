@@ -42,7 +42,7 @@ async function readCheckoutPaymentStatus({env,storeId,store,profile,intentId,quo
     const created=paid&&r.state==='order_created'&&/^gid:\/\/shopify\/Order\/\d+$/.test(r.shopify_order_id||'');
     // A submitted payment may fail without ever emitting a successful receipt.
     // Read only the already-bound payment; never retry it or trust browser IDs.
-    let failure=null;
+    let failure=null,providerPaid=false;
     if(!paid&&r.state==='payment_confirmation_submitted'&&
        /^pay_[A-Za-z0-9]{1,100}$/.test(r.payment_id||'')&&
        /^plan_[A-Za-z0-9]{1,100}$/.test(r.variant_id||'')&&
@@ -59,6 +59,7 @@ async function readCheckoutPaymentStatus({env,storeId,store,profile,intentId,quo
             p.product_id===profile.product_id&&p.variant_id===r.variant_id&&
             usdPresentmentCents(p.presentment_total)===r.total_cents&&
             (!production||(p.sandbox!==true&&p.test!==true&&p.livemode!==false));
+          if(exact&&p.status==='paid'&&p.substatus==='succeeded'&&p.paid_at!=null)providerPaid=true;
           // "open / failed" is a failed attempt, not proof of final cancellation.
           // Keep the existing CAS lock even for reported failures.
           if(exact&&p.paid_at==null&&['open','void','uncollectible'].includes(p.status)&&
@@ -128,9 +129,9 @@ async function readCheckoutPaymentStatus({env,storeId,store,profile,intentId,quo
       new Set(r.items.map(x=>String(x.variantId))).size===r.items.length?
       r.items.map(x=>({variant_id:String(x.variantId),quantity:x.quantity})):null;
     return {ok:true,status:200,read_only:true,sandbox:!production,intent_id:intentId,
-      amount_cents:r.total_cents,currency:'USD',payment_verified:paid,
+      amount_cents:r.total_cents,currency:'USD',payment_verified:paid||providerPaid,
       shopify_order_created:created,
-      state:created?'order_created':paid?'payment_verified':
+      state:created?'order_created':(paid||providerPaid)?'payment_verified':
         failure?'payment_failed':r.payment_failure_reason?'review_required':'pending',
       ...(failure?{failure,automatic_retry_allowed:false}:r.payment_failure_reason?{failure:{
         stage:'whop_payment_create',
