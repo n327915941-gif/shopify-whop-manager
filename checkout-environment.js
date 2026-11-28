@@ -31,7 +31,7 @@ export function checkoutReleaseState(profile,store,env={}){
       if(!extra||typeof extra!=='object'||Array.isArray(extra))throw Error('Invalid release registry');
       if(store?.domain&&Object.hasOwn(extra,store.domain)){
         release=extra[store.domain];
-        writeEnabled=release?.order_write_enabled===true;
+        writeEnabled=release?.order_write_enabled===true&&env.WHOP_PRODUCTION_ORDER_WRITE_ENABLED==='true';
       }
     }
   }catch{}
