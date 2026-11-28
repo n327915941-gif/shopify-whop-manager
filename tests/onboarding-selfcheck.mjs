@@ -52,7 +52,7 @@ try{
  const assocRes=await worker.fetch(new Request(assocUrl,{headers}),env);
  assert.equal(assocRes.status,200);
  const association=await assocRes.json(),aStatus=Object.fromEntries(association.checks.map(x=>[x.key,x.state]));
- assert.equal(aStatus.association,'pass');assert.equal(aStatus.whop,'pass');
+ assert.equal(aStatus.association,'pass');assert.equal(association.whop_id,'whop_01');assert.equal(aStatus.whop,'pass');
  assert.equal(aStatus.store_enabled,'pending');assert.equal(aStatus.whop_enabled,'pending');
  assert.equal(aStatus.environment,'pending');assert.equal(aStatus.queue,'pending');assert.equal(aStatus.webhook,'manual');
  assert.equal(aStatus.isolation,'manual');assert.equal(association.read_only,true);
