@@ -19,12 +19,25 @@ export function checkoutReleaseState(profile,store,env={}){
   // A recorded approval reference is not independently verified by this code.
   // Leave the binding absent until the merchant's approved release is ready.
   let release=null;
-  try{release=JSON.parse(env.WHOP_PRODUCTION_RELEASE||'null');}catch{}
+  let writeEnabled=false;
+  try{
+    const legacy=JSON.parse(env.WHOP_PRODUCTION_RELEASE||'null');
+    const extra=JSON.parse(env.WHOP_PRODUCTION_RELEASES||'{}');
+    if(!extra||typeof extra!=='object'||Array.isArray(extra))throw Error('Invalid release registry');
+    // Preserve the legacy shop's exact configuration and global gate.
+    if(legacy?.shop===store?.domain){
+      release=legacy;
+      writeEnabled=env.WHOP_PRODUCTION_ORDER_WRITE_ENABLED==='true';
+    }else if(store?.domain&&Object.hasOwn(extra,store.domain)){
+      release=extra[store.domain];
+      writeEnabled=release?.order_write_enabled===true;
+    }
+  }catch{}
   const productionReady=environment==='production'&&profile?.enabled===true&&store?.enabled===true&&
     release?.enabled===true&&release.shop===store.domain&&release.account_id===profile.account_id&&
     release.product_id===profile.product_id&&release.profile===store.whop_profile&&
     typeof release.approval_reference==='string'&&release.approval_reference.trim().length>=8&&
-    env.WHOP_PRODUCTION_ORDER_WRITE_ENABLED==='true';
+    writeEnabled;
   return {environment,sandbox_ready:sandboxReady,production_checkout_enabled:productionReady,
     production_authorization_verified:false,production_release_configured:productionReady,
     reason:environment==='unclassified'?'EXPLICIT_ENVIRONMENT_REQUIRED':
