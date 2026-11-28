@@ -98,6 +98,16 @@
     data-checkout-preview="{{ block.settings.checkout_preview }}"
     hidden
   ></div>
+  <div
+    data-storefront-theme-compatibility
+    data-page-type="{{ request.page_type | escape }}"
+    data-theme-id="{{ theme.id | escape }}"
+    data-theme-name="{{ theme.name | escape }}"
+    data-design-mode="{{ request.design_mode }}"
+    data-debug="{{ block.settings.debug }}"
+    hidden
+  ></div>
+  <script src="{{ 'theme-compatibility.js' | asset_url }}" defer></script>
   {% if request.page_type == 'product' %}
     <script src="{{ 'product-buy-now.js' | asset_url }}" defer></script>
   {% endif %}
