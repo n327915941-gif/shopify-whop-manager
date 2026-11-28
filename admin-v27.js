@@ -1354,7 +1354,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          const repair=document.createElement('button');repair.type='button';repair.textContent='修复主题扩展';repair.style.marginTop='8px';repair.addEventListener('click',()=>{guide.open=true;guide.scrollIntoView({block:'nearest'});});item.append(repair);
          const deploy=document.createElement('p');deploy.textContent='如果应用嵌入列表没有 Storefront Manager，请先向当前店铺安装的应用发布主题扩展。发布需要该应用的独立 Shopify CLI 部署授权；不能使用其他应用的配置覆盖。';guide.prepend(deploy);
          const dev=document.createElement('a');dev.href='https://dev.shopify.com/dashboard';dev.target='_blank';dev.rel='noopener noreferrer';dev.textContent='前往应用版本与扩展发布';guide.append(dev);
-         item.append(guide);
+         const authorization=document.createElement('button');authorization.type='button';authorization.textContent='检测部署授权';
+         const authStatus=document.createElement('p');authStatus.setAttribute('role','status');
+         authorization.addEventListener('click',async()=>{if(!active())return;authorization.disabled=true;authStatus.textContent='正在检查 GitHub 部署连接…';try{const r=await fetch('/admin/shopify-deployment-authorization'+query,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(25000)});const d=await r.json();if(!active())return;authStatus.textContent=d.ok?'GitHub Actions 及 Secrets 公钥读取成功；写入和发布权限尚未验证。':('部署连接未通过：'+(d.reason||('Actions HTTP '+(d.actions_read?.http_status||'未知')+'；Secrets HTTP '+(d.secrets_public_key_read?.http_status||'未知'))));}catch{if(active())authStatus.textContent='部署连接检测失败。';}finally{if(active())authorization.disabled=false;}});
+         item.append(authorization,authStatus,guide);
        }
        if(kind==='shopify'&&c.key==='binding'&&c.state!=='pass'){
          const bind=document.createElement('button');bind.type='button';bind.textContent='配置关联';bind.addEventListener('click',()=>{onboardingDialog.close();$('v110Associations')?.scrollIntoView({block:'center'});});item.append(bind);
