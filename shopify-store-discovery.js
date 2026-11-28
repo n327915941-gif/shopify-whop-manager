@@ -128,7 +128,7 @@ export async function verifyStorefrontToken(domain,token,requestFetch=fetch){
 }
 
  // Explicit diagnostic only: create an empty isolated API cart, not a buyer cart or order.
- export async function verifyStorefrontCart(domain,token,requestFetch=fetch){
+export async function verifyStorefrontCart(domain,token,requestFetch=fetch){
    const base={verified:false,stage:'storefront_cart_verify',provider_http_status:null};
    if(!/^[a-z0-9-]+[.]myshopify[.]com$/.test(domain||'')||typeof token!=='string'||!token.trim())return {...base,reason:'invalid_probe_input'};
    try{
