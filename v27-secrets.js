@@ -186,6 +186,7 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   if(kind==='shopify' && Object.hasOwn(patch,'whop_profile')){
     const unbound=patch.whop_profile==='';
     if(unbound){
+      if(body.create===true&&patch.enabled===true)return {ok:false,status:400,result:{error:'未关联 Whop 的新店铺不能启用'}};
       patch.enabled=false;patch.whop_embed_test_enabled=false;patch.whop_embed_test_plan_id='';
       patch.enable_webhook_order_sync=false;patch.enable_order_import=false;
     }else{
