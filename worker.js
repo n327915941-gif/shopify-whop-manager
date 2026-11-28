@@ -3635,7 +3635,7 @@ export default {
       if(valid(store.storefront_access_token))return reply({error:'Token already configured; rerun self-check or update manually'},409);
       const found=await discoverShopifyStore(store,fetch,{internalToken:true,createToken:true});
       const token=found.internal_storefront_token;
-      if(found.status!==200||!token)return reply({error:'无法自动获取 Storefront Token；请检查应用 Storefront API 权限，或手动配置。',stage:found.result?.stage||null,storefront_status:found.result?.storefront_status||null,provider_http_status:found.result?.provider_http_status||null},422);
+      if(found.status!==200||!token)return reply({error:'无法自动获取 Storefront Token；请检查应用 Storefront API 权限，或手动配置。',stage:found.result?.stage||null,storefront_status:found.result?.storefront_status||null,provider_http_status:found.result?.provider_http_status||null,reason:found.result?.reason||null,missing_storefront_scopes:found.result?.missing_storefront_scopes||[]},422);
       try{
         const probe=await fetch('https://'+store.domain+'/api/2026-10/graphql.json',{method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),headers:{'Content-Type':'application/json','X-Shopify-Storefront-Access-Token':token},body:JSON.stringify({query:'query OnboardingStorefrontProbe { shop { name } products(first:1){nodes{id}} }'})});
         const data=probe.ok?await probe.json():null;
