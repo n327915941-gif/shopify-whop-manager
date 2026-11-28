@@ -189,6 +189,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   let busy = false;
   let paymentAttemptLocked=false;
   let paymentOutcomeVisible=false;
+  let presentExistingPayment=()=>{
+    setStatus('An existing payment needs verification. Do not pay again.','error');
+    setPaymentHint('Please contact the store to confirm the previous payment.','error');
+  };
   let pendingQuote = false;
   let lastQuote = null;
   let quoteSequence = 0;
@@ -663,6 +667,11 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'pending_timeout',parent_outcome_visible:true});
     };
     const messageFrame=data=>whopFrame.contentWindow?.postMessage(data,whopFrameOrigin);
+    presentExistingPayment=()=>{
+      freezeBuyerFields();
+      showPaymentOutcome('review_required');
+      messageFrame({kind:'shopify-whop-verified-amount-reset-v1',payment_locked:true});
+    };
     window.addEventListener('shopify-whop-token-plan-invalidated',()=>{
       verifiedTokenPlan=null;
       messageFrame({kind:'shopify-whop-verified-amount-reset-v1',
@@ -1123,9 +1132,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           const stage=['intent','plan','readiness','release'].includes(result.stage)?result.stage:'preparation';
           if(reason==='EXISTING_PAYMENT_REQUIRES_RECONCILIATION'){
             paymentAttemptLocked=true;
-            freezeBuyerFields();
-            showPaymentOutcome('review_required');
-            messageFrame({kind:'shopify-whop-verified-amount-reset-v1',payment_locked:true});
+            presentExistingPayment();
           }else{
             setStatus('Secure payment not available for this quote. Reference: '+stage+' / '+reason,'error');
             setPaymentHint('Payment is unavailable for the updated amount. Reference: '+stage+' / '+reason,'error');
