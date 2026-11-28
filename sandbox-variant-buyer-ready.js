@@ -136,7 +136,9 @@ async function inspectBuyerPlanReadiness({env,storeId,store,profile,intentId,car
       total:record.total_cents,handles,
       postal:form.zip||'',province:form.provinceCode||'',country:'US',
       ...(production?{environment:'production',profile:store.whop_profile,account_id:profile.account_id,product_id:profile.product_id}:{})});
-    if(quoteHash!==record.quote_hash)
+    const expectedHash=production&&record.retry_base_quote_hash===quoteHash&&/^ci_[a-f0-9]{56}$/.test(record.retry_previous_intent||'')?
+      await sha({base_quote_hash:quoteHash,previous_intent:record.retry_previous_intent}):quoteHash;
+    if(expectedHash!==record.quote_hash)
       return deny('BUYER_DETAILS_OR_SHIPPING_CHANGED');
     stage='whop';
     const variantResponse=await fetcher(

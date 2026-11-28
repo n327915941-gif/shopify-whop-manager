@@ -122,6 +122,8 @@ for(const environment of ['sandbox','production']){
  for(const patch of [{account_id:'biz_Other'},{variant_id:'plan_Other'},{product_id:'prod_Other'},{presentment_total:{amount:'1.00',currency:'usd'}},{status:'pending',substatus:'pending'},{status:'paid',substatus:'failed'},{paid_at:'2026-11-28T00:00:00Z'}]){
    const out=await run(patch);assert.equal(out.state,'pending');assert.equal(out.failure,undefined);
  }
+ const paid=await run({status:'paid',substatus:'succeeded',paid_at:'2026-11-28T00:00:00Z'});
+ assert.equal(paid.state,'payment_verified');assert.equal(paid.payment_verified,true);assert.equal(paid.shopify_order_created,false);assert.equal(paid.failure,undefined);
  if(production)assert.equal((await run({sandbox:true})).state,'pending');
  assert.ok(providerReads>=9);
 }
@@ -132,7 +134,7 @@ console.log('PASS both environments: verified failure status, cancellation, iden
 const {V26_CLIENT_SCRIPT}=await import('../v26-client.js');
 const extract=(a,b)=>{const i=V26_CLIENT_SCRIPT.indexOf(a),j=V26_CLIENT_SCRIPT.indexOf(b,i);assert.ok(i>=0&&j>i);return V26_CLIENT_SCRIPT.slice(i,j);};
 const freeze=extract('    const frozenFields=new Set();','    // Reconcile only purchased storefront lines');
-const outcome=extract('    const showPaymentOutcome=(state,failure)=>{','    // Status polling is read-only');
+const outcome=extract('    const showPaymentOutcome=(state,failure,retryAllowed=false)=>{','    // Status polling is read-only');
 const el=(disabled=false)=>({disabled,isConnected:true});
 const fields=[el(),el(),el(true)];
 let banner=null,progressHidden=0,focused=0;
@@ -144,15 +146,19 @@ const run=new Function('document','q','hideProgress','setStatus','setPaymentHint
  'let paymentOutcomeVisible=false;'+freeze+outcome+';return {freezeBuyerFields,showPaymentOutcome};');
 const ui=run(documentFixture,query,()=>progressHidden++,()=>{},()=>{});
 ui.freezeBuyerFields();assert.ok(fields.every(x=>x.disabled));
+ui.showPaymentOutcome('payment_verified');assert.ok(fields.every(x=>x.disabled));
+assert.equal(banner.children[0].textContent,'Payment successful');assert.match(banner.style.cssText,/#15803d/);
 ui.showPaymentOutcome('pending_timeout');assert.ok(fields.every(x=>x.disabled));
 ui.showPaymentOutcome('payment_failed');assert.equal(fields[0].disabled,false);assert.equal(fields[1].disabled,false);assert.equal(fields[2].disabled,true);
-assert.equal(banner.children[0].textContent,'Payment unsuccessful');assert.equal(progressHidden,2);assert.equal(focused,2);
+assert.equal(banner.children[0].textContent,'Payment unsuccessful');assert.equal(progressHidden,3);assert.equal(focused,3);
 ui.showPaymentOutcome('payment_failed',{decline_code:'insufficient_funds'});
 assert.equal(banner.children[0].textContent,'Insufficient funds');
 assert.match(banner.children[1].textContent,/sufficient funds/);
 assert.match(banner.children[2].textContent,/insufficient_funds/);
 ui.showPaymentOutcome('payment_failed',{decline_code:'suspected_fraud'});
 assert.equal(banner.children[0].textContent,'Payment unsuccessful');
+ui.showPaymentOutcome('payment_failed',{terminal_uncollected:true},true);
+assert.match(banner.children[1].textContent,/not collected/);
 assert.match(V26_CLIENT_SCRIPT,/if\(\s*quoteOnly\s*\|\|\s*paymentAttemptLocked\s*\|\|\s*prepare\.disabled\s*\|\|\s*!lastQuote\?\.payment_reconciliation_ready\s*\)\s*return;/);
 assert.match(V26_CLIENT_SCRIPT,/tokenAttempted\|\|tokenInFlight/);
 console.log('PASS failed-payment form restoration, single accessible outcome and retained payment lock; unknown outcomes remain frozen');

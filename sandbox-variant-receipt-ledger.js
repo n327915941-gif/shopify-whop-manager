@@ -45,7 +45,7 @@ async function getWhop(profile,type,id,fetcher,environment){
   return response.json();
 }
 async function admitCheckoutVariantReceipt(
-  {env={},storeId,store,profile,intentId,paymentId},fetcher,environment
+  {env={},storeId,store,profile,intentId,paymentId,diagnosticOnly=false},fetcher,environment
 ){
   const production=environment==='production';
   const reject=(status,reason,extra={})=>denied(status,reason,{sandbox:!production,...extra});
@@ -111,6 +111,7 @@ async function admitCheckoutVariantReceipt(
       return reject(409,'SANDBOX_RECEIPT_EVIDENCE_REJECTED',{
         blockers:evidence.blockers,read_only:true
       });
+    if(diagnosticOnly)return {ok:true,status:200,read_only:true,state:record.state,intent_id:intentId,payment_id:paymentId,amount_cents:evidence.amount_cents,receipt_recorded:false,shopify_order_created:false};
     stage='shopify_cas';
     const next={...record,state:'variant_payment_verified',payment_id:paymentId,
       payment_verified_at:Math.floor(Date.now()/1000),

@@ -2785,6 +2785,32 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    dynamicReceiptButton.before(receiptActions);
    receiptActions.append(variantPaymentButton,dynamicReceiptButton);
  }
+ const prodRecovery=document.createElement('div');
+ prodRecovery.style.cssText='padding:12px;border:1px solid #dce3ed;border-radius:8px;margin:12px 0';
+ prodRecovery.innerHTML='<h3>Production 正式付款与订单恢复</h3><p>仅核验已有付款，不会扣款。正式订单恢复使用原始 Shopify 结账记录。</p>'+
+   '<label>正式店铺 <select id="v165store" style="min-width:220px"></select></label> '+
+   '<label>付款 ID <input id="v165payment" placeholder="pay_..." autocomplete="off"></label> '+
+   '<button type="button" id="v165diagnose">正式订单同步诊断</button> '+
+   '<button type="button" id="v165recover" disabled>核验并恢复已付款订单</button>'+
+   '<pre id="v165result" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>';
+ lab.prepend(prodRecovery);
+ const prodSelect=$('v165store'),prodPay=$('v165payment'),prodResult=$('v165result'),prodRecover=$('v165recover');
+ let verifiedRecovery=null;
+ const clearRecovery=()=>{verifiedRecovery=null;prodRecover.disabled=true;};
+ prodSelect.addEventListener('change',clearRecovery);prodPay.addEventListener('input',clearRecovery);
+ const runRecovery=async action=>{
+   const store=prodSelect.value,payment=prodPay.value.trim(),b=$('v165diagnose');
+   if(!store||!/^pay_[A-Za-z0-9]{1,100}$/.test(payment)){prodResult.textContent='请选择正式店铺并填写有效付款 ID。';return;}
+   if(action==='recover'&&(!verifiedRecovery||verifiedRecovery.store!==store||verifiedRecovery.payment!==payment||!confirm('恢复此笔已付款 Shopify 订单？不会再次扣款。')))return;
+   clearRecovery();b.disabled=true;prodResult.textContent='正在核验…';
+   try{
+     const response=await fetch('/admin/production-order-recovery',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},body:JSON.stringify({store_id:store,payment_id:payment,action,confirm:action==='recover'?payment:null})});
+     const data=await response.json();prodResult.textContent=JSON.stringify(data,null,2);
+     if(action==='diagnose'&&response.ok&&data.ok===true&&data.shopify_order_created!==true&&prodSelect.value===store&&prodPay.value.trim()===payment){verifiedRecovery={store,payment};prodRecover.disabled=false;}
+   }catch{prodResult.textContent='请求结果未确认，请先重新运行只读诊断。';}finally{b.disabled=false;}
+ };
+ $('v165diagnose').addEventListener('click',()=>void runRecovery('diagnose'));
+ prodRecover.addEventListener('click',()=>void runRecovery('recover'));
  const storePick=$('v100store'),paymentInput=$('v100payment'),
    createBtn=$('v100create'),resultBox=$('v100result');
  let allowedPayment='';
@@ -2800,6 +2826,15 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        headers:{Authorization:'Bearer '+getToken()},cache:'no-store'});
      if(res&&!res.ok)throw Error();
      const data=res?await res.json():snapshot;
+     clearRecovery();
+     const previousProd=prodSelect.value;prodSelect.replaceChildren();
+     const production=new Set((data.whops||[]).filter(w=>w.sandbox===false&&w.enabled===true).map(w=>w.id));
+     for(const st of data.stores||[]){
+       if(st.enabled!==true||!production.has(st.whop_profile))continue;
+       const opt=document.createElement('option');opt.value=st.id;opt.textContent=(st.name||st.id)+' · '+st.domain;prodSelect.append(opt);
+     }
+     if(previousProd&&Array.from(prodSelect.options).some(o=>o.value===previousProd))prodSelect.value=previousProd;
+     prodResult.textContent=prodSelect.options.length?'请选择正式店铺并填写 pay_ ID。':'暂无已启用正式关联店铺。';
      const sandbox=new Set((data.whops||[]).filter(w=>w.sandbox===true).map(w=>w.id));
      for(const s of data.stores||[]){
        if(s.enabled!==true || !sandbox.has(s.whop_profile))continue;

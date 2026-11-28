@@ -1,3 +1,4 @@
+import {readProductionPaymentStatus} from './sandbox-payment-status.js';
 import {checkoutReleaseState} from './checkout-environment.js';
 import {sealCheckoutCustomer} from './checkout-customer.js';
 import {issueSandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
@@ -168,12 +169,32 @@ async function persistCheckoutIntent(env,args,fetcher,environment){
   const production=environment==='production';
   const built=await buildCheckoutIntentRecord(env,args,environment);
   if(!built.ok)return built;
-  const {key,record,orderWrite,taxEvidence,discountEvidence,now}=built;
-  const {quote_hash:quoteHash,total_cents:total,tax_cents:tax,discount_cents:discount}=record;
+  let {key,record}=built;
+  const {orderWrite,taxEvidence,discountEvidence,now}=built;
+  const {total_cents:total,tax_cents:tax,discount_cents:discount}=record;
+  let quoteHash=record.quote_hash;
   try{
-    const current=await shopifyAdmin(store,
-      'query{shop{id metafield(namespace:"whop_checkout",key:"'+key+'"){value compareDigest}}}',{},fetcher);
-    const shop=current.shop;
+    const read=async()=> (await shopifyAdmin(store,
+      'query{shop{id metafield(namespace:"whop_checkout",key:"'+key+'"){value compareDigest}}}',{},fetcher)).shop;
+    let shop=await read();
+    // Deterministic successor: concurrent requests converge on one CAS-created intent.
+    // Only an independently verified terminal, uncollected payment may advance.
+    if(production){
+      const baseHash=quoteHash;
+      for(let attempt=0;shop?.metafield&&attempt<5;attempt++){
+        const previous=JSON.parse(shop.metafield.value);
+        if(previous?.state!=='payment_confirmation_submitted')break;
+        const status=await readProductionPaymentStatus({env,storeId,store,profile,intentId:key,
+          quoteProof:await issueSandboxBuyerQuoteProof(env,storeId,quoteHash,now)},fetcher,now);
+        if(status.ok!==true||status.state!=='payment_failed'||status.failure?.terminal_uncollected!==true)break;
+        const parent=key;
+        quoteHash=await sha({base_quote_hash:baseHash,previous_intent:parent});
+        key='ci_'+quoteHash.slice(0,56);
+        record={...record,quote_hash:quoteHash,retry_base_quote_hash:baseHash,retry_previous_intent:parent,
+          sealed_customer:await sealCheckoutCustomer(env,quoteHash,args.form)};
+        shop=await read();
+      }
+    }
     if(!shop?.id)throw Error('SHOPIFY_SHOP_ID_MISSING');
     if(shop.metafield){
       let existing;

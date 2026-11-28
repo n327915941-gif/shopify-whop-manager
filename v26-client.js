@@ -559,12 +559,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     };
     // Single prominent buyer-facing outcome. Restore editable details only
     // when the exact provider payment reports a failure. Never unlock payment.
-    const showPaymentOutcome=(state,failure)=>{
+    const showPaymentOutcome=(state,failure,retryAllowed=false)=>{
       hideProgress();
       paymentOutcomeVisible=true;
       setStatus('');setPaymentHint('');
       if(state==='payment_failed')restoreBuyerFields();
       const messages={
+        payment_verified:['Payment successful','Your payment has been confirmed. Your order is being processed. Do not pay again.'],
         payment_failed:['Payment unsuccessful','Whop reported that this payment was unsuccessful. No order has been confirmed. You may edit your delivery and billing details. Contact the store to verify the payment before making another attempt.'],
         review_required:['Payment needs review','We could not confirm the payment outcome. Please contact the store. Do not submit another payment.'],
         pending_timeout:['Payment confirmation pending','Your payment may still be processing. Please contact the store to check its status. Do not pay again.']
@@ -587,13 +588,15 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         const [specificTitle,specificBody]=declines[failure.decline_code];
         title=specificTitle;body=specificBody+' No order has been confirmed. You may change your delivery or billing details. Contact the store to verify the payment before making another attempt.';
       }
+      if(retryAllowed)body='This payment was not collected. You can change your card and pay again without re-entering your address.';
       let banner=q('#checkout-payment-outcome');
       if(!banner){
         banner=document.createElement('div');banner.id='checkout-payment-outcome';banner.setAttribute('role','alert');banner.tabIndex=-1;
-        banner.style.cssText='box-sizing:border-box;border:1px solid #d92d20;border-left:4px solid #b42318;background:#fff3f2;color:#842029;border-radius:8px;padding:14px 16px;margin:12px 0 16px;font:14px/1.55 system-ui,sans-serif;overflow-wrap:anywhere';
         q('#whop-card-brands')?.before(banner);
         if(!banner.isConnected)whopFrame.parentElement.before(banner);
       }
+      const palette=state==='payment_verified'?'border:1px solid #15803d;border-left:4px solid #15803d;background:#f0fdf4;color:#166534':'border:1px solid #d92d20;border-left:4px solid #b42318;background:#fff3f2;color:#842029';
+      banner.style.cssText='box-sizing:border-box;'+palette+';border-radius:8px;padding:14px 16px;margin:12px 0 16px;font:14px/1.55 system-ui,sans-serif;overflow-wrap:anywhere';
       const heading=document.createElement('strong');heading.style.cssText='display:block;font-size:16px;margin:0 0 5px';heading.textContent=title;
       const detail=document.createElement('div');detail.textContent=body;
       banner.replaceChildren(heading,detail);
@@ -607,7 +610,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     };
     // Status polling is read-only and never retries a payment POST.
     const pollSettlement=async plan=>{
-      const deadline=Date.now()+45000;
+      const deadline=Date.now()+120000;
+      let paymentVerified=false;
       while(Date.now()<deadline){
         try{
           const url=new URL(location.href);
@@ -631,13 +635,29 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
                 showReceipt({...result,cart_updated:cartUpdated,direct_buy_now:directBuyNow});
               }
               if(result.state==='order_created')hideProgress();
-              else showPaymentOutcome(result.state,result.failure);
+              else {
+                const retryAllowed=productionToken&&result.state==='payment_failed'&&result.failure?.terminal_uncollected===true&&result.payment_verified===false&&result.shopify_order_created===false;
+                showPaymentOutcome(result.state,result.failure,retryAllowed);
+                if(retryAllowed){
+                  tokenAttempted=false;tokenInFlight=false;paymentAttemptLocked=false;
+                  verifiedTokenPlan=null;lastAutoPreparedQuoteKey=null;
+                  messageFrame({kind:'shopify-whop-verified-amount-reset-v1',payment_locked:false});
+                  sendWhopBilling(true);
+                  invalidateQuote();void quote();
+                }
+              }
               return;
             }
-            if(result.state==='payment_verified')showProgress('Payment verified. Confirming your order…');
+            if(result.state==='payment_verified'&&result.payment_verified===true&&!paymentVerified){paymentVerified=true;showPaymentOutcome('payment_verified');}
           }else if(response.status===401)break;
         }catch{}
         await new Promise(resolve=>setTimeout(resolve,3000));
+      }
+      if(paymentVerified){
+        hideProgress();
+        showPaymentOutcome('payment_verified');
+        messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'payment_verified'});
+        return;
       }
       showPaymentOutcome('pending_timeout');
       messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'pending_timeout',parent_outcome_visible:true});

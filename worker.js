@@ -3049,6 +3049,27 @@ export default {
     }
     // Explicit admin-only receipt reconciliation: provider GETs + one
     // Shopify CAS write. No payment capture, orderCreate or queue submission.
+    if(u.pathname==='/admin/production-order-recovery'&&req.method==='POST'){
+      if(!await authorized(req,env))return reply({ok:false,reason:'UNAUTHORIZED'},401);
+      let body;
+      try{const raw=await req.text();if(raw.length>1000)throw Error('size');body=JSON.parse(raw);}catch{return reply({ok:false,reason:'INVALID_REQUEST'},400);}
+      const storeId=String(body?.store_id||''),paymentId=String(body?.payment_id||'');
+      const action=body?.action;
+      if(!/^[A-Za-z0-9_-]{1,64}$/.test(storeId)||!/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId)||!['diagnose','recover'].includes(action))
+        return reply({ok:false,reason:'INVALID_REQUEST'},400);
+      const cfg=config(env),store=cfg.stores[storeId],profile=cfg.whops[store?.whop_profile];
+      if(!store?.enabled||profile?.sandbox!==false||!profile.enabled)return reply({ok:false,reason:'ACTIVE_PRODUCTION_BINDING_REQUIRED'},409);
+      if(action==='recover'&&(body.confirm!==paymentId||!productionPaymentReleaseReady(store,profile,env)))
+        return reply({ok:false,reason:'PRODUCTION_RECOVERY_CONFIRMATION_OR_RELEASE_REQUIRED'},409);
+      const args={config:cfg,env,profileId:store.whop_profile,paymentId,accountId:profile.account_id,expectedStoreId:storeId};
+      const diagnostic=await processProductionVariantWebhookReceipt({...args,diagnosticOnly:true},fetch,admitProductionVariantReceipt);
+      if(action==='diagnose'||!diagnostic.ok||diagnostic.shopify_order_created)return reply({...diagnostic,payment_attempted:false},diagnostic.ok?200:409);
+      const admitted=await processProductionVariantWebhookReceipt(args,fetch,admitProductionVariantReceipt);
+      if(!admitted.ok||admitted.store_id!==storeId||admitted.intent_id!==diagnostic.intent_id)
+        return reply({...admitted,payment_attempted:false},409);
+      const order=await createProductionShopifyOrder({env,storeId,store,profile,intentId:admitted.intent_id,paymentId});
+      return reply({ok:order.ok===true,reason:order.reason||null,stage:order.stage||null,shopify_order_created:order.shopify_order_created===true,manual_reconciliation_required:order.manual_reconciliation_required===true,payment_attempted:false},order.ok?200:409);
+    }
     if(u.pathname==='/admin/sandbox-variant-receipt-admit' && req.method==='POST'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
       let body;
