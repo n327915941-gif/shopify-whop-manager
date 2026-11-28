@@ -794,7 +794,7 @@ function renderLinks(d) {
   $('summary').textContent =
     'Shopify 店铺 ' + d.stores.length +
     ' 个 | Whop 账户 ' + d.whops.length +
-    ' 个 | 配置关联 ' + d.stores.length + ' 条';
+    ' 个 | 配置关联 ' + d.stores.filter(s=>d.whops.some(w=>w.id===s.whop_profile)).length + ' 条';
   for (const s of d.stores) {
     const w = d.whops.find(
       x => x.id === s.whop_profile
@@ -802,11 +802,13 @@ function renderLinks(d) {
     const row = document.createElement('article');
     row.textContent =
       s.id + ' | ' + s.domain +
-      ' → ' + s.whop_profile +
-      ' | ' + (w?.name || '未知账户') +
+      ' → ' + (s.whop_profile || '暂未关联') +
+      ' | ' + (w?.name || (s.whop_profile?'未知账户':'未选择 Whop')) +
       ' | ' +
       (
-        !w
+        !s.whop_profile
+          ? '暂未关联'
+          : !w
           ? '关联账户不存在'
           : !s.enabled
             ? '店铺已停用'
@@ -1524,7 +1526,7 @@ renderLinks = function(d) {
   for (const [label,count] of [
     ['Shopify 店铺',d.stores.length],
     ['Whop 账户',d.whops.length],
-    ['配置关联',d.stores.length]
+    ['配置关联',d.stores.filter(s=>d.whops.some(w=>w.id===s.whop_profile)).length]
   ]) {
     const m = el('span',undefined,'metric');
     m.append(
@@ -1550,11 +1552,11 @@ renderLinks = function(d) {
     );
     b.append(
       el('span','▣ Whop','whopicon'),
-      el('strong',s.whop_profile),
-      el('small',w?.name || '未知账户'),
+      el('strong',s.whop_profile || '暂未关联'),
+      el('small',w?.name || (s.whop_profile?'未知账户':'未选择 Whop')),
       el(
         'small',
-        w?.enabled ? '已启用' : '未启用或不存在'
+        !s.whop_profile?'暂未关联':w?.enabled ? '已启用' : '未启用或不存在'
       )
     );
     pair.append(
