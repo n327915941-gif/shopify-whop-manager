@@ -137,6 +137,8 @@ try{
  assert.equal(await page.locator('#v108WhopManual').isVisible(),true);
  assert.equal(await page.locator('#v108Inputs input[data-field="api_key"]').getAttribute('type'),'password');
  assert.equal(await page.locator('#v108Add').isDisabled(),true);
+ assert.equal(await page.locator('#v108Environment').inputValue(),'production');
+ await page.locator('#v108Environment').selectOption('sandbox');
  await page.route('**/admin/credentials/whop-discover',async route=>{
    const body=route.request().postDataJSON();
    assert.equal(body.environment,'sandbox');
