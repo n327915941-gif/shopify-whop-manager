@@ -36,6 +36,7 @@ export async function discoverShopifyStore(body,requestFetch=fetch,{internalToke
         if(!parsed.errors?.length&&connection?.pageInfo?.hasNextPage===false&&Array.isArray(connection.nodes)){
           const compatible=connection.nodes.filter(compatibleToken);
           canCreate=connection.nodes.length===0;
+          if(canCreate)result.storefront_status='creation_available';
           if(compatible.length===1){selectedToken=compatible[0].accessToken;result.storefront_status='available';}
           else if(compatible.length>1)result.storefront_status='multiple_tokens';
         }
