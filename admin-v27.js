@@ -1154,7 +1154,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    whop:[['api_key','Sandbox / 正式 API Key'],['webhook_secret','Webhook Signing Secret'],['account_id','Whop 官方 Account ID (自动获取)'],['product_id','Product ID (自动获取)'],
      ['embed_test_plan_id','测试 Plan（可选）']],
    shopify:[['domain','myshopify.com 域名'],['client_id','Shopify Client ID'],
-     ['client_secret','Client Secret'],['storefront_access_token','Storefront API Access Token（可选）'],['whop_profile','绑定的 Whop 收款账户']]
+     ['client_secret','Client Secret'],['deployment_token','Shopify 部署 Token（Service Account Token，可选）'],['whop_profile','绑定的 Whop 收款账户']]
  };
  const whopPermissionGroups=[['Checkout configurations',['Read checkout configurations','Create checkout configurations']],['Company',['Read company balance','Read business information']],['Members',['Read members']],['Payments',['Read payments','Charge payments','Read changes to payments']],['Plans',['Read plans','Create plans']],['Products',['Read products','Create products','Update products']]];
  function whopPermissionGuide(){
@@ -1165,6 +1165,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    const copy=document.createElement('button');copy.type='button';copy.textContent='复制 13 项权限清单';copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(whopPermissionGroups.flatMap(x=>x[1]).join(String.fromCharCode(10)));v114Toast('权限清单已复制');}catch{v114Toast('复制失败，请手动复制','error');}});d.append(copy);return d;
  }
  const v135Help={
+    deployment_token:['部署 Token 从哪里获取？','Shopify Settings → Security → Organization service account → Access token。用于应用及主题扩展发布；可留空，之后在自检补充。Storefront Token 由程序自动处理。'],
    id:['内部编号从哪里来？','这是你自己创建的管理编号，不需要在 Shopify 或 Whop 查找。Whop 可用 whop_sandbox_02，Shopify 可用 store_02；同类型不能重复。'],
    account_id:['如何获取 Whop biz_ Account ID？','进入对应环境的 Whop 后台（Sandbox 与正式环境分开）→ 切换正确公司 → Developer / API 设置或公司详情，找到 Company / Account ID（以 biz_ 开头）。必须与创建 API Key 的公司一致。'],
    product_id:['如何获取 Whop Product ID？','Whop 对应环境 → Products → 进入要用于结账的产品 → 查找 Product ID（prod_ 开头）。不要把 Plan ID（plan_）填在这里。'],
@@ -1209,16 +1210,16 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    if($('v108Kind').value==='shopify'){
      const domain=root.querySelector('input[data-field="domain"]'),client=root.querySelector('input[data-field="client_id"]'),secret=root.querySelector('input[data-field="client_secret"]');
      const bound=root.querySelector('input[data-field="whop_profile"]');
-     const storefront=root.querySelector('input[data-field="storefront_access_token"]');
+     const storefront=root.querySelector('input[data-field="deployment_token"]');
      const tokenLabel=storefront.closest('label');
      const tokenHelp=tokenLabel.nextElementSibling;
-     const tokenNote=document.createElement('p');tokenNote.id='v108StorefrontStatus';tokenNote.style.gridColumn='1/-1';tokenNote.textContent='Storefront API 令牌：首次接入自动检测；也可直接手动填写。';tokenLabel.before(tokenNote);tokenLabel.hidden=false;storefront.placeholder='可选：填写已有 Storefront API Token';v108Required(tokenLabel,storefront,false);
+     const tokenNote=document.createElement('p');tokenNote.id='v108StorefrontStatus';tokenNote.style.gridColumn='1/-1';tokenNote.textContent='Storefront API 令牌由程序自动获取或创建，无需手动填写。';tokenLabel.before(tokenNote);tokenLabel.hidden=false;storefront.placeholder='可选：填写 Service Account Access Token';v108Required(tokenLabel,storefront,false);
      const pick=document.createElement('select');pick.id='v108WhopBinding';pick.setAttribute('aria-label','选择已有 Whop 账户');
      const populate=()=>{const selected=bound.value;pick.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='暂不绑定（可稍后关联）';pick.append(blank);for(const entry of inventory?.whops||[]){const o=document.createElement('option');o.value=entry.id;o.textContent=(entry.name||entry.id)+' · '+entry.id;pick.append(o);}pick.value=selected;bound.value=pick.value;};
      populate();bound.type='hidden';bound.before(pick);v108Required(bound.closest('label'),pick,false);pick.addEventListener('change',()=>{bound.value=pick.value;});
      const area=document.createElement('div');area.style.gridColumn='1/-1';const button=document.createElement('button');button.type='button';button.id='v108ShopifyDiscover';button.textContent='自动读取店铺资料';const status=document.createElement('p');status.setAttribute('role','status');area.append(button,status);root.append(area);
-     let rev=0,autoName='',autoId='';for(const input of [domain,client,secret])input.addEventListener('input',()=>{rev++;button.disabled=false;status.textContent='';tokenLabel.hidden=false;v108Required(tokenLabel,storefront,false);tokenNote.textContent='Storefront API 令牌：可选，留空可在一键自检中补充。';root.dataset.storefrontAuto='';if($('v108Name').value===autoName)$('v108Name').value='';if($('v108Id').value===autoId)$('v108Id').value='';autoName='';autoId='';});
-     button.addEventListener('click',async()=>{const current=++rev,token=getToken(),payload={domain:domain.value.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/+$/,''),client_id:client.value.trim(),client_secret:secret.value.trim()};domain.value=payload.domain;if(!payload.domain||!payload.client_id||!payload.client_secret){status.textContent='请填写域名及应用凭证';return;}button.disabled=true;status.textContent='正在读取店铺资料…';const active=()=>current===rev&&button.isConnected&&token===getToken()&&!$('accounts').hidden;try{const r=await fetch('/admin/credentials/shopify-discover',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!active())return;if(!r.ok||!d.ok){status.textContent='读取失败 HTTP '+r.status+'；'+(d.error==='Unauthorized'?'请重新登录管理后台。':'请检查应用安装及认证，'+(d.provider_http_status?'Shopify HTTP '+d.provider_http_status:'未取得上游状态')+'。');return;}if(!$('v108Name').value.trim())$('v108Name').value=autoName=d.shop.name;if(!$('v108Id').value.trim())$('v108Id').value=autoId='store_'+d.shop.domain.split('.')[0].slice(0,50);const available=['available','creation_available'].includes(d.storefront_status)&&!storefront.value.trim();root.dataset.storefrontAuto=available?'true':'';tokenLabel.hidden=false;v108Required(tokenLabel,storefront,false);tokenNote.textContent=available?(d.storefront_status==='creation_available'?'Storefront API 令牌：保存时自动尝试创建。':'Storefront API 令牌：已找到匹配令牌，将在首次保存时从服务端重新读取并保存（不回显）。'):'Storefront API 令牌：可手动填写；留空可保存后在一键自检补充。';status.textContent='店铺已识别：'+d.shop.name+' · '+$('v108Id').value+'。请确认后保存。';}catch{if(active())status.textContent='读取失败，可手动填写。';}finally{if(active())button.disabled=false;}});
+     let rev=0,autoName='',autoId='';for(const input of [domain,client,secret])input.addEventListener('input',()=>{rev++;button.disabled=false;status.textContent='';tokenLabel.hidden=false;v108Required(tokenLabel,storefront,false);tokenNote.textContent='Storefront API 令牌由程序自动获取或创建，无需手动填写。';root.dataset.storefrontAuto='';if($('v108Name').value===autoName)$('v108Name').value='';if($('v108Id').value===autoId)$('v108Id').value='';autoName='';autoId='';});
+     button.addEventListener('click',async()=>{const current=++rev,token=getToken(),payload={domain:domain.value.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/+$/,''),client_id:client.value.trim(),client_secret:secret.value.trim()};domain.value=payload.domain;if(!payload.domain||!payload.client_id||!payload.client_secret){status.textContent='请填写域名及应用凭证';return;}button.disabled=true;status.textContent='正在读取店铺资料…';const active=()=>current===rev&&button.isConnected&&token===getToken()&&!$('accounts').hidden;try{const r=await fetch('/admin/credentials/shopify-discover',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!active())return;if(!r.ok||!d.ok){status.textContent='读取失败 HTTP '+r.status+'；'+(d.error==='Unauthorized'?'请重新登录管理后台。':'请检查应用安装及认证，'+(d.provider_http_status?'Shopify HTTP '+d.provider_http_status:'未取得上游状态')+'。');return;}if(!$('v108Name').value.trim())$('v108Name').value=autoName=d.shop.name;if(!$('v108Id').value.trim())$('v108Id').value=autoId='store_'+d.shop.domain.split('.')[0].slice(0,50);const available=['available','creation_available'].includes(d.storefront_status);root.dataset.storefrontAuto=available?'true':'';tokenLabel.hidden=false;v108Required(tokenLabel,storefront,false);tokenNote.textContent=available?(d.storefront_status==='creation_available'?'Storefront API 令牌：保存时自动尝试创建。':'Storefront API 令牌：已找到匹配令牌，将在首次保存时从服务端重新读取并保存（不回显）。'):'Storefront API 令牌：待自动处理；若权限不足，请在自检中修复。';status.textContent='店铺已识别：'+d.shop.name+' · '+$('v108Id').value+'。请确认后保存。';}catch{if(active())status.textContent='读取失败，可手动填写。';}finally{if(active())button.disabled=false;}});
    }
    if($('v108Kind').value==='whop'){
      const label=document.createElement('label');
@@ -1332,7 +1333,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          const hint=document.createElement('div');hint.textContent='打开 new-Whop Checkout 应用（如有 Open app 请点击），若出现 Update data access，请核对权限后点击 Update，再返回重新自检。';
          approval.append(link,hint);item.append(approval);
        }
-       if(c.key==='storefront'&&c.state==='pending'){
+       if(c.key==='storefront'&&c.state!=='pass'){
          const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px';
          const repair=document.createElement('button');repair.type='button';repair.textContent='自动获取 Token';
          const manual=document.createElement('details');const label=document.createElement('summary');label.textContent='手动配置 / 权限引导';manual.append(label);
@@ -1397,7 +1398,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          const deployToken=document.createElement('input');deployToken.type='password';deployToken.style.cssText='display:block!important;width:100%;box-sizing:border-box';deployToken.autocomplete='off';deployToken.maxLength=3000;deployToken.placeholder='粘贴当前 Shopify 应用的部署令牌';tokenLabel.append(deployToken);
          const saveToken=document.createElement('button');saveToken.type='button';saveToken.textContent='安全保存部署 Token';
          const tokenStatus=document.createElement('p');tokenStatus.setAttribute('role','status');tokenStatus.textContent='正在检查保存状态…';
-         const readSaved=async()=>{try{const response=await fetch('/admin/shopify-deployment-token'+query,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(10000)});const d=await response.json();if(!active())return false;if(!response.ok){tokenStatus.textContent='无法确认保存状态 HTTP '+response.status;return false;}tokenStatus.textContent=d.configured?'已配置加密部署 Token；尚未验证 Shopify 发布授权。':'尚未配置部署 Token。';return d.configured===true;}catch{if(active())tokenStatus.textContent='无法读取部署 Token 状态。';return false;}};
+         const readSaved=async()=>{try{const response=await fetch('/admin/shopify-deployment-token'+query,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(10000)});const d=await response.json();if(!active())return false;if(!response.ok){tokenStatus.textContent='无法确认保存状态 HTTP '+response.status;return false;}tokenLabel.style.display=d.configured?'none':'';saveToken.style.display=d.configured?'none':'';tokenStatus.textContent=d.configured?'已配置加密部署 Token；直接使用已保存凭证进行授权验证。':'尚未配置部署 Token。';return d.configured===true;}catch{if(active())tokenStatus.textContent='无法读取部署 Token 状态。';return false;}};
          saveToken.addEventListener('click',async()=>{if(!active())return;const value=deployToken.value.trim();if(!value){tokenStatus.textContent='请填写部署 Token。';return;}if(!window.confirm('为当前店铺对应的 Shopify 应用保存或更新部署 Token？不会自动发布应用。'))return;saveToken.disabled=true;tokenStatus.textContent='正在加密保存…';try{const response=await fetch('/admin/shopify-deployment-token'+query,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({confirm:id,token:value}),signal:AbortSignal.timeout(60000)});const d=await response.json();if(!active())return;if(!response.ok||!d.success){tokenStatus.textContent='保存未确认：'+(d.error||response.status)+(d.reason?' ['+d.reason+']':'')+(d.provider_http_status?' HTTP '+d.provider_http_status:'')+(d.provider_error_codes?.length?'；Cloudflare 错误码 '+d.provider_error_codes.join(', '):'');return;}deployToken.value='';tokenStatus.textContent='Cloudflare 已接受加密保存，等待配置生效。';for(const delay of [0,1000,2000,4000,8000]){if(delay)await new Promise(resolve=>setTimeout(resolve,delay));if(!active())return;if(await readSaved()){v114Toast('部署 Token 已配置；发布授权尚未验证','success');return;}}tokenStatus.textContent='保存请求已接受，但尚未确认配置生效，请重新自检，勿重复提交。';}catch{if(active())tokenStatus.textContent='保存结果未知，请重新自检确认。';}finally{if(active())saveToken.disabled=false;}});
          deployBox.append(tokenLabel,saveToken,tokenStatus);void readSaved();
 
@@ -1631,7 +1632,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      $('v108Feedback').textContent='请先自动读取账户资料；查询失败请检查凭证后重试。';if(lookup&&!lookup.disabled)lookup.click();return;
    }
    if(kind==='shopify'&&patch.domain)patch.domain=patch.domain.toLowerCase().replace(/^https?:\/\//,'').replace(/\/+$/,'');
-   const autoStorefront=kind==='shopify'&&!patch.storefront_access_token&&$('v108Inputs').dataset.storefrontAuto==='true';
+   const autoStorefront=kind==='shopify';
+   const deploymentToken=kind==='shopify'?patch.deployment_token:undefined;delete patch.deployment_token;
    // Optional at creation; the existing selfcheck handles missing Storefront tokens.
    if(kind==='shopify'&&!patch.whop_profile){patch.whop_profile='';patch.enabled=false;}
    if(kind==='whop'&&(!patch.product_id||!patch.api_key||!patch.webhook_secret)){$('v108Feedback').textContent='请填写 API Key 和 Webhook Signing Secret，并选择产品。';return;}
@@ -1643,7 +1645,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    try{
      const res=await fetch('/admin/credentials/upsert',{method:'POST',cache:'no-store',
        headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
-       body:JSON.stringify({kind,id,confirm:id,create:true,patch,auto_storefront:autoStorefront})});
+       body:JSON.stringify({kind,id,confirm:id,create:true,patch,auto_storefront:autoStorefront,...(deploymentToken?{deployment_token:deploymentToken}:{})})});
      const data=await res.json();
      if(res.ok&&data.success===true){
        v108Draw();
