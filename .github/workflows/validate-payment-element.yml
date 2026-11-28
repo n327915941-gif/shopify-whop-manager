@@ -9,6 +9,10 @@ on:
       - 'payment-element-confirmation-gate.js'
       - 'tests/payment-element-confirmation-gate.mjs'
       - '.github/workflows/validate-payment-element.yml'
+  pull_request:
+    paths:
+      - 'payment-element-ui/**'
+      - '.github/workflows/validate-payment-element.yml'
   workflow_dispatch:
 
 permissions:
@@ -50,6 +54,7 @@ jobs:
         run: node payment-element-ui/billing-acceptance.test.mjs
 
   preview:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: payment-element
     runs-on: ubuntu-latest
     steps:
