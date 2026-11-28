@@ -27,6 +27,17 @@ try{
  const unauthorized=await worker.fetch(new Request(url),env);
  assert.equal(unauthorized.status,401);assert.equal(calls.length,0);
  const headers={Authorization:'Bearer '+admin};
+ // Reach the actual POST handlers, not the global method guard. Invalid requests must not contact providers.
+ for(const [path,body] of [['/admin/theme-compatibility?id=store_01',{confirm:false}],['/admin/onboarding-storefront-token',{store_id:'store_01',confirm:'wrong'}]]){
+   const target='https://worker.test'+path;
+   const options={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+   assert.equal((await worker.fetch(new Request(target,options),env)).status,401);
+   const response=await worker.fetch(new Request(target,{...options,headers:{...options.headers,...headers}}),{...env,CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),CLOUDFLARE_MANAGEMENT_TOKEN:'fixture-management-token-'.repeat(2)});
+   assert.equal(response.status,400);
+ }
+ assert.equal((await worker.fetch(new Request(url,{method:'POST',headers}),env)).status,405);
+ assert.equal(calls.length,0);
+
  const missing=await worker.fetch(new Request(url.replace('store_01','missing'),{headers}),env);
  assert.equal(missing.status,404);assert.equal(calls.length,0);
  const check=async()=>{const res=await worker.fetch(new Request(url,{headers}),env);assert.equal(res.status,200);return res.json();};
