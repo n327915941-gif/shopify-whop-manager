@@ -123,3 +123,26 @@ assert.equal(unreadable.http_status,401);
 assert.equal(unreadable.environment,'production');
 assert.equal(admitted.length,0);
 console.log('PASS redacted read-only Production payment diagnostics; no admission for pending, declined, foreign or unreadable payment');
+
+const sharedStoreConfig={...prodData.config,stores:{
+  store_01:{...store,whop_profile:'sandbox'},
+  store_03:{...store,whop_profile:'sandbox'}
+}};
+const pendingPlan={...variant,metadata:{...variant.metadata,shopify_store_id:'store_03',shopify_checkout_environment:'production'}};
+for(const selected of ['store_01','store_03']){
+  const fixture=mock({...payment,status:'open',substatus:'incomplete',paid_at:null},pendingPlan);
+  const diagnostic=await productionProcess({...prodData,config:sharedStoreConfig,expectedStoreId:selected},fixture.fetcher,accept);
+  assert.equal(diagnostic.ok,false);
+  assert.equal(diagnostic.reason,'PRODUCTION_WEBHOOK_PAYMENT_NOT_VERIFIED');
+  assert.equal(diagnostic.store_attribution.verified,true);
+  assert.equal(diagnostic.store_attribution.store_id,'store_03');
+  assert.equal(diagnostic.store_attribution.selected_store_matched,selected==='store_03');
+  assert.equal(fixture.getCalls(),2);
+  assert.equal(admitted.length,0);
+}
+const foreignPlan=mock({...payment,status:'open',substatus:'incomplete'}, {...pendingPlan,account:{id:'biz_Other'}});
+const foreignAttribution=await productionProcess({...prodData,config:sharedStoreConfig,expectedStoreId:'store_03'},foreignPlan.fetcher,accept);
+assert.equal(foreignAttribution.store_attribution.verified,false);
+assert.equal(foreignAttribution.store_attribution.store_id,undefined);
+assert.equal(admitted.length,0);
+console.log('PASS pending production payment store attribution without receipt admission');
