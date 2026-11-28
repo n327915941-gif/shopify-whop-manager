@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {discoverShopifyStore,verifyStorefrontToken} from '../shopify-store-discovery.js';
+import {discoverShopifyStore,verifyStorefrontToken,verifyStorefrontCart} from '../shopify-store-discovery.js';
 const body={domain:'example.myshopify.com',client_id:'id',client_secret:'fixture-secret'};
 let calls=0;
 const mock=async(url,opt)=>{calls++;assert.equal(opt.redirect,'manual');assert.equal(opt.headers.Accept,'application/json');assert.ok(url.startsWith('https://example.myshopify.com/admin/'));if(calls===1){assert.equal(JSON.parse(opt.body).grant_type,'client_credentials');return Response.json({access_token:'fixture-token'});}assert.equal(opt.headers['X-Shopify-Access-Token'],'fixture-token');if(calls===2){assert.match(JSON.parse(opt.body).query,/shop \{ name myshopifyDomain \}/);return Response.json({data:{shop:{name:'Example',myshopifyDomain:body.domain}}});}assert.match(JSON.parse(opt.body).query,/storefrontAccessTokens/);return Response.json({data:{shop:{storefrontAccessTokens:{nodes:[{accessToken:'fixture-storefront-secret',accessScopes:[{handle:'unauthenticated_write_checkouts'},{handle:'unauthenticated_read_product_listings'}]}],pageInfo:{hasNextPage:false}}}}});};
@@ -86,3 +86,17 @@ for(const mode of ['rejected','valid','uncertain']){
  assert.equal(out.internal_storefront_token,mode==='rejected'?fresh.accessToken:mode==='valid'?'old-fixture':undefined);
 }
 console.log('PASS rejected Storefront tokens replaced only with verified candidates; valid tokens preserved and uncertain outcomes not replaced');
+
+for(const status of [200,401,403,429]){
+ const result=await verifyStorefrontCart(body.domain,'fixture-secret',async(url,opt)=>{
+   assert.equal(url,'https://example.myshopify.com/api/2026-10/graphql.json');
+   assert.equal(opt.redirect,'manual');
+   assert.equal(opt.headers['X-Shopify-Storefront-Access-Token'],'fixture-secret');
+   assert.match(JSON.parse(opt.body).query,/cartCreate\(input:\{\}\)/);
+   return Response.json(status===200?{data:{cartCreate:{cart:{id:'fixture-cart-id',totalQuantity:0,cost:{totalAmount:{amount:'0',currencyCode:'USD'}}},userErrors:[]}}}:{},{status});
+ });
+ assert.equal(result.verified,status===200);
+ assert.equal(result.provider_http_status,status);
+ assert.ok(!JSON.stringify(result).includes('fixture-cart-id'));
+}
+console.log('PASS isolated cart probe authenticates cartCreate and never exposes cart identifier');
