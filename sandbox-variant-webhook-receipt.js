@@ -24,7 +24,7 @@ export async function processSandboxVariantWebhookReceipt(args,fetcher=fetch,adm
 export async function processProductionVariantWebhookReceipt(args,fetcher=fetch,admitter){
   return processVariantWebhookReceipt(args,fetcher,admitter,'production');
 }
-async function processVariantWebhookReceipt({config,profileId,paymentId,accountId,env={}},fetcher,admitter,environment){
+async function processVariantWebhookReceipt({config,profileId,paymentId,accountId,env={},expectedStoreId=null,diagnosticOnly=false},fetcher,admitter,environment){
   const production=environment==='production';
   const fail=reason=>({ok:false,reason,
     order_created:false,automatic_retry_allowed:false});
@@ -61,6 +61,7 @@ async function processVariantWebhookReceipt({config,profileId,paymentId,accountI
     const declaredCurrency=String(meta?.shopify_currency||'');
     const expectedCents=Number(declaredTotal);
     const store=config?.stores?.[storeId];
+    if(expectedStoreId&&storeId!==expectedStoreId)return fail('PAYMENT_SELECTED_STORE_MISMATCH');
     if((production&&(meta?.shopify_checkout_environment!=='production'||payment.sandbox===true||payment.test===true||payment.livemode===false||variant?.sandbox===true||variant?.test===true||variant?.livemode===false||!checkoutReleaseState(profile,store,env).production_checkout_enabled))||
        variant?.id!==payment.variant_id||
        variant?.account?.id!==profile.account_id||
@@ -82,7 +83,7 @@ async function processVariantWebhookReceipt({config,profileId,paymentId,accountI
        store.whop_profile!==profileId)
       return fail('SANDBOX_WEBHOOK_STORE_OR_PLAN_MISMATCH');
     const admitted=await admitter({
-      env,storeId,store,profile,intentId,paymentId
+      env,storeId,store,profile,intentId,paymentId,diagnosticOnly
     });
     // A signed paid event can beat the token POST response and its ledger CAS.
     // Retry only the independent receipt READ while the token write is pending.
@@ -92,8 +93,9 @@ async function processVariantWebhookReceipt({config,profileId,paymentId,accountI
          admitted.state==='payment_confirmation_preparing')
         return {...fail('SANDBOX_WEBHOOK_WAITING_FOR_PAYMENT_LEDGER'),
           retry_receipt_read:true};
-      return fail('SANDBOX_WEBHOOK_RECEIPT_RECONCILIATION_REQUIRED');
+      return {...fail('SANDBOX_WEBHOOK_RECEIPT_RECONCILIATION_REQUIRED'),detail_reason:admitted?.reason||null,blockers:admitted?.blockers||[],intent_state:admitted?.state||null};
     }
+    if(diagnosticOnly)return {ok:true,read_only:true,store_id:storeId,intent_id:intentId,receipt_state:admitted.state,amount_cents:admitted.amount_cents,shopify_order_created:admitted.shopify_order_created===true};
     return {ok:true,reason:production?'PRODUCTION_RECEIPT_RECORDED':'SANDBOX_RECEIPT_RECORDED',
       store_id:storeId,intent_id:intentId,
       receipt_recorded:true,order_created:false,
