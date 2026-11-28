@@ -559,7 +559,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     };
     // Single prominent buyer-facing outcome. Restore editable details only
     // when the exact provider payment reports a failure. Never unlock payment.
-    const showPaymentOutcome=(state,failure)=>{
+    const showPaymentOutcome=(state,failure,retryAllowed=false)=>{
       hideProgress();
       paymentOutcomeVisible=true;
       setStatus('');setPaymentHint('');
@@ -587,6 +587,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         const [specificTitle,specificBody]=declines[failure.decline_code];
         title=specificTitle;body=specificBody+' No order has been confirmed. You may change your delivery or billing details. Contact the store to verify the payment before making another attempt.';
       }
+      if(retryAllowed)body='This payment was not collected. You can change your card and pay again without re-entering your address.';
       let banner=q('#checkout-payment-outcome');
       if(!banner){
         banner=document.createElement('div');banner.id='checkout-payment-outcome';banner.setAttribute('role','alert');banner.tabIndex=-1;
@@ -631,7 +632,17 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
                 showReceipt({...result,cart_updated:cartUpdated,direct_buy_now:directBuyNow});
               }
               if(result.state==='order_created')hideProgress();
-              else showPaymentOutcome(result.state,result.failure);
+              else {
+                const retryAllowed=productionToken&&result.state==='payment_failed'&&result.failure?.terminal_uncollected===true&&result.payment_verified===false&&result.shopify_order_created===false;
+                showPaymentOutcome(result.state,result.failure,retryAllowed);
+                if(retryAllowed){
+                  tokenAttempted=false;tokenInFlight=false;paymentAttemptLocked=false;
+                  verifiedTokenPlan=null;lastAutoPreparedQuoteKey=null;
+                  messageFrame({kind:'shopify-whop-verified-amount-reset-v1',payment_locked:false});
+                  sendWhopBilling(true);
+                  invalidateQuote();void quote();
+                }
+              }
               return;
             }
             if(result.state==='payment_verified')showProgress('Payment verified. Confirming your order…');
