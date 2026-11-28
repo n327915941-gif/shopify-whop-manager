@@ -13,7 +13,23 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const initialTotal=q('.grand span:last-child')?.textContent;
   // Read the published storefront header without importing arbitrary theme JS or CSS
   // into the payment document. Rebuild only approved navigation and branding nodes.
+  // Title discovery is independent of the optional reconstructed header.
+  const publishShopName=name=>{
+    name=String(name||'').trim().slice(0,160);
+    if(!name)return;
+    document.title='Checkout · '+name;
+    if(window.parent!==window)window.parent.postMessage({kind:'native-checkout-shop-name-v1',name},location.origin);
+  };
   const themeHeader=q('header.top');
+  if(!themeHeader)void (async()=>{
+    try{
+      const response=await fetch('/',{credentials:'same-origin',redirect:'error',cache:'no-cache',signal:AbortSignal.timeout(6000)});
+      if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))return;
+      const markup=await response.text();if(markup.length>3000000)return;
+      const template=document.createElement('template');template.innerHTML=markup;
+      publishShopName(template.content.querySelector('meta[property="og:site_name"]')?.content||template.content.querySelector('header img[class*="logo"]')?.alt);
+    }catch{}
+  })();
   if(themeHeader){
     q('.v27-steps')?.remove();
     const enhanceHeader=async()=>{
@@ -26,6 +42,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         template.innerHTML=markup;
         const doc=template.content;
         const header=doc.querySelector('.shopify-section-group-header-group header,header.header,header.site-header,#shopify-section-header header,header[role="banner"],header');
+        publishShopName(doc.querySelector('meta[property="og:site_name"]')?.content);
         if(!header||header.closest('main'))return;
         const safeUrl=(value,asset=false)=>{
           try{
@@ -47,7 +64,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           seen.add(href);links.push({href,label});if(links.length>=10)break;
         }
         if(!logoSrc&&!shopName&&!links.length)return;
-        if(shopName)document.title='Checkout · '+shopName;
+        if(shopName)publishShopName(shopName);
         const create=(tag,text,parent)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(parent)parent.append(el);return el;};
         const row=create('div',null);row.className='checkout-theme-header-row';
         const icons={
@@ -652,10 +669,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       // A submitted token locks this page against a second charge, even
       // after an address edit creates another ci_. Manual reconciliation
       // or a fresh page is required instead of silent retry.
+      sendWhopBilling();
       messageFrame({kind:'shopify-whop-verified-amount-v1',
         intent_id:d.intent_id,amount_cents:d.amount_cents,
         payment_locked:tokenAttempted});
-      sendWhopBilling();
       if(!tokenAttempted){setStatus('');setPaymentHint('');}
     });
     window.addEventListener('message',event=>{
@@ -997,8 +1014,11 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   async function quote() {
     if (busy) {pendingQuote=true;return;}
     const f = fieldData();
+    sendWhopBilling();
     if (!complete(f)) {
-      setStatus('Enter email, shipping address, city, state and ZIP to calculate shipping.','error');
+      const missing=[['email',f.email.includes('@')],['last name',f.lastName],['street address',f.address1],['city',f.city],['state',f.provinceCode],['ZIP code',f.zip.length>=3]].filter(x=>!x[1]).map(x=>x[0]);
+      setStatus('Complete delivery details: '+missing.join(', ')+'.','error');
+      if(productionLive)setPaymentHint('Complete delivery details: '+missing.join(', ')+'.','error');
       // Auto-requote must never steal focus while customers are typing.
       return;
     }
@@ -1159,6 +1179,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         if(state && [...state.options].some(o=>o.value===data.state))
           state.value=data.state;
         zipHint.textContent='ZIP matched: '+data.city+', '+data.state+' (verify street address manually)';
+        sendWhopBilling();
         invalidateQuote();
         shippingHandles = [];
         methods.clear();
@@ -1220,6 +1241,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       state.value=a.state;zipInput.value=a.zip;zipLast=a.zip;
       if(unit&&a.unit&&!unit.value.trim())unit.value=a.unit;
       close();zipHint.textContent=entry.source?'Address suggested by map data; confirm street and ZIP.':'Address split from your entry; verify street and ZIP.';
+      sendWhopBilling();
       invalidateQuote();shippingHandles=[];methods.clear();scheduleAutoQuote();
     };
     const render=entries=>{
