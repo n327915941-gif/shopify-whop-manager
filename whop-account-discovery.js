@@ -8,16 +8,16 @@ export async function discoverWhopAccount(body,requestFetch=fetch){
     return {status:400,result:{error:'Invalid environment or Account API Key'}};
   const base=whopApiBase({sandbox:environment==='sandbox'},environment);
   const headers={Authorization:'Bearer '+key,Accept:'application/json','Api-Version-Date':'2026-11-25'};
-  let stage='account';
-  const fail=(status,providerStatus)=>({status,result:{error:'Whop discovery failed',stage,provider_http_status:providerStatus||null}});
+  let stage='account', reason='unexpected_response';
+  const fail=(status,providerStatus)=>({status,result:{error:'Whop discovery failed',stage,provider_http_status:providerStatus||null,reason}});
   const get=async path=>{
     const response=await requestFetch(base+path,{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(12000)});
-    if(!response.ok)throw {providerStatus:response.status};
-    return response.json();
+    if(!response.ok){reason='provider_http_error';throw {providerStatus:response.status};}
+    try{return await response.json();}catch{reason='invalid_json';throw new Error('Invalid provider JSON');}
   };
   try{
     const account=await get('/accounts/me');
-    if(!/^biz_[A-Za-z0-9]{1,100}$/.test(account?.id||''))return fail(502);
+    if(!/^biz_[A-Za-z0-9]{1,100}$/.test(account?.id||'')){reason='account_identity_missing';return fail(502);}
     const safeTitle=x=>typeof x==='string'?x.slice(0,160):'';
     const products=new Map(),seen=new Set();
     let cursor='';
@@ -39,6 +39,7 @@ export async function discoverWhopAccount(body,requestFetch=fetch){
     return {status:422,result:{error:'Product list exceeds discovery limit; use manual entry',stage}};
   }catch(e){
     const status=Number(e?.providerStatus)||0;
+    if(!status&&reason==='unexpected_response')reason=e?.name==='TimeoutError'?'timeout':'network_or_redirect_error';
     return fail([401,403,429].includes(status)?status:502,status);
   }
 }
