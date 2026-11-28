@@ -78,6 +78,25 @@ try{
  assert.equal(await page.locator('#v110columns .v110column').count(),3);
  await sidebar.getByRole('button',{name:'店铺管理 / Stores',exact:true}).click();
  assert.equal(await page.locator('#v109credentialWorkspace').getAttribute('data-active-tab'),'accounts');
+ const selfcheck=page.getByRole('button',{name:'一键接入自检',exact:true});
+ await selfcheck.waitFor({state:'visible'});
+ await page.route('**/admin/onboarding-selfcheck?*',route=>{
+   assert.equal(route.request().method(),'GET');
+   assert.equal(new URL(route.request().url()).searchParams.get('id'),'store_01');
+   return route.fulfill({json:{checks:[{key:'credentials',state:'pass',detail:'configured'},{key:'webhook',state:'manual',detail:'delivery not verified'}],webhook_url:'https://worker.test/webhook/whop_01'}});
+ });
+ await page.route('**/admin/theme-compatibility?*',route=>route.fulfill({json:{pages:[{available:false,http_status:403}]}}));
+ await selfcheck.click();
+ const selfDialog=page.locator('#v108OnboardingDialog');
+ await selfDialog.getByText(/1\/3 项通过/).waitFor();
+ assert.match(await selfDialog.textContent(),/需手动验证/);
+ assert.match(await selfDialog.textContent(),/待确认/);
+ await selfDialog.getByRole('button',{name:'重新自检'}).click();
+ await selfDialog.getByText(/1\/3 项通过/).waitFor();
+ await selfDialog.getByRole('button',{name:'关闭',exact:true}).click();
+ assert.equal(await selfDialog.isVisible(),false);
+ await page.unroute('**/admin/onboarding-selfcheck?*');
+ await page.unroute('**/admin/theme-compatibility?*');
  await page.getByRole('button',{name:'+ 添加店铺',exact:true}).click();
  assert.equal(await page.locator('#v108Kind').inputValue(),'shopify');
  assert.equal(await page.locator('#v108Inputs input[data-field="domain"]').isVisible(),true);
@@ -124,6 +143,7 @@ try{
  await page.goto(base+'/manager',{waitUntil:'networkidle'});
  await page.locator('body[data-v27-logged-in="true"]').waitFor({timeout:10000});
  assert.equal(await page.locator('body').getAttribute('data-v27-mode'),'professional');
+ assert.equal(await page.locator('.v108-onboarding-check').count(),0);
  await guideButton.click();
  assert.equal(await guide.isVisible(),true);
  await guide.getByRole('button',{name:'关闭配置引导'}).click();
