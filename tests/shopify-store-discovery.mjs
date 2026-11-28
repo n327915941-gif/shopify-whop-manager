@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {discoverShopifyStore} from '../shopify-store-discovery.js';
 const body={domain:'example.myshopify.com',client_id:'id',client_secret:'fixture-secret'};
 let calls=0;
-const mock=async(url,opt)=>{calls++;assert.equal(opt.redirect,'error');assert.ok(url.startsWith('https://example.myshopify.com/admin/'));if(calls===1){assert.equal(JSON.parse(opt.body).grant_type,'client_credentials');return Response.json({access_token:'fixture-token'});}assert.equal(opt.headers['X-Shopify-Access-Token'],'fixture-token');if(calls===2){assert.match(JSON.parse(opt.body).query,/shop \{ name myshopifyDomain \}/);return Response.json({data:{shop:{name:'Example',myshopifyDomain:body.domain}}});}assert.match(JSON.parse(opt.body).query,/storefrontAccessTokens/);return Response.json({data:{shop:{storefrontAccessTokens:{nodes:[{accessToken:'fixture-storefront-secret',accessScopes:[{handle:'unauthenticated_write_checkouts'},{handle:'unauthenticated_read_product_listings'}]}],pageInfo:{hasNextPage:false}}}}});};
+const mock=async(url,opt)=>{calls++;assert.equal(opt.redirect,'manual');assert.equal(opt.headers.Accept,'application/json');assert.ok(url.startsWith('https://example.myshopify.com/admin/'));if(calls===1){assert.equal(JSON.parse(opt.body).grant_type,'client_credentials');return Response.json({access_token:'fixture-token'});}assert.equal(opt.headers['X-Shopify-Access-Token'],'fixture-token');if(calls===2){assert.match(JSON.parse(opt.body).query,/shop \{ name myshopifyDomain \}/);return Response.json({data:{shop:{name:'Example',myshopifyDomain:body.domain}}});}assert.match(JSON.parse(opt.body).query,/storefrontAccessTokens/);return Response.json({data:{shop:{storefrontAccessTokens:{nodes:[{accessToken:'fixture-storefront-secret',accessScopes:[{handle:'unauthenticated_write_checkouts'},{handle:'unauthenticated_read_product_listings'}]}],pageInfo:{hasNextPage:false}}}}});};
 const found=await discoverShopifyStore(body,mock);
 assert.equal(found.status,200);assert.equal(found.result.shop.name,'Example');assert.equal(calls,3);assert.equal(found.result.storefront_status,'available');
 calls=0;const internal=await discoverShopifyStore(body,mock,{internalToken:true});assert.equal(internal.internal_storefront_token,'fixture-storefront-secret');assert.ok(!JSON.stringify(internal.result).includes('fixture-'));
@@ -29,3 +29,23 @@ for(const mode of ['readonly','create','denied','ambiguous']){
  if(mode==='create')assert.equal(out.result.storefront_status,'created');
 }
 console.log('PASS Storefront token creation: explicit save only, empty inventory only, denial and unknown inventory fail closed');
+
+let retries=0;
+const recovered=await discoverShopifyStore(body,async(url,opt)=>{
+ if(++retries===1)throw new Error('fixture transient network error');
+ calls=retries-2;return mock(url,opt);
+});
+assert.equal(recovered.status,200);assert.equal(recovered.result.storefront_status,'available');assert.equal(retries,4);
+let scopeCalls=0;
+const missing=await discoverShopifyStore(body,async(url,opt)=>{
+ scopeCalls++;
+ if(scopeCalls===1)return Response.json({access_token:'fixture-admin'});
+ return Response.json({data:{shop:{name:'Example',myshopifyDomain:body.domain},currentAppInstallation:{id:'fixture',accessScopes:[]}}});
+},{internalToken:true,createToken:true});
+assert.equal(scopeCalls,2);
+assert.equal(missing.result.storefront_status,'missing_scopes');
+assert.equal(missing.result.missing_storefront_scopes.length,2);
+assert.equal(missing.internal_storefront_token,undefined);
+const noToken=await discoverShopifyStore(body,async()=>Response.json({}));
+assert.equal(noToken.result.reason,'access_token_missing');assert.equal(noToken.result.provider_http_status,200);
+console.log('PASS Shopify token diagnostics and bounded retry');
