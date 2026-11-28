@@ -3605,6 +3605,21 @@ export default {
         error: e.message
       },400);
     }
+    // Standalone Whop checks also support accounts not linked to any store.
+    if(u.pathname==='/admin/whop-onboarding-selfcheck'&&req.method==='GET'){
+      const id=u.searchParams.get('id'),w=own(c.whops,id)?c.whops[id]:null;
+      if(!w)return reply({error:'Whop account not found'},404);
+      const environment=checkoutEnvironment(w);
+      const checks=[],add=(key,state,detail)=>checks.push({key,state,detail});
+      add('credentials',valid(w.api_key)&&valid(w.webhook_secret)?'pass':'pending','API Key 与 Webhook Secret 配置状态');
+      add('identity',/^biz_[A-Za-z0-9]+$/.test(w.account_id||'')&&/^prod_[A-Za-z0-9]+$/.test(w.product_id||'')?'pass':'pending','账户及产品标识配置状态');
+      let verified=null;try{verified=await test('whop',w);}catch{}
+      add('whop',verified?.connected&&verified?.account_ownership_verified?'pass':'unknown',verified?.connected&&verified?.account_ownership_verified?'已核实产品属于当前 Whop 账户':'无法核实产品归属或 API 连接，HTTP '+(verified?.http_status||'未知'));
+      add('environment',['sandbox','production'].includes(environment)?'pass':'pending',environment==='sandbox'?'Sandbox 测试环境':environment==='production'?'Production 正式环境（不代表真实付款已验证）':'请选择明确的账户环境');
+      add('binding',w.enabled===true?'pass':'pending',w.enabled===true?'账户已启用':'账户尚未启用');
+      add('webhook',valid(w.webhook_secret)?'manual':'pending',valid(w.webhook_secret)?'签名密钥已配置；接收地址、事件订阅和签名投递仍需验证':'请配置 Webhook 签名密钥');
+      return reply({read_only:true,whop_id:id,environment,checks,checked_at:new Date().toISOString(),webhook_url:u.origin+'/webhook/'+encodeURIComponent(id),payment_attempted:false,order_created:false});
+    }
     // Onboarding checks are read-only and support newly saved, disabled profiles.
     if(u.pathname==='/admin/onboarding-selfcheck'&&req.method==='GET'){
       const id=u.searchParams.get('id'),s=own(c.stores,id)?c.stores[id]:null;
