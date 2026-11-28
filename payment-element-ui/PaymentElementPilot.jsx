@@ -27,6 +27,8 @@ class CardRenderBoundary extends React.Component{
 function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checkoutBuyer,disabledByParent=false,separateFields=false,onPaymentPreparation=()=>{}}){
   const payments=usePayments();
   const [complete,setComplete]=useState(false);
+  const submitLock=React.useRef(false);
+  const currentGate=React.useRef(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [cardReady,setCardReady]=useState(false);
@@ -47,8 +49,15 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
     !!checkoutBuyer.billingAddress?.postalCode;
   const payEnabled=finalVerified&&buyerReady&&complete&&!!payments&&
     typeof onConfirmationToken==='function'&&!busy&&!disabledByParent;
+  currentGate.current={payEnabled,amount,onConfirmationToken,checkoutBuyer};
   async function submit(){
+    if(submitLock.current||busy||disabledByParent)return;
+    if(!buyerReady){setError('Complete your contact and billing address details.');return;}
+    if(!finalVerified||typeof onConfirmationToken!=='function'){setError('Waiting for the final order total to be verified.');return;}
+    if(!payments||!complete){setError('Complete your secure card details.');return;}
     if(!payEnabled)return;
+    const snapshot=currentGate.current;
+    submitLock.current=true;
     setBusy(true);setError('');
     onPaymentPreparation('preparing');
     try{
@@ -66,13 +75,15 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
       if(!/^ctok_[A-Za-z0-9]{1,160}$/.test(token))
         throw Error('Whop could not confirm this payment method.');
       // Token is passed directly to a caller, never written to logs or DOM.
+      if(!currentGate.current?.payEnabled&&currentGate.current?.amount!==snapshot.amount)throw Error('Order total changed');
+      if(currentGate.current?.onConfirmationToken!==snapshot.onConfirmationToken||currentGate.current?.checkoutBuyer!==snapshot.checkoutBuyer)throw Error('Checkout changed');
       await onConfirmationToken(token,checkoutBuyer);
     }catch(error){
       const code=String(error?.code||'');
       // Only safe machine-readable error codes; never print payment token or card data.
       const suffix=/^[a-z_]{3,70}$/i.test(code)?' ('+code+')':'';
       setError('Unable to confirm this payment method'+suffix+'. No automatic retry.');
-    }finally{setBusy(false);onPaymentPreparation('preparation_finished');}
+    }finally{submitLock.current=false;setBusy(false);onPaymentPreparation('preparation_finished');}
   }
   return <>
     <div className="card-panel" data-card-layout={separateFields?'separate':'combined'} data-card-complete={complete?'true':'false'}>
@@ -93,7 +104,7 @@ function Fields({onProviderState,onConfirmationToken,finalVerified,amount,checko
     <BrandingElement/>
     </div>
     {!separateFields&&!cardReady&&cardLoadSlow&&!error&&<p role="status">Whop card fields have not reported ready. Check the linked merchant's card payment method or reload. No payment has been attempted.</p>}
-    <button className="pay" type="button" disabled={!payEnabled}
+    <button className="pay" type="button" disabled={busy||disabledByParent}
       onClick={()=>void submit()}>
       {busy?'Processing payment…':disabledByParent?'Payment unavailable':'Pay now'}
     </button>
@@ -112,8 +123,8 @@ export function PaymentElementPilot({
     return <p role="status">Payment methods are unavailable.</p>;
   // Production token submission is deliberately not connected to any public route.
   const finalVerified=verifiedAmountCents===amount&&typeof onConfirmationToken==='function';
-  return <CardRenderBoundary key={environment+':'+accountId+':'+amount}><WhopElements elements={elements} environment={environment}>
-    <Payments key={environment+':'+accountId+':'+amount} accountId={accountId}
+  return <CardRenderBoundary key={environment+':'+accountId}><WhopElements elements={elements} environment={environment}>
+    <Payments key={environment+':'+accountId} accountId={accountId}
       currency="usd" amount={amount} appearance={referenceAppearance}>
       <Fields finalVerified={finalVerified} amount={amount} separateFields={separateFields}
         checkoutBuyer={checkoutBuyer} disabledByParent={disabledByParent}
