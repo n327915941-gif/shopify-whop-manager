@@ -1268,7 +1268,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  let v108Writable=false;
  // Read-only onboarding summary belongs only to the simple dashboard.
  let onboardingDialog=null,onboardingReport,onboardingRetry,onboardingId='',onboardingKind='shopify',onboardingRevision=0;
- const onboardingLabels={credentials:'五项核心凭证',identity:'Whop 账户与产品自动识别',installation:'Shopify 应用安装',scopes:'Shopify 应用权限',storefront:'Storefront Token 读取验证',whop:'Whop API 连接及归属',proxy:'App Proxy 配置',theme:'Storefront Manager 主题启用',binding:'店铺与 Whop 关联及启用',store_enabled:'Shopify 店铺启用状态',whop_enabled:'关联 Whop 账户启用状态',environment:'付款环境及运行设置',webhook:'Whop Webhook 接收配置'};
+ const onboardingLabels={credentials:'五项核心凭证',identity:'Whop 账户与产品自动识别',installation:'Shopify 应用安装',scopes:'Shopify 应用权限',storefront:'Storefront Token 读取验证',whop:'Whop API 连接及归属',proxy:'App Proxy 配置',theme:'Storefront Manager 主题启用',binding:'店铺与 Whop 关联及启用',store_enabled:'Shopify 店铺启用状态',whop_enabled:'关联 Whop 账户启用状态',environment:'付款环境及运行设置',webhook:'Whop Webhook 接收配置',association:'店铺绑定关系',plan:'产品及 Plan 归属',queue:'订单处理队列',routing:'Checkout 跳转配置',sync:'订单同步配置',isolation:'订单归属隔离'};
  function onboardingUI(){
    if(onboardingDialog)return;
    onboardingDialog=document.createElement('dialog');onboardingDialog.id='v108OnboardingDialog';
@@ -1282,20 +1282,20 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  }
  async function runOnboarding(id,kind='shopify'){
    if(document.body.dataset.v27Mode!=='simple'||$('accounts').hidden)return;
-   onboardingUI();onboardingId=id;onboardingKind=kind;$('v108OnboardingHeading').textContent=kind==='whop'?'Whop 账户一键自检':'Shopify 店铺一键自检';const rev=++onboardingRevision,token=getToken();
+   onboardingUI();onboardingId=id;onboardingKind=kind;$('v108OnboardingHeading').textContent=kind==='whop'?'Whop 账户一键自检':kind==='association'?'店铺关联独立检查':'Shopify 店铺一键自检';const rev=++onboardingRevision,token=getToken();
    if(!onboardingDialog.open)onboardingDialog.showModal();
    onboardingReport.textContent='正在检查 '+id+' …';onboardingRetry.disabled=true;
    const active=()=>rev===onboardingRevision&&token===getToken()&&!$('accounts').hidden&&onboardingDialog.open;
    const get=async path=>{try{const r=await fetch(path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(45000),headers:{Authorization:'Bearer '+token}});return r.ok?await r.json():null;}catch{return null;}};
    try{
      const query='?id='+encodeURIComponent(id);
-     const [report,theme]=await Promise.all([get((kind==='whop'?'/admin/whop-onboarding-selfcheck':'/admin/onboarding-selfcheck')+query),kind==='shopify'?get('/admin/theme-compatibility'+query):Promise.resolve(null)]);
+     const [report,theme]=await Promise.all([get((kind==='whop'?'/admin/whop-onboarding-selfcheck':kind==='association'?'/admin/association-selfcheck':'/admin/onboarding-selfcheck')+query),kind==='shopify'?get('/admin/theme-compatibility'+query):Promise.resolve(null)]);
      if(!active())return;
      if(!Array.isArray(report?.checks)){onboardingReport.textContent='自检接口不可用，请确认新版已部署或重新登录。';return;}
      const pages=Array.isArray(theme?.pages)?theme.pages:[];
      const hasEmbed=pages.some(p=>p.available===true&&p.app_embed_present===true);
      const allReadable=pages.length>0&&pages.every(p=>p.available===true);
-     const checks=kind==='whop'?report.checks:report.checks.filter(x=>['installation','scopes','storefront','proxy','store_enabled','whop_enabled','binding','whop','environment','webhook'].includes(x.key)).concat([{key:'theme',state:theme?.theme_embed_state==='pass'?'pass':theme?.theme_embed_state==='pending'?'pending':theme?.theme_manual_confirmed?'manual_confirmed':'unknown',detail:theme?.theme_embed_state==='pass'?'已检测到组件启用；未验证浏览器实际跳转':theme?.theme_embed_state==='pending'?'主题配置显示组件未启用':theme?.theme_manual_confirmed?'运营人员已确认，服务端已保存；未通过 API 独立验证':('自动检测无法确认：'+(theme?.admin_theme_check?.status||'主题接口未返回')+' / '+(theme?.admin_theme_check?.configuration?.status||'配置未读取')+'；请在主题编辑器检查')}]);
+     const checks=kind!=='shopify'?report.checks:report.checks.filter(x=>['installation','scopes','storefront','proxy','store_enabled'].includes(x.key)).concat([{key:'theme',state:theme?.theme_embed_state==='pass'?'pass':theme?.theme_embed_state==='pending'?'pending':theme?.theme_manual_confirmed?'manual_confirmed':'unknown',detail:theme?.theme_embed_state==='pass'?'已检测到组件启用；未验证浏览器实际跳转':theme?.theme_embed_state==='pending'?'主题配置显示组件未启用':theme?.theme_manual_confirmed?'运营人员已确认，服务端已保存；未通过 API 独立验证':('自动检测无法确认：'+(theme?.admin_theme_check?.status||'主题接口未返回')+' / '+(theme?.admin_theme_check?.configuration?.status||'配置未读取')+'；请在主题编辑器检查')}]);
      const passed=checks.filter(x=>x.state==='pass'||x.state==='manual_confirmed').length;
      onboardingReport.replaceChildren();
      const summary=document.createElement('p');summary.style.fontWeight='700';summary.textContent=id+' · '+passed+'/'+checks.length+' 项通过 · '+(checks.length-passed)+' 项待完成或确认';
@@ -1420,7 +1420,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const restorePublication=async()=>{try{const r=await fetch('/admin/shopify-onboarding-evidence'+query,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(10000)});const d=await r.json();if(!active())return;if(r.ok&&d.publication?.verified===true){deployBox.style.display='none';authorization.hidden=true;verifyButton.hidden=true;publishButton.hidden=true;verifyStatus.style.color='#167343';verifyStatus.textContent='Storefront Manager 发布授权已通过（服务端历史验证记录）。';if(Number.isSafeInteger(d.publication.run_id)){const l=document.createElement('a');l.href='https://github.com/n327915941-gif/shopify-whop-manager/actions/runs/'+d.publication.run_id;l.target='_blank';l.rel='noopener noreferrer';l.textContent=' 查看验证记录';verifyStatus.append(l);}}else if(readTicket())void runVerify();}catch{if(active()&&readTicket())void runVerify();}};
        void restorePublication();
      }
-     if(kind==='whop'){const hook=document.createElement('p');hook.textContent='Webhook 接收地址：'+report.webhook_url;hook.style.overflowWrap='anywhere';onboardingReport.append(hook);
+     if((kind==='whop'||kind==='association')&&report.webhook_url){const hook=document.createElement('p');hook.textContent='Webhook 接收地址：'+report.webhook_url;hook.style.overflowWrap='anywhere';onboardingReport.append(hook);
      const copy=document.createElement('button');copy.type='button';copy.textContent='复制 Webhook 地址';copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(report.webhook_url);copy.textContent='已复制';}catch{copy.textContent='复制失败，请手动复制地址';}});onboardingReport.append(copy);}
      const note=document.createElement('p');note.textContent=passed===checks.length?'配置自检通过；真实支付及订单同步仍需单独验证。':'请处理待完成项并重新自检。自检不修改配置、不扣款、不创建订单；Webhook 实际签名投递与真实付款需单独验证。';onboardingReport.append(note);
    }finally{if(active())onboardingRetry.disabled=false;}
@@ -1584,7 +1584,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          finally{credentialSyncActive=false;routingButton.disabled=!v108Writable||(!currentSandbox&&!routingOn);}
        });
        const associationCheck=document.createElement('button');associationCheck.type='button';associationCheck.textContent='关联账户检查';associationCheck.className='v108-onboarding-check';
-       associationCheck.addEventListener('click',()=>runOnboarding(store.id,'shopify'));
+       associationCheck.addEventListener('click',()=>runOnboarding(store.id,'association'));
        const routingHeader=document.createElement('div');routingHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';routingHeader.append(routingLabel);if(document.body.dataset.v27Mode==='simple')routingHeader.append(associationCheck);
        label.append(select);row.append(heading,currentText,label,save,notice,routingHeader,routingButton,routingNotice);
        linksOutput.append(row);
