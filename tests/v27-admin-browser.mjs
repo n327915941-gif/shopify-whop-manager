@@ -78,12 +78,13 @@ try{
  assert.equal(await page.locator('#v110columns .v110column').count(),3);
  await sidebar.getByRole('button',{name:'店铺管理 / Stores',exact:true}).click();
  assert.equal(await page.locator('#v109credentialWorkspace').getAttribute('data-active-tab'),'accounts');
- const selfcheck=page.getByRole('button',{name:'一键接入自检',exact:true});
+ assert.equal(await page.locator('#v108Reload').count(),0);
+ const selfcheck=page.locator('#v110Shopify').getByRole('button',{name:'一键接入自检',exact:true});
  await selfcheck.waitFor({state:'visible'});
  await page.route('**/admin/onboarding-selfcheck?*',route=>{
    assert.equal(route.request().method(),'GET');
    assert.equal(new URL(route.request().url()).searchParams.get('id'),'store_01');
-   return route.fulfill({json:{checks:[{key:'credentials',state:'pass',detail:'configured'},{key:'webhook',state:'manual',detail:'delivery not verified'}],webhook_url:'https://worker.test/webhook/whop_01'}});
+   return route.fulfill({json:{checks:[{key:'installation',state:'pass',detail:'configured'},{key:'storefront',state:'manual',detail:'not verified'}],webhook_url:'https://worker.test/webhook/whop_01'}});
  });
  await page.route('**/admin/theme-compatibility?*',route=>route.fulfill({json:{pages:[{available:false,http_status:403}]}}));
  await selfcheck.click();
@@ -97,6 +98,20 @@ try{
  assert.equal(await selfDialog.isVisible(),false);
  await page.unroute('**/admin/onboarding-selfcheck?*');
  await page.unroute('**/admin/theme-compatibility?*');
+ await page.route('**/admin/whop-onboarding-selfcheck?*',route=>{
+   assert.equal(route.request().method(),'GET');
+   assert.equal(new URL(route.request().url()).searchParams.get('id'),'whop_01');
+   return route.fulfill({json:{checks:[{key:'identity',state:'pass',detail:'已配置'},{key:'webhook',state:'manual',detail:'待验证'}],webhook_url:'https://worker.test/webhook/whop_01'}});
+ });
+ await page.locator('#v110Whop').getByRole('button',{name:'一键接入自检',exact:true}).click();
+ await selfDialog.getByText(/1\/2 项通过/).waitFor();
+ assert.match(await selfDialog.textContent(),/Whop 账户一键自检/);
+ assert.doesNotMatch(await selfDialog.textContent(),/Shopify 应用安装/);
+ await selfDialog.getByRole('button',{name:'关闭',exact:true}).click();
+ await page.unroute('**/admin/whop-onboarding-selfcheck?*');
+ assert.equal(await page.locator('#v110Shopify').getByRole('button',{name:'删除账户',exact:true}).count(),1);
+ assert.equal(await page.locator('#v110Whop').getByRole('button',{name:'删除账户',exact:true}).count(),1);
+
  await page.getByRole('button',{name:'+ 添加店铺',exact:true}).click();
  assert.equal(await page.locator('#v108Kind').inputValue(),'shopify');
  assert.equal(await page.locator('#v108Inputs input[data-field="domain"]').isVisible(),true);
