@@ -68,7 +68,8 @@ assert.equal(preservedBindings.length,5);
 r=await add('shopify','store_03',{name:'Broken',enabled:true,
  domain:'bad.myshopify.com',client_id:'clientB',client_secret:'secretB',
  whop_profile:'whop_01'});
-assert.equal(r.status,400);
+assert.equal(r.status,200);
+assert.equal(saved.store_03.enabled,true);
 r=await add('shopify','store_03',{name:'Broken',enabled:false,
  domain:'bad.myshopify.com',client_id:'clientB',client_secret:'secretB',
  whop_profile:'missing'});
@@ -157,5 +158,14 @@ assert.match(js,/create:true,patch/);
 assert.match(js,/修改备注/);
 assert.match(js,/Whop 官方 Account ID/);
 assert.ok(js.includes("const webhookLabel=root.querySelector('input[data-field=\"webhook_secret\"]').closest('label');"));
+assert.ok(js.includes('关联账户检查'));
+assert.ok(js.includes('Shopify 店铺启用状态'));
+assert.ok(js.includes('关联 Whop 账户启用状态'));
+assert.ok(!js.includes("association.textContent='配置 Whop 关联'"));
+r=await add('whop','whop_enabled_new',{name:'Enabled Whop',account_id:'biz_NewEnabled',product_id:'prod_NewEnabled',api_key:'newKey',webhook_secret:'newHook',sandbox:false,enabled:true});
+assert.equal(r.status,200);
+assert.equal(saved.whop_enabled_new.enabled,true);
+r=await add('shopify','store_unbound',{name:'Unbound',domain:'unbound.myshopify.com',client_id:'client',client_secret:'secret',whop_profile:'',enabled:true});
+assert.equal(r.status,400);
 await import('./shared-whop-account-profiles.mjs');
 console.log('PASS: multi-account create, notes, binding, secret isolation and admin UI');
