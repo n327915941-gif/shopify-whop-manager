@@ -383,6 +383,9 @@ body[data-v27-logged-in="true"][data-manager-sidebar-collapsed="true"] #managerU
 body[data-v27-logged-in="true"][data-manager-sidebar-collapsed="true"]{padding-left:0}
 body[data-v27-logged-in="true"][data-manager-sidebar-collapsed="true"] main{max-width:none!important;width:100%;box-sizing:border-box}
 #managerUiSidebarToggle svg{width:16px;height:16px;flex:none}
+#managerUiSidebarRestore{display:none}
+body[data-v27-logged-in="true"][data-manager-sidebar-collapsed="true"] #managerUiSidebarRestore{display:block;position:fixed;top:12px;left:12px;z-index:26;background:#fff;color:#245b97;border:1px solid #cbdced;border-radius:8px;padding:8px 12px;cursor:pointer}
+body[data-v27-logged-in="true"][data-manager-sidebar-collapsed="true"] main{padding-top:58px!important}
 @media(min-width:901px) and (max-width:1200px){body[data-manager-sidebar-collapsed="true"] #v108AccountRegistry .v110columns{grid-template-columns:repeat(3,minmax(0,1fr))}body[data-manager-sidebar-collapsed="true"] #v108AccountRegistry .v110column:last-child{grid-column:auto}}
 #accounts [id]{scroll-margin-top:20px}
 #v109credentialWorkspace{padding:18px!important;border-color:var(--ui-border)!important}
@@ -1153,11 +1156,19 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    shopify:[['domain','myshopify.com 域名'],['client_id','Shopify Client ID'],
      ['client_secret','Client Secret'],['storefront_access_token','Storefront API 令牌（首次接入）'],['whop_profile','绑定的 Whop 收款账户']]
  };
+ const whopPermissionGroups=[['Checkout configurations',['Read checkout configurations','Create checkout configurations']],['Company',['Read company balance','Read business information']],['Members',['Read members']],['Payments',['Read payments','Charge payments','Read changes to payments']],['Plans',['Read plans','Create plans']],['Products',['Read products','Create products','Update products']]];
+ function whopPermissionGuide(){
+   const d=document.createElement('details');d.className='v135-help';d.style.gridColumn='1/-1';
+   const h=document.createElement('summary');h.textContent='Whop API 权限清单（13 项已联测参考）';
+   const p=document.createElement('p');p.textContent='请在 Whop Developer → API Keys 核对。此为成功联测的权限组合，不代表逐项验证的最低权限。Create plans 和 Charge payments 尤其关键；只读自检不能证明写入权限。';d.append(h,p);
+   for(const [group,permissions] of whopPermissionGroups){const label=document.createElement('strong');label.textContent=group;d.append(label);const list=document.createElement('ul');for(const permission of permissions){const item=document.createElement('li');item.textContent=permission;if(['Create plans','Charge payments'].includes(permission))item.style.fontWeight='700';list.append(item);}d.append(list);}
+   const copy=document.createElement('button');copy.type='button';copy.textContent='复制 13 项权限清单';copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(whopPermissionGroups.flatMap(x=>x[1]).join(String.fromCharCode(10)));v114Toast('权限清单已复制');}catch{v114Toast('复制失败，请手动复制','error');}});d.append(copy);return d;
+ }
  const v135Help={
    id:['内部编号从哪里来？','这是你自己创建的管理编号，不需要在 Shopify 或 Whop 查找。Whop 可用 whop_sandbox_02，Shopify 可用 store_02；同类型不能重复。'],
    account_id:['如何获取 Whop biz_ Account ID？','进入对应环境的 Whop 后台（Sandbox 与正式环境分开）→ 切换正确公司 → Developer / API 设置或公司详情，找到 Company / Account ID（以 biz_ 开头）。必须与创建 API Key 的公司一致。'],
    product_id:['如何获取 Whop Product ID？','Whop 对应环境 → Products → 进入要用于结账的产品 → 查找 Product ID（prod_ 开头）。不要把 Plan ID（plan_）填在这里。'],
-   api_key:['Sandbox / 正式 API Key 在哪里创建？','Whop 对应环境 → Developer → API Keys，创建该公司所属的密钥，开启 company:basic:read、access_pass:basic:read，保留结账配置和支付查询所需权限。Sandbox 密钥只能用于 Sandbox；密钥只填写在本页面，不要发在聊天或截图中。'],
+   api_key:['Sandbox / 正式 API Key 在哪里创建？','Whop 对应环境 → Developer → API Keys，创建该公司所属的密钥，请核对 13 项已联测参考权限，尤其是 Create plans 和 Charge payments。Sandbox 密钥只能用于 Sandbox；密钥只填写在本页面，不要发在聊天或截图中。'],
    webhook_secret:['Webhook Secret 在哪里获取？','Whop 对应环境 → Developer → Webhooks → 创建或打开对应 Endpoint → Signing Secret。不要把 API Key 或 Webhook URL 填入此字段。未配置签名校验前，不启用自动订单同步。'],
    embed_test_plan_id:['测试 Plan ID（可选）从哪里获取？','Whop 对应环境 → Products → 当前产品 → Plans / Variants，复制 plan_ 开头的 ID。这是固定金额的测试 Plan，动态购物车总金额不应直接复用 $1 Plan。'],
    domain:['Shopify 域名从哪里获取？','Shopify 管理后台 → Settings → Domains，复制以 .myshopify.com 结尾的店铺永久域名，不包含 https:// 或 /admin。'],
@@ -1221,7 +1232,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const envNote=document.createElement('p');
      envNote.className='v135-help';envNote.textContent='选择 Sandbox 时，biz_、prod_、plan_、API Key 都必须来自 Whop Sandbox；正式账户使用正式环境的对应凭证。';
      root.prepend(label);
-     root.append(envNote);
+     root.append(envNote,whopPermissionGuide());
      const key=root.querySelector('input[data-field="api_key"]');
      const account=root.querySelector('input[data-field="account_id"]');
      const product=root.querySelector('input[data-field="product_id"]');
@@ -1302,7 +1313,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const pages=Array.isArray(theme?.pages)?theme.pages:[];
      const hasEmbed=pages.some(p=>p.available===true&&p.app_embed_present===true);
      const allReadable=pages.length>0&&pages.every(p=>p.available===true);
-     const checks=kind!=='shopify'?report.checks:report.checks.filter(x=>['installation','scopes','storefront','proxy','store_enabled'].includes(x.key)).concat([{key:'theme',state:theme?.theme_embed_state==='pass'?'pass':theme?.theme_embed_state==='pending'?'pending':theme?.theme_manual_confirmed?'manual_confirmed':'unknown',detail:theme?.theme_embed_state==='pass'?'已检测到组件启用；未验证浏览器实际跳转':theme?.theme_embed_state==='pending'?'主题配置显示组件未启用':theme?.theme_manual_confirmed?'运营人员已确认，服务端已保存；未通过 API 独立验证':('自动检测无法确认：'+(theme?.admin_theme_check?.status||'主题接口未返回')+' / '+(theme?.admin_theme_check?.configuration?.status||'配置未读取')+'；请在主题编辑器检查')}]);
+     const checks=kind==='whop'?[...report.checks,{key:'api_permission_review',state:'manual',detail:'原有自检验证账户及产品读取；创建 Plan、扣款等权限需人工核对，不执行真实扣款。'}]:kind!=='shopify'?report.checks:report.checks.filter(x=>['installation','scopes','storefront','proxy','store_enabled'].includes(x.key)).concat([{key:'theme',state:theme?.theme_embed_state==='pass'?'pass':theme?.theme_embed_state==='pending'?'pending':theme?.theme_manual_confirmed?'manual_confirmed':'unknown',detail:theme?.theme_embed_state==='pass'?'已检测到组件启用；未验证浏览器实际跳转':theme?.theme_embed_state==='pending'?'主题配置显示组件未启用':theme?.theme_manual_confirmed?'运营人员已确认，服务端已保存；未通过 API 独立验证':('自动检测无法确认：'+(theme?.admin_theme_check?.status||'主题接口未返回')+' / '+(theme?.admin_theme_check?.configuration?.status||'配置未读取')+'；请在主题编辑器检查')}]);
      const passed=checks.filter(x=>x.state==='pass'||x.state==='manual_confirmed').length;
      onboardingReport.replaceChildren();
      const summary=document.createElement('p');summary.style.fontWeight='700';summary.textContent=id+' · '+passed+'/'+checks.length+' 项通过 · '+(checks.length-passed)+' 项待完成或确认';
@@ -1310,9 +1321,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const statusNames={pass:'已通过',pending:'待配置',unknown:'待确认',manual:'需手动验证',manual_confirmed:'人工已确认'};
      for(const c of checks){
        const item=document.createElement('div');item.style.cssText='padding:9px 0;border-bottom:1px solid #e5ebf3';
-       const title=document.createElement('strong');title.textContent=kind==='whop'&&c.key==='credentials'?'Whop 核心凭证':kind==='whop'&&c.key==='binding'?'Whop 账户启用状态':onboardingLabels[c.key]||c.key;
+       const title=document.createElement('strong');title.textContent=kind==='whop'&&c.key==='api_permission_review'?'Whop API 权限核对':kind==='whop'&&c.key==='credentials'?'Whop 核心凭证':kind==='whop'&&c.key==='binding'?'Whop 账户启用状态':onboardingLabels[c.key]||c.key;
        const status=document.createElement('span');status.style.cssText='margin-left:8px;font-weight:650;color:'+((c.state==='pass'||c.state==='manual_confirmed')?'#167343':'#a35a12');status.textContent=statusNames[c.state]||'待确认';
-       const detail=document.createElement('div');detail.style.cssText='font-size:12px;color:#536579;overflow-wrap:anywhere';detail.textContent=c.detail||'';item.append(title,status,detail);onboardingReport.append(item);
+       const detail=document.createElement('div');detail.style.cssText='font-size:12px;color:#536579;overflow-wrap:anywhere';detail.textContent=c.detail||'';item.append(title,status,detail);onboardingReport.append(item);if(kind==='whop'&&c.key==='api_permission_review')item.append(whopPermissionGuide());
        if(kind==='shopify'&&['installation','scopes','storefront'].includes(c.key)&&c.state!=='pass'){
          const approval=document.createElement('div');approval.style.cssText='font-size:12px;line-height:1.6;margin-top:6px';
          const domain=theme?.shop;
@@ -3184,7 +3195,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  let sidebarCollapsed=false;try{sidebarCollapsed=localStorage.getItem(sidebarPreference)==='true';}catch{}
  const applySidebar=()=>{document.body.dataset.managerSidebarCollapsed=String(sidebarCollapsed);sidebarToggle.setAttribute('aria-expanded',String(!sidebarCollapsed));sidebarToggle.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>'+ (sidebarCollapsed?'展开侧边栏':'隐藏侧边栏');};
  sidebarToggle.addEventListener('click',()=>{sidebarCollapsed=!sidebarCollapsed;applySidebar();try{localStorage.setItem(sidebarPreference,String(sidebarCollapsed));}catch{}});
- main.prepend(sidebarToggle);applySidebar();
+ const restoreSidebar=document.createElement('button');restoreSidebar.type='button';restoreSidebar.id='managerUiSidebarRestore';restoreSidebar.textContent='展开导航栏';restoreSidebar.setAttribute('aria-controls','managerUiSidebar');
+ restoreSidebar.addEventListener('click',()=>{sidebarCollapsed=false;applySidebar();try{localStorage.setItem(sidebarPreference,'false');}catch{}sidebarToggle.focus();});
+ sidebarToggle.addEventListener('click',()=>{if(sidebarCollapsed)restoreSidebar.focus();});
+ brand.after(sidebarToggle);main.before(restoreSidebar);applySidebar();
  if(professional){
    const allNav=navItem('全部功能','guide','all');
    viewAll.addEventListener('click',()=>{activate(allNav);selectWorkspace('all');window.scrollTo({top:0,behavior:'instant'});});
