@@ -4834,7 +4834,7 @@ async function v26VerifyWhopEmbedPlan(profile,totalCents,profileId,storePlan) {
 function nativeCheckoutThemeFragment(src){
   return '<div id="native-shopify-checkout" style="width:100%;max-width:none;margin:0 auto">'+
     '<iframe id="native-shopify-checkout-frame" title="Secure checkout powered by Whop" src="'+v26Escape(src)+'" allow="payment *" referrerpolicy="no-referrer" style="display:block;width:100%;height:1250px;max-width:100%;border:0;background:white"></iframe></div>'+
-    String.raw`<script>(()=>{const f=document.getElementById("native-shopify-checkout-frame");if(!f)return;
+    String.raw`<script>(()=>{const f=document.getElementById("native-shopify-checkout-frame");if(!f)return;const shopName=(document.querySelector('meta[property="og:site_name"]')?.content||document.querySelector('header img[class*="logo"]')?.alt||'').trim().slice(0,160);if(shopName)document.title='Checkout · '+shopName;
     const refreshNativeCart=async()=>{
       try{
         const target=document.getElementById('cart-icon-bubble');
@@ -4857,6 +4857,7 @@ function nativeCheckoutThemeFragment(src){
     window.addEventListener("message",e=>{if(e.origin!==location.origin||e.source!==f.contentWindow)return;
       const d=e.data;if(d?.kind==="native-checkout-height-v1"&&Number.isFinite(d.height)&&d.height>=200&&d.height<=10000)f.style.height=Math.ceil(d.height)+"px";
       if(d?.kind==="native-checkout-cart-updated-v1")void refreshNativeCart();
+      if(d?.kind==="native-checkout-shop-name-v1"&&typeof d.name==="string"&&d.name.trim().length>0&&d.name.length<=160)document.title="Checkout · "+d.name.trim();
     });})();</script>`;
 }
 function v26RenderCartPreview(cart, whop = null, whopStartStatus = null, storeBrand = null) {
@@ -4878,7 +4879,7 @@ function v26RenderCartPreview(cart, whop = null, whopStartStatus = null, storeBr
     // Do not execute it or create a payable plan until the final amount is verified.
     .replace('</head>', '<link rel="preconnect" href="https://cdn.whop.com"><link rel="preload" as="script" href="https://cdn.whop.com/elements/amber/elements.js"><link rel="preload" as="script" href="https://js.whop.com/static/checkout/loader.js"></head>')
     .replace('<title>Checkout UI demonstration — no payments</title>',
-      '<title>Secure Shopify × Whop Checkout</title>')
+      ()=>'<title>Checkout · '+v26Escape(storeBrand?.domain||'Store')+'</title>')
     .replace('<header class="top"><div class="brand">Your store</div></header>',
       storeBrand?.nativeBody?'':'<header class="top checkout-theme-pending" aria-hidden="true"></header>')
     .replace('</style>',() => `
