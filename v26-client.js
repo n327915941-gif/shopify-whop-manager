@@ -566,7 +566,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       }
       const heading=document.createElement('strong');heading.style.cssText='display:block;font-size:16px;margin:0 0 5px';heading.textContent=title;
       const detail=document.createElement('div');detail.textContent=body;
-      banner.replaceChildren(heading,detail);banner.focus({preventScroll:true});
+      banner.replaceChildren(heading,detail);
+      const safeCode=value=>typeof value==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{1,95}$/.test(value)?value:null;
+      const reference=[safeCode(failure?.stage),safeCode(failure?.reason),
+        Number.isInteger(failure?.provider_status)&&failure.provider_status>=400&&failure.provider_status<=599?'Whop HTTP '+failure.provider_status:safeCode(failure?.provider_status),
+        safeCode(failure?.provider_substatus),safeCode(failure?.provider_error_code),safeCode(failure?.decline_code)].filter(Boolean);
+      if(reference.length){const ref=document.createElement('small');ref.style.cssText='display:block;margin-top:8px;overflow-wrap:anywhere';ref.textContent='Support reference: '+reference.join(' / ');banner.append(ref);}
+      banner.focus({preventScroll:true});
       banner.scrollIntoView({block:'nearest',behavior:'smooth'});
     };
     // Status polling is read-only and never retries a payment POST.
@@ -669,7 +675,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           });
           result=await response.json();
           if(!response.ok||result.ok!==true)
-            result={ok:false,reason:String(result.reason||'PAYMENT_OUTCOME_REQUIRES_REVIEW')};
+            result={ok:false,reason:String(result.reason||'PAYMENT_OUTCOME_REQUIRES_REVIEW'),stage:result.stage,provider_status:result.provider_status,provider_error_code:result.provider_error_code};
         }catch{
           result={ok:false,reason:'PAYMENT_OUTCOME_UNKNOWN_DO_NOT_RETRY'};
         }finally{
@@ -681,7 +687,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           if(result?.ok===true){showProgress('Verifying your payment…');void pollSettlement(plan);}
           else if(result?.reason==='PAYMENT_OUTCOME_UNKNOWN_DO_NOT_RETRY'){
             showProgress('Checking your payment status…');void pollSettlement(plan);
-          }else showPaymentOutcome('review_required');
+          }else showPaymentOutcome('review_required',result);
         }
       })();
     });

@@ -132,7 +132,12 @@ async function readCheckoutPaymentStatus({env,storeId,store,profile,intentId,quo
       shopify_order_created:created,
       state:created?'order_created':paid?'payment_verified':
         failure?'payment_failed':r.payment_failure_reason?'review_required':'pending',
-      ...(failure?{failure,automatic_retry_allowed:false}:{}),
+      ...(failure?{failure,automatic_retry_allowed:false}:r.payment_failure_reason?{failure:{
+        stage:'whop_payment_create',
+        reason:['WHOP_PAYMENT_CREATE_PERMISSION_DENIED','WHOP_PAYMENT_CREATE_AUTH_REJECTED','WHOP_PAYMENT_CREATE_REQUEST_REJECTED','WHOP_PAYMENT_OUTCOME_REQUIRES_RECONCILIATION'].includes(r.payment_failure_reason)?r.payment_failure_reason:'PAYMENT_OUTCOME_REQUIRES_REVIEW',
+        provider_status:Number.isInteger(r.payment_provider_http_status)&&r.payment_provider_http_status>=400&&r.payment_provider_http_status<=599?r.payment_provider_http_status:null,
+        provider_error_code:typeof r.payment_provider_error_code==='string'&&/^[a-z][a-z0-9_-]{1,64}$/.test(r.payment_provider_error_code)?r.payment_provider_error_code:null
+      },automatic_retry_allowed:false}:{}),
       ...(created?{order_reference:r.shopify_order_id.split('/').at(-1),...(receipt?{receipt}:{}),...(purchased?{purchased_items:purchased}:{})}:{})};
   }catch{return fail('STATUS_READ_UNAVAILABLE',503);}
 }
