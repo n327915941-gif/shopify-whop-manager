@@ -1,8 +1,8 @@
-name: Release optional theme read permission
+name: Release Shopify app permission configuration
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/release-theme-read-scope.yml']
+    paths: ['.github/workflows/release-theme-read-scope.yml', 'shopify.app.toml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,12 +24,12 @@ jobs:
       - name: Check optional permission and native checkout recovery
         run: |
           grep -Fx 'optional_scopes = ["read_themes"]' shopify.app.toml
-          grep -Fx 'scopes = "write_orders,read_orders,read_products,write_customers,read_customers,write_app_proxy,write_draft_orders"' shopify.app.toml
+          grep -Fx 'scopes = "write_orders,read_orders,read_products,write_customers,read_customers,write_app_proxy,write_draft_orders,unauthenticated_read_product_listings,unauthenticated_write_checkouts"' shopify.app.toml
           node tests/theme-compatibility.mjs
           node tests/storefront-sandbox-entry.mjs
           node tests/v98-cart-wallet-visibility.mjs
           npm run check
-      - name: Build and release optional scope declaration
+      - name: Build and release application scope declaration
         run: |
           test -n "$SHOPIFY_SERVICE_ACCOUNT_TOKEN"
           npm install --no-audit --no-fund
