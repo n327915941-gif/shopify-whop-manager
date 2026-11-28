@@ -151,7 +151,7 @@ function config(env) {
       domains.has(s.domain) ||
       !valid(s.client_id) ||
       !valid(s.client_secret) ||
-      !own(whops, s.whop_profile) ||
+      !(own(whops, s.whop_profile) || (s.whop_profile === '' && s.enabled === false && s.whop_embed_test_enabled !== true && s.enable_order_import !== true && s.enable_webhook_order_sync !== true)) ||
       typeof s.enabled !== 'boolean'
     ) {
       throw Error('Invalid Shopify profile: ' + id);
