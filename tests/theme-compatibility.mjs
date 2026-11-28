@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
 import {Script,createContext} from 'node:vm';
 const source=readFileSync(new URL('../extensions/storefront-extension/assets/theme-compatibility.js',import.meta.url),'utf8');
-const liquid=readFileSync(new URL('../extensions/storefront-extension/blocks/theme-compatibility.liquid',import.meta.url),'utf8');
+const liquid=readFileSync(new URL('../extensions/storefront-extension/blocks/app-embed.liquid',import.meta.url),'utf8');
 const schema=JSON.parse(liquid.split('{% schema %}')[1].split('{% endschema %}')[0]);
 assert.equal(schema.target,'body');
-assert.equal(schema.javascript,'theme-compatibility.js');
+assert.equal(schema.javascript,'storefront.js');
+assert.equal(schema.name,'Storefront Manager');
+assert.match(liquid,/data-storefront-theme-compatibility/);
+assert.match(liquid,/'theme-compatibility\.js'\s*\|\s*asset_url/);
+assert.equal(existsSync(new URL('../extensions/storefront-extension/blocks/theme-compatibility.liquid',import.meta.url)),false);
 let mutate,dispatched=0,quick=false;
 const marker={dataset:{themeId:'123',themeName:'Fixture',pageType:'index'},dispatchEvent(){dispatched++;}};
 const express={closest:s=>s.includes('product-form')||(quick&&s.includes('[role="dialog"]'))};
