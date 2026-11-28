@@ -776,12 +776,15 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         radio.name = 'v26-shipping-' + group.group_index;
         radio.value = option.handle;
         radio.checked = chosen === option.handle;
+        radio.disabled = paymentAttemptLocked;
         radio.addEventListener('change', () => {
+          if(paymentAttemptLocked){showShipping(groups);return;}
           invalidateQuote();
           methods.set(group.group_index, option.handle);
           const ordered = groups.map(g=>{
             const previous=methods.get(g.group_index);
             return g.options.some(o=>o.handle===previous) ? previous :
+              g.options.some(o=>o.handle===g.selected_handle)?g.selected_handle:
               (g.options.length===1?g.options[0].handle:'');
           });
           shippingHandles=ordered;
@@ -940,6 +943,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       JSON.stringify(wanted) !== JSON.stringify(shippingHandles) &&
       requestKey !== autoShippingAttempt) {
       autoShippingAttempt = requestKey;
+      prepare.disabled=true;
+      lastQuote=null;
       shippingHandles = wanted;
       setStatus('Confirming selected delivery method and final Shopify total...');
       quote();
@@ -1116,8 +1121,15 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
             !resp.ok?'PREPARATION_HTTP_'+resp.status:
             result.amount_cents!==lastQuote?.total_cents?'QUOTE_AMOUNT_MISMATCH':'PAYMENT_READINESS_UNCONFIRMED';
           const stage=['intent','plan','readiness','release'].includes(result.stage)?result.stage:'preparation';
-          setStatus('Secure payment not available for this quote. No payment has been attempted. Reference: '+stage+' / '+reason,'error');
-          setPaymentHint('Payment is unavailable for the updated amount. Reference: '+stage+' / '+reason,'error');
+          if(reason==='EXISTING_PAYMENT_REQUIRES_RECONCILIATION'){
+            paymentAttemptLocked=true;
+            freezeBuyerFields();
+            showPaymentOutcome('review_required');
+            messageFrame({kind:'shopify-whop-verified-amount-reset-v1',payment_locked:true});
+          }else{
+            setStatus('Secure payment not available for this quote. Reference: '+stage+' / '+reason,'error');
+            setPaymentHint('Payment is unavailable for the updated amount. Reference: '+stage+' / '+reason,'error');
+          }
         }
         return;
       }
