@@ -126,3 +126,17 @@ export async function verifyStorefrontToken(domain,token,requestFetch=fetch){
   }
   return {...base,reason:'network_or_response_error'};
 }
+
+ // Explicit diagnostic only: create an empty isolated API cart, not a buyer cart or order.
+ export async function verifyStorefrontCart(domain,token,requestFetch=fetch){
+   const base={verified:false,stage:'storefront_cart_verify',provider_http_status:null};
+   if(!/^[a-z0-9-]+[.]myshopify[.]com$/.test(domain||'')||typeof token!=='string'||!token.trim())return {...base,reason:'invalid_probe_input'};
+   try{
+     const res=await requestFetch('https://'+domain+'/api/2026-10/graphql.json',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{Accept:'application/json','Content-Type':'application/json','X-Shopify-Storefront-Access-Token':token},body:JSON.stringify({query:'mutation OnboardingCartProbe { cartCreate(input:{}) { cart { id totalQuantity cost { totalAmount { amount currencyCode } } } userErrors { code } } }'})});
+     const out={...base,provider_http_status:res.status};
+     if(!res.ok)return {...out,reason:[401,403].includes(res.status)?'storefront_access_denied':'provider_http_error'};
+     const data=await res.json(),p=data?.data?.cartCreate;
+     if(data?.errors?.length||p?.userErrors?.length||typeof p?.cart?.id!=='string'||p.cart.totalQuantity!==0||!p.cart.cost?.totalAmount)return {...out,reason:'cart_probe_unverified'};
+     return {...out,verified:true,reason:null};
+   }catch{return {...base,reason:'cart_probe_unconfirmed'};}
+ }
