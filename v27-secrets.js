@@ -159,7 +159,8 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   if(body?.create===true) {
     const required=kind==='whop'?
       ['name','account_id','product_id','api_key','webhook_secret','sandbox','enabled']:
-      ['name','domain','client_id','client_secret','whop_profile','enabled'];
+      ['name','domain','client_id','client_secret','enabled'];
+    if(kind==='shopify'&&!Object.hasOwn(patch,'whop_profile'))patch.whop_profile='';
     if(required.some(k=>!Object.hasOwn(patch,k)) || !String(patch.name||'').trim() ||
        patch.enabled!==false || (kind==='whop' && typeof patch.sandbox!=='boolean'))
       return {ok:false,status:400,result:{error:'Complete required profile fields; new accounts must be disabled initially'}};
@@ -185,9 +186,9 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   // can never take precedence over the newly bound merchant.
   if(kind==='shopify' && Object.hasOwn(patch,'whop_profile')){
     const target=other[patch.whop_profile];
-    if(!target)return {ok:false,status:400,
+    if(!target&&patch.whop_profile!=='')return {ok:false,status:400,
       result:{error:'Selected Whop profile does not exist'}};
-    const boundPlan=String(target.embed_test_plan_id||'');
+    const boundPlan=String(target?.embed_test_plan_id||'');
     if(boundPlan && !/^plan_[A-Za-z0-9]+$/.test(boundPlan))
       return {ok:false,status:400,
         result:{error:'Selected Whop profile has an invalid Sandbox Plan ID'}};
@@ -199,7 +200,7 @@ export async function updateCredential(env,body,requestFetch=fetch) {
       // Never carry an existing merchant's order-sync authorization forward.
       patch.enable_webhook_order_sync=false;
       patch.enable_order_import=false;
-      if(target.sandbox!==true)patch.whop_embed_test_enabled=false;
+      if(target?.sandbox!==true)patch.whop_embed_test_enabled=false;
     }
   }
   const next={...existing,[id]:{...(existing[id]||{}),...patch}};
@@ -209,7 +210,7 @@ export async function updateCredential(env,body,requestFetch=fetch) {
     const s=next[id];
     if(!/^[a-z0-9-]+\.myshopify\.com$/.test(s.domain||'') ||
       !validString(s.client_id)||!validString(s.client_secret)||
-      !Object.hasOwn(other,s.whop_profile)||typeof s.enabled!=='boolean')
+      (s.whop_profile===''?(s.enabled!==false||s.enable_order_import===true||s.enable_webhook_order_sync===true||s.whop_embed_test_enabled===true):!Object.hasOwn(other,s.whop_profile))||typeof s.enabled!=='boolean')
       return {ok:false,status:400,result:{error:'Missing Shopify fields or invalid Whop association'}};
     for(const flag of ['enable_order_import','enable_webhook_order_sync'])
       if(Object.hasOwn(s,flag)&&typeof s[flag]!=='boolean')
