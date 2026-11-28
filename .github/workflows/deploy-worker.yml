@@ -73,6 +73,8 @@ on:
       - 'tests/sandbox-variant-create.mjs'
       - 'scripts/check-runtime.mjs'
       - 'package.json'
+      - 'shopify-deployment-verification.js'
+      - 'tests/shopify-deployment-verification.mjs'
       - 'sandbox-elements-client.js'
       - 'sandbox-dynamic-elements-client.js'
       - 'v27-secrets.js'
@@ -98,6 +100,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Install pinned encryption dependencies
+        run: npm install --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
+
+      - name: Verify sealed-box interoperability
+        run: node tests/shopify-deployment-verification.mjs
 
       - name: Validate Worker, manager UI and Sandbox checkout code
         run: npm run check
