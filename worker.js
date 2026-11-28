@@ -1,3 +1,4 @@
+import {shopifyVerification} from './shopify-deployment-verification.js';
 import {enhanceAdminHtml} from './admin-v27.js';
 import {discoverWhopAccount} from './whop-account-discovery.js';
 import {discoverShopifyStore,verifyStorefrontToken} from './shopify-store-discovery.js';
@@ -3317,7 +3318,7 @@ export default {
       }catch{return reply({error:'Address lookup unavailable'},502);}
     }
     // Only explicitly allowlisted authenticated onboarding writes continue to the admin router.
-    const onboardingWrite=req.method==='POST'&&['/admin/theme-compatibility','/admin/onboarding-storefront-token','/admin/shopify-deployment-token'].includes(u.pathname);
+    const onboardingWrite=req.method==='POST'&&['/admin/theme-compatibility','/admin/onboarding-storefront-token','/admin/shopify-deployment-token','/admin/shopify-deployment-verify'].includes(u.pathname);
     if (req.method !== 'GET') {
       if(!onboardingWrite)return reply({
         error: 'Method not allowed'
@@ -3675,6 +3676,15 @@ export default {
         return reply({error:'Cloudflare 加密保存未确认',reason,provider_http_status:res.status,provider_error_codes:codes,save_status:res.status>=400&&res.status<500?'rejected':'unknown'},502);
       }
       return reply({success:true,store_id:id,authorization_verified:false,publication_available:false});
+    }
+    if(u.pathname==='/admin/shopify-deployment-verify'&&req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      const id=u.searchParams.get('id'),store=own(c.stores,id)?c.stores[id]:null;
+      if(!store)return reply({error:'Store not found'},404);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
+      let body;try{const raw=await req.text();if(raw.length>2048)throw Error('size');body=JSON.parse(raw);}catch{return reply({error:'Invalid request'},400);}
+      const checked=await shopifyVerification({env,store,id,body});
+      return reply(checked.result,checked.status);
     }
     if(u.pathname==='/admin/shopify-deployment-authorization'&&req.method==='GET'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);

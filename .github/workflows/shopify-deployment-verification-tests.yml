@@ -1,0 +1,24 @@
+name: Shopify deployment encryption and verification regression
+on:
+  pull_request:
+    paths:
+      - 'shopify-deployment-verification.js'
+      - 'tests/shopify-deployment-verification.mjs'
+      - 'package.json'
+      - 'worker.js'
+      - 'admin-v27.js'
+      - '.github/workflows/shopify-isolated-verify.yml'
+      - '.github/workflows/shopify-deployment-verification-tests.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
+      - run: node tests/shopify-deployment-verification.mjs
+      - run: npm run check
