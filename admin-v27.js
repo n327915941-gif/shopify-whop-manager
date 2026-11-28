@@ -1304,11 +1304,19 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const title=document.createElement('strong');title.textContent=kind==='whop'&&c.key==='credentials'?'Whop 核心凭证':kind==='whop'&&c.key==='binding'?'Whop 账户启用状态':onboardingLabels[c.key]||c.key;
        const status=document.createElement('span');status.style.cssText='margin-left:8px;font-weight:650;color:'+((c.state==='pass'||c.state==='manual_confirmed')?'#167343':'#a35a12');status.textContent=statusNames[c.state]||'待确认';
        const detail=document.createElement('div');detail.style.cssText='font-size:12px;color:#536579;overflow-wrap:anywhere';detail.textContent=c.detail||'';item.append(title,status,detail);onboardingReport.append(item);
+       if(kind==='shopify'&&['installation','scopes','storefront'].includes(c.key)&&c.state!=='pass'){
+         const approval=document.createElement('div');approval.style.cssText='font-size:12px;line-height:1.6;margin-top:6px';
+         const domain=theme?.shop;
+         const link=document.createElement('a');link.href=/^[a-z0-9][a-z0-9-]*[.]myshopify[.]com$/.test(domain||'')?'https://'+domain+'/admin/settings/apps':'https://admin.shopify.com/';
+         link.target='_blank';link.rel='noopener noreferrer';link.textContent='前往当前 Shopify 店铺批准应用权限';
+         const hint=document.createElement('div');hint.textContent='打开 new-Whop Checkout 应用（如有 Open app 请点击），若出现 Update data access，请核对权限后点击 Update，再返回重新自检。';
+         approval.append(link,hint);item.append(approval);
+       }
        if(c.key==='storefront'&&c.state==='pending'){
          const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px';
          const repair=document.createElement('button');repair.type='button';repair.textContent='自动获取 Token';
          const manual=document.createElement('details');const label=document.createElement('summary');label.textContent='手动配置 / 权限引导';manual.append(label);
-         const info=document.createElement('p');info.textContent='打开 Shopify Dev Dashboard，选择 new-Whop Checkout → Versions → Access scopes。保留原有权限，将下方权限追加至 scopes。发布新版本后，按 Shopify 提示批准权限，再返回自动获取 Token。';manual.append(info);
+         const info=document.createElement('p');info.textContent='优先在当前店铺批准新版应用权限，再返回自动获取 Token。只有开发者尚未配置所需权限时，才需要到 Dev Dashboard 更新 scopes 并发布版本；已配置的权限无需重复添加。';manual.append(info);
          const scopes='unauthenticated_read_product_listings,unauthenticated_write_checkouts';
          const scopeText=document.createElement('code');scopeText.textContent=scopes;scopeText.style.cssText='display:block;overflow-wrap:anywhere;white-space:normal;margin:8px 0';manual.append(scopeText);
          const copy=document.createElement('button');copy.type='button';copy.textContent='复制权限';copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(scopes);copy.textContent='已复制';}catch{copy.textContent='复制失败，请手动复制';}});manual.append(copy);
@@ -1324,7 +1332,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            feedback.textContent='令牌已验证，服务端已接受保存；正在重新自检。';await runOnboarding(id,kind);
          }catch{if(active()){feedback.textContent='请求失败或超时，请先重新自检再重试。';repair.disabled=false;}}});
        }
-       if(c.key==='theme'){
+       if(c.key==='theme'&&!['pass','manual_confirmed'].includes(c.state)){
          const guide=document.createElement('details');guide.style.marginTop='8px';
          const label=document.createElement('summary');label.textContent='操作引导';guide.append(label);
          const steps=document.createElement('ol');
