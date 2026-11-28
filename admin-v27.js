@@ -1377,7 +1377,40 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          saveToken.addEventListener('click',async()=>{if(!active())return;const value=deployToken.value.trim();if(!value){tokenStatus.textContent='请填写部署 Token。';return;}if(!window.confirm('为当前店铺对应的 Shopify 应用保存或更新部署 Token？不会自动发布应用。'))return;saveToken.disabled=true;tokenStatus.textContent='正在加密保存…';try{const response=await fetch('/admin/shopify-deployment-token'+query,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({confirm:id,token:value}),signal:AbortSignal.timeout(60000)});const d=await response.json();if(!active())return;if(!response.ok||!d.success){tokenStatus.textContent='保存未确认：'+(d.error||response.status)+(d.reason?' ['+d.reason+']':'')+(d.provider_http_status?' HTTP '+d.provider_http_status:'')+(d.provider_error_codes?.length?'；Cloudflare 错误码 '+d.provider_error_codes.join(', '):'');return;}deployToken.value='';tokenStatus.textContent='Cloudflare 已接受加密保存，等待配置生效。';for(const delay of [0,1000,2000,4000,8000]){if(delay)await new Promise(resolve=>setTimeout(resolve,delay));if(!active())return;if(await readSaved()){v114Toast('部署 Token 已配置；发布授权尚未验证','success');return;}}tokenStatus.textContent='保存请求已接受，但尚未确认配置生效，请重新自检，勿重复提交。';}catch{if(active())tokenStatus.textContent='保存结果未知，请重新自检确认。';}finally{if(active())saveToken.disabled=false;}});
          deployBox.append(tokenLabel,saveToken,tokenStatus);void readSaved();
 
-       item.append(authorization,authStatus,deployBox);onboardingReport.append(item);
+       const verifyButton=document.createElement('button');verifyButton.type='button';verifyButton.textContent='验证 Shopify 应用授权';
+       const verifyStatus=document.createElement('p');verifyStatus.setAttribute('role','status');verifyStatus.style.overflowWrap='anywhere';
+       const verificationKey='shopify_verify_request_v1_'+id;
+       let checking=false;
+       const callVerify=async body=>{const r=await fetch('/admin/shopify-deployment-verify'+query,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...body,confirm:id}),cache:'no-store',signal:AbortSignal.timeout(100000)});return r.json();};
+       const readTicket=()=>{try{return JSON.parse(sessionStorage.getItem(verificationKey)||'null');}catch{return null;}};
+       const storeTicket=t=>{try{if(t)sessionStorage.setItem(verificationKey,JSON.stringify(t));else sessionStorage.removeItem(verificationKey);}catch{}};
+       const poll=async(t)=>{for(let attempt=0;attempt<100&&active();attempt++){
+         const result=await callVerify({action:'status',request_id:t.request_id,ticket:t.ticket});
+         if(!active())return;
+         if(!result.ok){verifyStatus.textContent='验证结果查询未确认：'+(result.reason||'未知')+(result.provider_http_status?' HTTP '+result.provider_http_status:'');if(result.reason==='VERIFICATION_REQUEST_INVALIDATED')storeTicket(null);return;}
+         if(result.state==='read_verified'||result.state==='failed'){
+           verifyStatus.style.color=result.state==='read_verified'?'#167343':'#a35a12';
+           verifyStatus.textContent=result.state==='read_verified'?'Shopify CLI 应用读取授权已通过；尚未验证实际发布权限。':'Shopify CLI 验证失败，请检查当前应用 Service Account Token 及工作流。';
+           if(Number.isSafeInteger(result.run_id)){const link=document.createElement('a');link.href='https://github.com/n327915941-gif/shopify-whop-manager/actions/runs/'+result.run_id;link.target='_blank';link.rel='noopener noreferrer';link.textContent=' 查看验证记录';verifyStatus.append(link);}
+           if(!result.cleanup_confirmed)verifyStatus.append(document.createTextNode('；临时 GitHub Secret 清理未确认，可重新查询。'));else storeTicket(null);
+           return;
+         }
+         verifyStatus.textContent=result.state==='running'?'Shopify CLI 授权验证运行中…':'GitHub 工作流等待执行…';
+         await new Promise(resolve=>setTimeout(resolve,5000));
+       }if(active())verifyStatus.textContent='验证尚未结束，请点击验证按钮继续查询。';};
+       const runVerify=async()=>{if(checking||!active())return;checking=true;verifyButton.disabled=true;try{
+         let t=readTicket();
+         if(!t){if(!window.confirm('将当前应用的已保存部署 Token 加密传输至本项目 GitHub Secrets，并运行只读授权验证？不会发布应用或修改付款。'))return;
+           verifyStatus.textContent='正在加密写入 GitHub Secrets 并启动验证…';
+           const d=await callVerify({action:'start'});if(!active())return;
+           if(d.request_id&&d.ticket){t={request_id:d.request_id,ticket:d.ticket};storeTicket(t);}
+           if(!d.ok){verifyStatus.textContent='验证启动未确认：'+(d.reason||'未知')+(d.provider_http_status?' HTTP '+d.provider_http_status:'')+'；请勿重复提交。';return;}
+         }
+         if(t)await poll(t);
+       }catch{if(active())verifyStatus.textContent='验证请求结果未知，请重新打开自检查询已有任务。';}finally{checking=false;if(active())verifyButton.disabled=false;}};
+       verifyButton.addEventListener('click',runVerify);
+       item.append(authorization,authStatus,deployBox,verifyButton,verifyStatus);onboardingReport.append(item);
+       if(readTicket())void runVerify();
      }
      if(kind==='whop'){const hook=document.createElement('p');hook.textContent='Webhook 接收地址：'+report.webhook_url;hook.style.overflowWrap='anywhere';onboardingReport.append(hook);
      const copy=document.createElement('button');copy.type='button';copy.textContent='复制 Webhook 地址';copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(report.webhook_url);copy.textContent='已复制';}catch{copy.textContent='复制失败，请手动复制地址';}});onboardingReport.append(copy);}
