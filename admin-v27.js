@@ -528,7 +528,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  '<li>管理中心 → Whop 配置 → 添加 Whop；选择环境，填写 API Key，点击自动获取账户及产品；单个产品自动选中，多产品下拉选择。填写内部编号、Webhook Secret 后保存。新增账户默认停用；查询失败可手动填写 ID。</li></ol></section>'+
  '<section class="setup-guide-step"><h3><span class="setup-guide-number">三</span>添加 Shopify 店铺</h3><ol>'+
  '<li>Shopify 后台 → Settings → Domains，复制永久 <code>xxx.myshopify.com</code> 域名。</li>'+
- '<li>管理中心 → 店铺管理 → 添加店铺，填写域名、Client ID、Client Secret，点击自动读取店铺资料，确认显示名称与内部编号。</li>'+
+ '<li>管理中心 → 店铺管理 → 添加店铺，仅填写域名、Client ID、Client Secret，点击自动读取店铺资料。Storefront API 令牌在首次接入时优先复用当前应用唯一匹配的已有令牌；无法获取则在首次配置表单中补填，不需要重复配置。</li>'+
  '<li>从下拉列表选择已有 Whop 账户，保存；新增店铺默认停用。</li>'+
  '<li>在店铺关联与密钥管理中核对目标账户，完成检查后按实际需要启用。</li></ol></section>'+
  '<section class="setup-guide-step"><h3><span class="setup-guide-number">四</span>Shopify 主题接入与连接检测</h3><ol>'+
@@ -933,7 +933,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        inventory=await res.json();
      }
      updateAccountOptions();
-     const pick=$('v108WhopBinding');if(pick){const selected=pick.value;pick.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='请选择已有 Whop 账户';pick.append(blank);for(const entry of inventory.whops||[]){const o=document.createElement('option');o.value=entry.id;o.textContent=(entry.name||entry.id)+' · '+entry.id;pick.append(o);}pick.value=selected;}
+     const pick=$('v108WhopBinding');if(pick){const selected=pick.value;pick.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='请选择已有 Whop 账户';pick.append(blank);for(const entry of inventory.whops||[]){const o=document.createElement('option');o.value=entry.id;o.textContent=(entry.name||entry.id)+' · '+entry.id;pick.append(o);}pick.value=selected||(inventory.whops.length===1?inventory.whops[0].id:'');const bound=$('v108Inputs').querySelector('input[data-field="whop_profile"]');if(bound)bound.value=pick.value;}
    }catch{
      inventory=null;accountSelect.replaceChildren();fieldOutput.replaceChildren();refreshConfirmAccounts();
      registryStatus.textContent='无法读取密钥状态，请确认管理员已登录';
@@ -1103,10 +1103,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
   '<details><summary style="cursor:pointer;font-weight:650">添加 Shopify 店铺或 Whop 收款账户</summary>'+
   '<p>新增账户默认停用；保存后需检查绑定与连接，再单独启用。</p>'+
   '<div class="v27row"><label>账户类型<select id="v108Kind"><option value="whop">Whop</option><option value="shopify">Shopify</option></select></label>'+
-  '<label>内部编号<input id="v108Id" placeholder="whop_sandbox_02 / store_02" autocomplete="off"></label></div>'+
-  '<div class="v27row"><label>显示名称<input id="v108Name" placeholder="测试账户 / 店铺名称"></label>'+
-  '<label>备注（最多160字）<input id="v108Note" maxlength="160" placeholder="用途 / 所属店铺 / 负责人"></label></div>'+
+  '</div>'+
   '<div id="v108Inputs" class="v27row"></div>'+
+  '<details id="v108IdentityDetails"><summary>自动生成的名称和内部编号 / 可选备注</summary><div class="v27row"><label>内部编号<input id="v108Id" placeholder="自动生成，可修改" autocomplete="off"></label><label>显示名称<input id="v108Name" placeholder="自动读取，可修改"></label></div><div class="v27row"><label>备注（可选，最多160字）<input id="v108Note" maxlength="160" placeholder="用途 / 所属店铺 / 负责人"></label></div></details>'+
   '<p><button type="button" id="v108Add" disabled>安全新增（默认停用）</button></p>'+
   '<p id="v108Feedback" role="status" aria-live="polite"></p></details>';
  $('accounts').insertBefore(accountsPanel,$('v27secrets'));
@@ -1140,11 +1139,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        result.cloudflare_error_codes.join(','):'未知')+'。';
  }
  const v108Fields={
-   whop:[['api_key','Sandbox / 正式 API Key'],['account_id','Whop 官方 Account ID (自动获取)'],['product_id','Product ID (自动获取)'],
-     ['webhook_secret','Webhook Secret'],
+   whop:[['api_key','Sandbox / 正式 API Key'],['webhook_secret','Webhook Signing Secret'],['account_id','Whop 官方 Account ID (自动获取)'],['product_id','Product ID (自动获取)'],
      ['embed_test_plan_id','测试 Plan（可选）']],
    shopify:[['domain','myshopify.com 域名'],['client_id','Shopify Client ID'],
-     ['client_secret','Client Secret'],['whop_profile','绑定的 Whop 内部编号']]
+     ['client_secret','Client Secret'],['storefront_access_token','Storefront API 令牌（首次接入）'],['whop_profile','绑定的 Whop 收款账户']]
  };
  const v135Help={
    id:['内部编号从哪里来？','这是你自己创建的管理编号，不需要在 Shopify 或 Whop 查找。Whop 可用 whop_sandbox_02，Shopify 可用 store_02；同类型不能重复。'],
@@ -1156,7 +1154,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    domain:['Shopify 域名从哪里获取？','Shopify 管理后台 → Settings → Domains，复制以 .myshopify.com 结尾的店铺永久域名，不包含 https:// 或 /admin。'],
    client_id:['Shopify Client ID 在哪里获取？','Shopify Dev Dashboard → Apps → 当前 App → Settings / Credentials，复制 Client ID。它不是店铺域名或 App Proxy ID。'],
    client_secret:['Shopify Client Secret 在哪里获取？','Shopify Dev Dashboard → Apps → 当前 App → Settings / Credentials，查看或生成 Client Secret。只在此页面安全填写，切勿提交到 GitHub。'],
-   whop_profile:['绑定哪个 Whop 账户？','填写系统内已有 Whop 账户的内部编号，例如 whop_sandbox_01。它不是 biz_ Account ID；请先在账户列表中确认目标 Whop 账户已创建。']
+   storefront_access_token:['如何获取 Storefront API 令牌？','首次接入时自动检测当前应用是否有唯一具备商品及购物车权限的令牌；若无法自动获取，在 Shopify 后台对应应用或 Headless 销售渠道取得 Storefront API access token 并在此填写。不要填写 Admin API token。'],
+   whop_profile:['绑定哪个 Whop 账户？','从已有 Whop 账户下拉选择；只有一个时自动预选，多个时请明确选择。']
  };
  const v135InsertHelp=(input,key)=>{
    const detail=v135Help[key];
@@ -1169,13 +1168,13 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  };
  for(const [id,key] of [['v108Id','id']])v135InsertHelp($(id),key);
  function v108Draw(){
-   const root=$('v108Inputs');root.replaceChildren();
+   const root=$('v108Inputs');root.replaceChildren();root.dataset.storefrontAuto='';
    for(const [key,title] of v108Fields[$('v108Kind').value]){
      const label=document.createElement('label');
      label.textContent=title;
      const input=document.createElement('input');
      input.dataset.field=key;
-     input.type=/secret|key|client_id/.test(key)?'password':'text';
+     input.type=/secret|key|client_id|token/.test(key)?'password':'text';
      input.autocomplete='off';
      label.append(input);root.append(label);
      v135InsertHelp(input,key);
@@ -1183,12 +1182,16 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    if($('v108Kind').value==='shopify'){
      const domain=root.querySelector('input[data-field="domain"]'),client=root.querySelector('input[data-field="client_id"]'),secret=root.querySelector('input[data-field="client_secret"]');
      const bound=root.querySelector('input[data-field="whop_profile"]');
+     const storefront=root.querySelector('input[data-field="storefront_access_token"]');
+     const tokenLabel=storefront.closest('label');
+     const tokenHelp=tokenLabel.nextElementSibling;
+     const tokenNote=document.createElement('p');tokenNote.id='v108StorefrontStatus';tokenNote.style.gridColumn='1/-1';tokenNote.textContent='Storefront API 令牌：首次接入自动检测；也可直接手动填写。';tokenLabel.before(tokenNote);
      const pick=document.createElement('select');pick.id='v108WhopBinding';pick.setAttribute('aria-label','选择已有 Whop 账户');
-     const populate=()=>{const selected=bound.value;pick.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='请选择已有 Whop 账户';pick.append(blank);for(const entry of inventory?.whops||[]){const o=document.createElement('option');o.value=entry.id;o.textContent=(entry.name||entry.id)+' · '+entry.id;pick.append(o);}pick.value=selected;};
+     const populate=()=>{const selected=bound.value;pick.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='请选择已有 Whop 账户';pick.append(blank);for(const entry of inventory?.whops||[]){const o=document.createElement('option');o.value=entry.id;o.textContent=(entry.name||entry.id)+' · '+entry.id;pick.append(o);}pick.value=selected||((inventory?.whops||[]).length===1?inventory.whops[0].id:'');bound.value=pick.value;};
      populate();bound.type='hidden';bound.before(pick);pick.addEventListener('change',()=>{bound.value=pick.value;});
      const area=document.createElement('div');area.style.gridColumn='1/-1';const button=document.createElement('button');button.type='button';button.id='v108ShopifyDiscover';button.textContent='自动读取店铺资料';const status=document.createElement('p');status.setAttribute('role','status');area.append(button,status);root.append(area);
-     let rev=0;for(const input of [domain,client,secret])input.addEventListener('input',()=>{rev++;button.disabled=false;status.textContent='';});
-     button.addEventListener('click',async()=>{const current=++rev,token=getToken(),payload={domain:domain.value.trim().toLowerCase(),client_id:client.value.trim(),client_secret:secret.value.trim()};if(!payload.domain||!payload.client_id||!payload.client_secret){status.textContent='请填写域名及应用凭证';return;}button.disabled=true;status.textContent='正在读取店铺资料…';const active=()=>current===rev&&button.isConnected&&token===getToken()&&!$('accounts').hidden;try{const r=await fetch('/admin/credentials/shopify-discover',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!active())return;if(!r.ok||!d.ok){status.textContent='读取失败 HTTP '+r.status+'，可继续手动填写名称。';return;}if(!$('v108Name').value.trim())$('v108Name').value=d.shop.name;if(!$('v108Id').value.trim())$('v108Id').value='store_'+d.shop.domain.split('.')[0].slice(0,50);status.textContent='店铺已识别：'+d.shop.name+'。请确认后保存。';}catch{if(active())status.textContent='读取失败，可手动填写。';}finally{if(active())button.disabled=false;}});
+     let rev=0,autoName='',autoId='';for(const input of [domain,client,secret])input.addEventListener('input',()=>{rev++;button.disabled=false;status.textContent='';tokenLabel.hidden=false;if(tokenHelp?.classList.contains('v135-help'))tokenHelp.hidden=false;tokenNote.textContent='Storefront API 令牌：凭证已变化，请重新查询或手动填写。';storefront.value='';root.dataset.storefrontAuto='';if($('v108Name').value===autoName)$('v108Name').value='';if($('v108Id').value===autoId)$('v108Id').value='';autoName='';autoId='';});
+     button.addEventListener('click',async()=>{const current=++rev,token=getToken(),payload={domain:domain.value.trim().toLowerCase(),client_id:client.value.trim(),client_secret:secret.value.trim()};if(!payload.domain||!payload.client_id||!payload.client_secret){status.textContent='请填写域名及应用凭证';return;}button.disabled=true;status.textContent='正在读取店铺资料…';const active=()=>current===rev&&button.isConnected&&token===getToken()&&!$('accounts').hidden;try{const r=await fetch('/admin/credentials/shopify-discover',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!active())return;if(!r.ok||!d.ok){status.textContent='读取失败 HTTP '+r.status+'，可继续手动填写名称。';return;}if(!$('v108Name').value.trim())$('v108Name').value=autoName=d.shop.name;if(!$('v108Id').value.trim())$('v108Id').value=autoId='store_'+d.shop.domain.split('.')[0].slice(0,50);const available=d.storefront_status==='available'&&!storefront.value.trim();root.dataset.storefrontAuto=available?'true':'';tokenLabel.hidden=available;if(tokenHelp?.classList.contains('v135-help'))tokenHelp.hidden=available;tokenNote.textContent=available?'Storefront API 令牌：已找到匹配令牌，将在首次保存时从服务端重新读取并保存（不回显）。':'Storefront API 令牌：未找到唯一匹配令牌，请在首次接入时补填。';status.textContent='店铺已识别：'+d.shop.name+' · '+$('v108Id').value+'。请确认后保存。';}catch{if(active())status.textContent='读取失败，可手动填写。';}finally{if(active())button.disabled=false;}});
    }
    if($('v108Kind').value==='whop'){
      const label=document.createElement('label');
@@ -1215,10 +1218,12 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      area.append(button,feedback,pickLabel);
      const keyLabel=key.closest('label');
      (keyLabel.nextElementSibling?.classList.contains('v135-help')?keyLabel.nextElementSibling:keyLabel).after(area);
-     let revision=0,discovered=false;
+     const advanced=document.createElement('details');advanced.id='v108WhopManual';advanced.style.gridColumn='1/-1';const summary=document.createElement('summary');summary.textContent='手动 ID / 固定测试 Plan（高级备用）';advanced.append(summary);for(const input of [account,product,plan]){const l=input.closest('label'),help=l.nextElementSibling;advanced.append(l);if(help?.classList.contains('v135-help'))advanced.append(help);}root.append(advanced);
+     let revision=0,discovered=false,autoName='',autoId='';
      const reset=()=>{
        revision++;button.disabled=false;pick.replaceChildren();pickLabel.hidden=true;
        if(discovered){account.value='';product.value='';plan.value='';discovered=false;}
+       if($('v108Name').value===autoName)$('v108Name').value='';if($('v108Id').value===autoId)$('v108Id').value='';autoName='';autoId='';
        feedback.textContent='';account.readOnly=false;product.readOnly=false;
      };
      key.addEventListener('input',reset);select.addEventListener('change',reset);
@@ -1237,20 +1242,20 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            feedback.textContent='自动查询失败（HTTP '+res.status+'，'+(data.stage==='products'?'产品':'账户')+'）。检查环境、密钥和读取权限，或手动填写 ID。';return;
          }
          discovered=true;account.value=data.account.id;account.readOnly=true;product.value='';plan.value='';
-         if(!$('v108Name').value.trim())$('v108Name').value=data.account.title||data.account.id;
-         if(!$('v108Id').value.trim())$('v108Id').value='whop_'+(environment==='sandbox'?'sandbox_':'')+data.account.id.slice(4,44);
+         if(!$('v108Name').value.trim())$('v108Name').value=autoName=data.account.title||data.account.id;
+         if(!$('v108Id').value.trim())$('v108Id').value=autoId='whop_'+(environment==='sandbox'?'sandbox_':'')+data.account.id.slice(4,44);
          pick.replaceChildren();
          const blank=document.createElement('option');blank.value='';blank.textContent='请选择产品';pick.append(blank);
          for(const p of data.products){const o=document.createElement('option');o.value=p.id;o.textContent=(p.title||'未命名产品')+' · '+p.id;pick.append(o);}
          pickLabel.hidden=data.products.length===0;product.readOnly=data.products.length>0;
          if(data.products.length===1){pick.value=data.products[0].id;product.value=pick.value;}
-         feedback.textContent=data.products.length===0?'账户已识别，暂无产品。请先在 Whop 创建产品或手动填写。':'账户已识别，找到 '+data.products.length+' 个产品。';
+         feedback.textContent='账户 '+(data.account.title||'')+' · '+data.account.id+'。'+(data.products.length===0?'暂无产品，请先在 Whop 创建产品或打开高级备用。':'找到 '+data.products.length+' 个产品。');
        }catch{if(active())feedback.textContent='查询失败，请检查连接，或手动填写 ID。';}
        finally{if(active())button.disabled=false;}
      });
    }
  }
- $('v108Kind').addEventListener('change',v108Draw);v108Draw();
+ $('v108Kind').addEventListener('change',()=>{for(const id of ['v108Id','v108Name','v108Note'])$(id).value='';v108Draw();});v108Draw();
  let v108Writable=false;
  async function v108Load(snapshot=null){
    const output=$('v110Shopify'),whopOutput=$('v110Whop'),linksOutput=$('v110Associations');
@@ -1431,6 +1436,14 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      if($('v108WhopDiscover')?.disabled)return;
      patch.sandbox=$('v108Environment').value==='sandbox';
    }
+   const lookup=kind==='whop'?$('v108WhopDiscover'):$('v108ShopifyDiscover');
+   if(!id||!patch.name||(kind==='whop'&&!patch.account_id)){
+     $('v108Feedback').textContent='请先自动读取账户资料；查询失败时可展开高级备用手动填写。';if(lookup&&!lookup.disabled)lookup.click();return;
+   }
+   const autoStorefront=kind==='shopify'&&!patch.storefront_access_token&&$('v108Inputs').dataset.storefrontAuto==='true';
+   if(kind==='shopify'&&!patch.storefront_access_token&&!autoStorefront){$('v108Feedback').textContent='首次接入需要 Storefront API 令牌，请自动查询或手动填写。';return;}
+   if(kind==='shopify'&&!patch.whop_profile){$('v108Feedback').textContent='请选择对应 Whop 收款账户。';return;}
+   if(kind==='whop'&&(!patch.product_id||!patch.api_key||!patch.webhook_secret)){$('v108Feedback').textContent='请填写 API Key 和 Webhook Signing Secret，并选择产品。';return;}
    if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)||!patch.name){
      $('v108Feedback').textContent='请填写有效的内部编号和显示名称';v114Toast($('v108Feedback').textContent,'error');return;
    }
@@ -1439,13 +1452,13 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    try{
      const res=await fetch('/admin/credentials/upsert',{method:'POST',cache:'no-store',
        headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
-       body:JSON.stringify({kind,id,confirm:id,create:true,patch})});
+       body:JSON.stringify({kind,id,confirm:id,create:true,patch,auto_storefront:autoStorefront})});
      const data=await res.json();
      if(res.ok&&data.success===true){
        v108Draw();
        $('v108Id').value='';$('v108Name').value='';$('v108Note').value='';
        await syncCredentialViews(kind,id,data,message=>{$('v108Feedback').textContent=message;});
-     }else{$('v108Feedback').textContent=v111CloudflareError(data);v114Toast($('v108Feedback').textContent,'error');}
+     }else{if(data.reason==='STOREFRONT_TOKEN_MANUAL_REQUIRED'&&kind==='shopify'){const input=$('v108Inputs').querySelector('input[data-field="storefront_access_token"]');if(input){input.closest('label').hidden=false;const help=input.closest('label').nextElementSibling;if(help?.classList.contains('v135-help'))help.hidden=false;}$('v108Inputs').dataset.storefrontAuto='';$('v108StorefrontStatus').textContent='自动复用失败，请手动填写 Storefront API 令牌后保存。';}$('v108Feedback').textContent=v111CloudflareError(data);v114Toast($('v108Feedback').textContent,'error');}
    }catch{$('v108Feedback').textContent='保存状态未知，请先刷新账户清单，勿重复创建。';v114Toast($('v108Feedback').textContent,'warning');}
    finally{credentialSyncActive=false;$('v108Add').disabled=!v108Writable;}
  });

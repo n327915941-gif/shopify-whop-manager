@@ -1,5 +1,5 @@
 // Read-only Shopify identity lookup. Never return or store access tokens.
-export async function discoverShopifyStore(body,requestFetch=fetch){
+export async function discoverShopifyStore(body,requestFetch=fetch,{internalToken=false}={}){
   const domain=String(body?.domain||'').trim().toLowerCase();
   const clientId=typeof body?.client_id==='string'?body.client_id.trim():'';
   const secret=typeof body?.client_secret==='string'?body.client_secret.trim():'';
@@ -22,6 +22,28 @@ export async function discoverShopifyStore(body,requestFetch=fetch){
     if(!g.ok)return fail(g.status,[401,403,429].includes(g.status)?g.status:502);
     const j=await g.json(),shop=j?.data?.shop;
     if(j.errors?.length||shop?.myshopifyDomain!==domain||typeof shop.name!=='string'||!shop.name.trim())return fail(0);
-    return {status:200,result:{ok:true,shop:{name:shop.name.slice(0,160),domain}}};
+    const result={ok:true,shop:{name:shop.name.slice(0,160),domain},storefront_status:'manual_required'};
+    let selectedToken=null;
+    try{
+      const listing=await requestFetch('https://'+domain+'/admin/api/2026-10/graphql.json',{
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+        headers:{'Content-Type':'application/json','X-Shopify-Access-Token':d.access_token},
+        body:JSON.stringify({query:'query ManagerStorefrontTokens { shop { storefrontAccessTokens(first:100) { nodes { accessToken accessScopes { handle } } pageInfo { hasNextPage } } } }'})});
+      if(listing.ok){
+        const parsed=await listing.json(),connection=parsed?.data?.shop?.storefrontAccessTokens;
+        if(!parsed.errors?.length&&connection?.pageInfo?.hasNextPage===false&&Array.isArray(connection.nodes)){
+          const compatible=connection.nodes.filter(n=>{
+            const scopes=new Set((Array.isArray(n.accessScopes)?n.accessScopes:[]).map(x=>x?.handle));
+            return typeof n.accessToken==='string'&&n.accessToken.length>0&&n.accessToken.length<=500&&
+              scopes.has('unauthenticated_write_checkouts')&&scopes.has('unauthenticated_read_product_listings');
+          });
+          if(compatible.length===1){selectedToken=compatible[0].accessToken;result.storefront_status='available';}
+          else if(compatible.length>1)result.storefront_status='multiple_tokens';
+        }
+      }
+    }catch{/* identity succeeded; token lookup is optional and never leaks provider data */}
+    // The administrator-facing response contains status only. The selected token
+    // can be used inside an explicitly confirmed new-store save, never as an API response.
+    return {status:200,result,...(internalToken&&selectedToken?{internal_storefront_token:selectedToken}:{})};
   }catch{return fail(0);}
 }
