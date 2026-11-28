@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {discoverShopifyStore} from '../shopify-store-discovery.js';
+import {discoverShopifyStore,verifyStorefrontToken} from '../shopify-store-discovery.js';
 const body={domain:'example.myshopify.com',client_id:'id',client_secret:'fixture-secret'};
 let calls=0;
 const mock=async(url,opt)=>{calls++;assert.equal(opt.redirect,'manual');assert.equal(opt.headers.Accept,'application/json');assert.ok(url.startsWith('https://example.myshopify.com/admin/'));if(calls===1){assert.equal(JSON.parse(opt.body).grant_type,'client_credentials');return Response.json({access_token:'fixture-token'});}assert.equal(opt.headers['X-Shopify-Access-Token'],'fixture-token');if(calls===2){assert.match(JSON.parse(opt.body).query,/shop \{ name myshopifyDomain \}/);return Response.json({data:{shop:{name:'Example',myshopifyDomain:body.domain}}});}assert.match(JSON.parse(opt.body).query,/storefrontAccessTokens/);return Response.json({data:{shop:{storefrontAccessTokens:{nodes:[{accessToken:'fixture-storefront-secret',accessScopes:[{handle:'unauthenticated_write_checkouts'},{handle:'unauthenticated_read_product_listings'}]}],pageInfo:{hasNextPage:false}}}}});};
@@ -49,3 +49,23 @@ assert.equal(missing.internal_storefront_token,undefined);
 const noToken=await discoverShopifyStore(body,async()=>Response.json({}));
 assert.equal(noToken.result.reason,'access_token_missing');assert.equal(noToken.result.provider_http_status,200);
 console.log('PASS Shopify token diagnostics and bounded retry');
+
+for(const [response,reason] of [
+ [()=>Response.redirect('https://other.example/password',302),'storefront_redirect'],
+ [()=>new Response('<html>password</html>',{headers:{'Content-Type':'text/html'}}),'storefront_html_response'],
+ [()=>Response.json({errors:[{message:'fixture-secret'}]}),'storefront_graphql_error'],
+ [()=>Response.json({}, {status:403}),'storefront_access_denied']
+]){
+ let count=0;
+ const result=await verifyStorefrontToken(body.domain,'fixture-secret',async(url,opts)=>{
+   count++;assert.equal(url,'https://example.myshopify.com/api/2026-10/graphql.json');assert.equal(opts.redirect,'manual');assert.equal(opts.headers.Accept,'application/json');return response();
+ });
+ assert.equal(count,1);assert.equal(result.verified,false);assert.equal(result.reason,reason);assert.ok(!JSON.stringify(result).includes('fixture-secret'));
+}
+let probeAttempts=0;
+const probeResult=await verifyStorefrontToken(body.domain,'fixture-secret',async()=>{
+ if(++probeAttempts===1)throw new Error('fixture transient failure');
+ return Response.json({data:{shop:{name:'Example'},products:{nodes:[]}}});
+});
+assert.equal(probeAttempts,2);assert.equal(probeResult.verified,true);
+console.log('PASS shared Storefront probe: redirect refusal, HTML and GraphQL failures, bounded retry');
