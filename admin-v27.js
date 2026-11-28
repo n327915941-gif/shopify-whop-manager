@@ -3026,13 +3026,13 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      addDetails.open=true;
      const select=$('v108Kind');
      if(select.value!==kind){
-       const draft=[...addDetails.querySelectorAll('input')].some(el=>String(el.value||'').trim());
+       const draft=[...addDetails.querySelectorAll('input:not([type="hidden"])')].some(el=>String(el.value||'').trim());
        if(!draft||window.confirm('切换账户类型会清除当前类型的未保存字段。是否继续？')){
          select.value=kind;select.dispatchEvent(new Event('change'));
        }
      }
      addDetails.scrollIntoView({behavior:'smooth',block:'start'});
-     $('v108Id').focus({preventScroll:true});
+     addDetails.querySelector('#v108Inputs input[data-field="'+(select.value==='whop'?'api_key':'domain')+'"]')?.focus({preventScroll:true});
    });
    toolbar.append(button);
  }
