@@ -28,6 +28,18 @@ export function routeWhopPaymentEvent(event,profileId,config,env={}){
  if(candidates.length!==1)
   return deny('ambiguous_shopify_store_association',{candidate_count:candidates.length});
  const [storeId,store]=candidates[0];
+ // Different API keys do not establish payment ownership. A legacy fixed
+ // plan can be imported into at most one store across shared-account profiles.
+ const profile=config.whops[profileId];
+ const plan=String(store.whop_embed_test_plan_id||profile.embed_test_plan_id||'');
+ const conflicting=Object.entries(config.stores||{}).some(([id,s])=>{
+  const p=config.whops[s?.whop_profile];
+  return id!==storeId&&s?.enabled===true&&p?.enabled===true&&
+   p.sandbox===profile.sandbox&&p.account_id===profile.account_id&&
+   p.product_id===profile.product_id&&
+   String(s.whop_embed_test_plan_id||p.embed_test_plan_id||'')===plan;
+ });
+ if(conflicting)return deny('ambiguous_shared_account_plan',{store_id:storeId});
  // No writes without independent global and exact-store opt-ins.
  const ready=env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true'&&
   store.enable_webhook_order_sync===true&&store.enable_order_import===true;

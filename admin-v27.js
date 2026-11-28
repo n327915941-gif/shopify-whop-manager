@@ -1225,8 +1225,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const pickLabel=document.createElement('label');pickLabel.textContent='选择 Whop 产品';
      const pick=document.createElement('select');pick.id='v108WhopProductSelect';pickLabel.hidden=true;pickLabel.append(pick);
      area.append(button,feedback,pickLabel);
-     const keyLabel=key.closest('label');
-     (keyLabel.nextElementSibling?.classList.contains('v135-help')?keyLabel.nextElementSibling:keyLabel).after(area);
+     const webhookLabel=root.querySelector('input[data-field="webhook_secret"]').closest('label');
+     (webhookLabel.nextElementSibling?.classList.contains('v135-help')?webhookLabel.nextElementSibling:webhookLabel).after(area);
      const advanced=document.createElement('details');advanced.id='v108WhopManual';advanced.style.gridColumn='1/-1';const summary=document.createElement('summary');summary.textContent='固定测试 Plan（可选）';advanced.append(summary);for(const input of [account,product]){const l=input.closest('label'),help=l.nextElementSibling;input.type='hidden';root.append(input);l.remove();if(help?.classList.contains('v135-help'))help.remove();}for(const input of [plan]){const l=input.closest('label'),help=l.nextElementSibling;advanced.append(l);if(help?.classList.contains('v135-help'))advanced.append(help);}root.append(advanced);
      let revision=0,discovered=false,autoName='',autoId='';
      const reset=()=>{

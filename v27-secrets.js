@@ -236,8 +236,10 @@ export async function updateCredential(env,body,requestFetch=fetch) {
       !validString(w.api_key)||!validString(w.webhook_secret)||typeof w.enabled!=='boolean')
       return {ok:false,status:400,result:{error:'Missing or invalid Whop account fields'}};
     for(const [otherId,otherProfile] of Object.entries(next))
-      if(otherId!==id && otherProfile.account_id===w.account_id && otherProfile.sandbox===w.sandbox)
-        return {ok:false,status:409,result:{error:'This Whop Account ID is already registered in the same environment'}};
+      if(otherId!==id && otherProfile.account_id===w.account_id && otherProfile.sandbox===w.sandbox &&
+         otherProfile.product_id===w.product_id && otherProfile.api_key===w.api_key &&
+         otherProfile.webhook_secret===w.webhook_secret && (otherProfile.embed_test_plan_id||'')===(w.embed_test_plan_id||''))
+        return {ok:false,status:409,result:{error:'已存在完全相同的 Whop 配置，请使用现有配置或更换凭证/产品。'}};
   }
   const name=SAFE_KIND[kind];
   const expected_revision=await credentialRecordRevision(env,kind,id,next[id]);
