@@ -11,7 +11,8 @@ export async function discoverWhopAccount(body,requestFetch=fetch){
   let stage='account', reason='unexpected_response';
   const fail=(status,providerStatus)=>({status,result:{error:'Whop discovery failed',stage,provider_http_status:providerStatus||null,reason}});
   const get=async path=>{
-    const response=await requestFetch(base+path,{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(12000)});
+    const response=await requestFetch(base+path,{method:'GET',headers,redirect:'manual',signal:AbortSignal.timeout(12000)});
+    if(response.status>=300&&response.status<400){reason='upstream_redirect';throw {providerStatus:response.status};}
     if(!response.ok){reason='provider_http_error';throw {providerStatus:response.status};}
     try{return await response.json();}catch{reason='invalid_json';throw new Error('Invalid provider JSON');}
   };
@@ -19,7 +20,7 @@ export async function discoverWhopAccount(body,requestFetch=fetch){
     const accounts=new Map(),accountCursors=new Set();
     let accountCursor='';
     for(let i=0;i<10;i++){
-      const q=new URLSearchParams({first:'100'});if(accountCursor)q.set('after',accountCursor);
+      const q=new URLSearchParams({first:'50'});if(accountCursor)q.set('after',accountCursor);
       const page=await get('/accounts?'+q);
       if(!Array.isArray(page?.data)||typeof page.page_info?.has_next_page!=='boolean')return fail(502);
       for(const a of page.data){if(!/^biz_[A-Za-z0-9]{1,100}$/.test(a?.id||''))return fail(502);accounts.set(a.id,a);}
@@ -35,7 +36,7 @@ export async function discoverWhopAccount(body,requestFetch=fetch){
     let cursor='';
     stage='products';
     for(let i=0;i<10;i++){
-      const q=new URLSearchParams({account_id:account.id,first:'100'});
+      const q=new URLSearchParams({account_id:account.id,first:'50'});
       if(cursor)q.set('after',cursor);
       const data=await get('/products?'+q);
       if(!Array.isArray(data?.data)||typeof data.page_info?.has_next_page!=='boolean')return fail(502);
@@ -51,7 +52,7 @@ export async function discoverWhopAccount(body,requestFetch=fetch){
     return {status:422,result:{error:'Product list exceeds discovery limit; use manual entry',stage}};
   }catch(e){
     const status=Number(e?.providerStatus)||0;
-    if(!status&&reason==='unexpected_response')reason=e?.name==='TimeoutError'?'timeout':'network_or_redirect_error';
+    if(!status&&reason==='unexpected_response')reason=['TimeoutError','AbortError'].includes(e?.name)?'timeout':'network_error';
     return fail([401,403,429].includes(status)?status:502,status);
   }
 }
