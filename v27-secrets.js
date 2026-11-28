@@ -161,8 +161,8 @@ export async function updateCredential(env,body,requestFetch=fetch) {
       ['name','account_id','product_id','api_key','webhook_secret','sandbox','enabled']:
       ['name','domain','client_id','client_secret','whop_profile','enabled'];
     if(required.some(k=>!Object.hasOwn(patch,k)) || !String(patch.name||'').trim() ||
-       patch.enabled!==false || (kind==='whop' && typeof patch.sandbox!=='boolean'))
-      return {ok:false,status:400,result:{error:'Complete required profile fields; new accounts must be disabled initially'}};
+       typeof patch.enabled!=='boolean' || (kind==='whop' && typeof patch.sandbox!=='boolean'))
+      return {ok:false,status:400,result:{error:'请完整填写账户必填信息及启用状态'}};
   }
   const other=JSON.parse(env[SAFE_KIND[kind==='shopify'?'whop':'shopify']]);
   if(!objectValue(existing)||!objectValue(other))return {ok:false,status:503,result:{error:'Stored configuration unavailable'}};
@@ -186,6 +186,7 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   if(kind==='shopify' && Object.hasOwn(patch,'whop_profile')){
     const unbound=patch.whop_profile==='';
     if(unbound){
+      if(body.create===true&&patch.enabled===true)return {ok:false,status:400,result:{error:'未关联 Whop 的新店铺不能启用'}};
       patch.enabled=false;patch.whop_embed_test_enabled=false;patch.whop_embed_test_plan_id='';
       patch.enable_webhook_order_sync=false;patch.enable_order_import=false;
     }else{
@@ -335,12 +336,16 @@ export async function configureProductionRelease(env,{store,profile,body},reques
      Object.keys(body).some(k=>!['store_id','enabled','confirm','approval_reference','merchant_attestation'].includes(k)))
     return deny(400,'Explicit store confirmation required');
   if(!store||!profile||profile.sandbox!==false)return deny(409,'Explicit Production profile required');
-  if(body.enabled&&(!store.enabled||!profile.enabled||typeof env.WHOP_ORDER_QUEUE?.send!=='function'||
-     typeof profile.webhook_secret!=='string'||!profile.webhook_secret||
-     body.merchant_attestation!==true||typeof body.approval_reference!=='string'||
-     body.approval_reference.trim().length<8||body.approval_reference.trim().length>160||
-     /[\r\n]/.test(body.approval_reference)))
-    return deny(409,'Merchant release confirmation, approval reference and queue required');
+  if(body.enabled){
+    const blockers=[];
+    if(store.enabled!==true)blockers.push('Shopify 店铺未启用');
+    if(profile.enabled!==true)blockers.push('关联 Whop 账户未启用');
+    if(typeof env.WHOP_ORDER_QUEUE?.send!=='function')blockers.push('Cloudflare 订单队列未绑定');
+    if(typeof profile.webhook_secret!=='string'||!profile.webhook_secret)blockers.push('Webhook 签名密钥未配置');
+    if(body.merchant_attestation!==true)blockers.push('尚未确认商户正式发布授权');
+    if(typeof body.approval_reference!=='string'||body.approval_reference.trim().length<8||body.approval_reference.trim().length>160||/[\r\n]/.test(body.approval_reference))blockers.push('授权参考编号格式不符合要求');
+    if(blockers.length)return deny(409,'正式发布条件未满足：'+blockers.join('；'));
+  }
   let previous;
   try{previous=JSON.parse(env.WHOP_PRODUCTION_RELEASE||'null');}catch{return deny(409,'Invalid existing release configuration');}
   if(previous?.enabled===true&&(previous.shop!==store.domain||previous.profile!==store.whop_profile))

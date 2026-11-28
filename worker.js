@@ -2959,8 +2959,8 @@ export default {
         let records;
         try{records=JSON.parse(env.SHOPIFY_STORES);}catch{return reply({error:'Stored configuration unavailable'},503);}
         if(!/^[A-Za-z0-9_-]{1,64}$/.test(body.id||'')||body.confirm!==body.id||
-           body.patch.enabled!==false||Object.hasOwn(records||{},body.id))
-          return reply({error:'New disabled store confirmation required'},409);
+           typeof body.patch.enabled!=='boolean'||Object.hasOwn(records||{},body.id))
+          return reply({error:'New store confirmation required'},409);
         const found=await discoverShopifyStore(body.patch,fetch,{internalToken:true,createToken:true});
         if(found.status!==200||!found.internal_storefront_token)
           return reply({error:'Storefront token not automatically available; fill it in the first-time setup form',reason:'STOREFRONT_TOKEN_MANUAL_REQUIRED',provider_http_status:found.result?.provider_http_status||null},422);
@@ -3784,7 +3784,9 @@ export default {
       add('whop',whop?.connected&&whop?.account_ownership_verified?'pass':'pending',whop?.connected&&whop?.account_ownership_verified?'Product and account ownership verified':'Check Whop environment, product and key; HTTP '+(whop?.http_status||'unknown'));
       const previousProxy=await (await onboardingEvidence(env,id,s,'proxy'))?.read();
       add('proxy',appProxy?.verified||((appProxy?.reason==='UPSTREAM_AUTH_REQUIRED'||appProxy?.reason==='UPSTREAM_REDIRECT')&&previousProxy?.verified===true)?'pass':'unknown',appProxy?.verified?'Signed App Proxy response verified independently of Whop':((appProxy?.reason==='UPSTREAM_AUTH_REQUIRED'||appProxy?.reason==='UPSTREAM_REDIRECT')&&previousProxy?.verified===true)?'浏览器签名验证已通过（历史记录；服务器访问受限）':'App Proxy /a/checkouts; HTTP '+(appProxy?.http_status||'unknown')+' · '+(appProxy?.reason||'TRANSPORT_UNCONFIRMED'));
-      add('binding',state(!!w&&s.enabled===true&&w.enabled===true),s.enabled&&w?.enabled?'Store and linked Whop enabled':'Confirm association and enable both accounts');
+      add('store_enabled',state(s.enabled===true),s.enabled===true?'Shopify 店铺已启用':'Shopify 店铺未启用，请在账户配置中开启 enabled');
+      add('whop_enabled',state(w?.enabled===true),!w?'尚未关联 Whop 账户':w.enabled===true?'关联 Whop 账户已启用':'关联 Whop 账户未启用');
+      add('binding',state(!!w&&s.enabled===true&&w.enabled===true),s.enabled&&w?.enabled?'店铺及关联 Whop 已启用':'请确认关联并启用双方账户');
       const route=checkoutRouteReadiness(s,w,env);
       add('environment',environment==='sandbox'?state(route.sandboxExecutionReady):environment==='production'?state(route.productionCheckoutEnabled):'pending',environment==='sandbox'?(route.blockers.join('; ')||'Sandbox execution settings ready'):environment==='production'?(route.productionCheckoutEnabled?'Production release configured; real payment not tested':'Production release not configured or prerequisites missing'):'Choose explicit Sandbox or Production account');
       add('webhook',valid(w?.webhook_secret)?'manual':'pending',valid(w?.webhook_secret)?'Signing secret configured; verify endpoint, event subscription and successful signed delivery in Whop':'Configure signing secret');
