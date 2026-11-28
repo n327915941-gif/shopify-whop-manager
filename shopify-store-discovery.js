@@ -55,8 +55,10 @@ export async function discoverShopifyStore(body,requestFetch=fetch,{internalToke
         if(!parsed.errors?.length&&connection?.pageInfo?.hasNextPage===false&&Array.isArray(connection.nodes)){
           const compatible=connection.nodes.filter(compatibleToken);
           candidates=compatible;
-          canCreate=connection.nodes.length===0;
-          if(!canCreate&&!compatible.length)result.storefront_status='no_compatible_token';
+          // A complete inventory without a compatible token permits a new token only
+          // when Shopify confirms both required scopes. Never delete older tokens.
+          canCreate=connection.nodes.length===0||(!compatible.length&&Array.isArray(granted)&&required.every(scope=>granted.some(x=>x?.handle===scope)));
+          if(connection.nodes.length&&!compatible.length)result.storefront_status='no_compatible_token';
           if(canCreate)result.storefront_status='creation_available';
           if(compatible.length===1){selectedToken=compatible[0].accessToken;result.storefront_status='available';}
           else if(compatible.length>1)result.storefront_status='multiple_tokens';
