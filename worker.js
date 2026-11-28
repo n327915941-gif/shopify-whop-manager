@@ -3753,6 +3753,39 @@ export default {
       const [actions,secrets,workflow]=await Promise.all([check('/actions/workflows?per_page=1'),check('/actions/secrets/public-key'),check('/actions/workflows/shopify-isolated-verify.yml')]);
       return reply({ok:actions.ok&&secrets.ok,read_only:true,store_id:id,actions_read:actions,secrets_public_key_read:secrets,verification_workflow:workflow,write_permissions_verified:false,publication_available:false});
     }
+    if(u.pathname==='/admin/association-selfcheck'&&req.method==='GET'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      const id=u.searchParams.get('id'),s=own(c.stores,id)?c.stores[id]:null;
+      if(!s)return reply({error:'Store not found'},404);
+      const w=c.whops[s.whop_profile],environment=checkoutEnvironment(w),checks=[];
+      const add=(key,state,detail)=>checks.push({key,state,detail});
+      const state=v=>v?'pass':'pending';
+      add('association',state(!!w),w?'已绑定 '+s.whop_profile:'未关联有效 Whop 配置');
+      add('store_enabled',state(s.enabled===true),s.enabled?'Shopify 已启用':'Shopify 未启用');
+      add('whop_enabled',state(w?.enabled===true),w?.enabled?'Whop 已启用':'Whop 未启用或未关联');
+      const probe=async fn=>{try{return await fn();}catch{return null;}};
+      const [installation,whop]=await Promise.all([probe(()=>installationTest(s)),w?probe(()=>test('whop',w)):null]);
+      add('installation',installation?.installation_verified?'pass':'pending',installation?.installation_verified?'店铺身份及应用连接已验证':'店铺身份未验证');
+      add('whop',whop?.connected&&whop?.account_ownership_verified?'pass':'pending',whop?.connected&&whop?.account_ownership_verified?'关联产品及账户归属已验证':'关联产品或账户归属未验证');
+      const plan=String(s.whop_embed_test_plan_id||w?.embed_test_plan_id||'');
+      if(plan&&w&&['sandbox','production'].includes(environment)){
+        const match=await probe(async()=>{
+          if(!/^plan_[A-Za-z0-9]+$/.test(plan))return false;
+          const res=await fetch(whopApiBase(w,environment)+'/variants/'+encodeURIComponent(plan),{headers:{Authorization:'Bearer '+w.api_key,Accept:'application/json','Api-Version-Date':'2026-11-25'},redirect:'manual',signal:AbortSignal.timeout(10000)});
+          if(!res.ok)return false;
+          const p=await res.json();return p.id===plan&&p.account?.id===w.account_id&&p.product?.id===w.product_id;
+        });
+        add('plan',state(match===true),match?'固定 Plan 归属已核对':'固定 Plan 未通过归属检查');
+      }else add('plan','manual','未配置固定 Plan；动态订单 Plan 需要按实际购物车验证');
+      const route=checkoutRouteReadiness(s,w,env);
+      add('routing','manual','当前路由配置：'+route.entry+'；实际浏览器跳转需验证');
+      add('environment',state(environment==='production'?route.productionCheckoutEnabled:route.sandboxExecutionReady),'当前环境 '+environment+'；仅检查发布及运行配置，不验证实际付款');
+      add('queue',state(typeof env.WHOP_ORDER_QUEUE?.send==='function'),'仅检查 Queue 绑定是否存在，不发送消息');
+      add('webhook',valid(w?.webhook_secret)?'manual':'pending',valid(w?.webhook_secret)?'已配置签名密钥；实际投递及路由需验证':'缺少签名密钥');
+      add('sync',state(s.enable_order_import===true&&s.enable_webhook_order_sync===true&&env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true'),'检查全局及店铺订单同步开关；未执行建单');
+      add('isolation','manual','实际付款归属与跨店铺防重复建单需独立联调验证');
+      return reply({read_only:true,store_id:id,environment,checks,webhook_url:w?u.origin+'/webhook/'+encodeURIComponent(s.whop_profile):null,payment_attempted:false,order_created:false});
+    }
     if(u.pathname==='/admin/onboarding-selfcheck'&&req.method==='GET'){
       const id=u.searchParams.get('id'),s=own(c.stores,id)?c.stores[id]:null;
       if(!s)return reply({error:'Store not found'},404);
@@ -3760,9 +3793,6 @@ export default {
       const checks=[];
       const add=(key,state,detail)=>checks.push({key,state,detail});
       const state=(value)=>value?'pass':'pending';
-      const five=[s.client_id,s.client_secret,s.domain,w?.api_key,w?.webhook_secret];
-      add('credentials',state(five.every(valid)),'Five onboarding credentials');
-      add('identity',state(/^biz_[A-Za-z0-9]+$/.test(w?.account_id||'')&&/^prod_[A-Za-z0-9]+$/.test(w?.product_id||'')),'Saved Whop account and product IDs');
       const probe=async(fn)=>{try{return await fn();}catch{return null;}};
       const storefront=async()=>{
         if(!valid(s.storefront_access_token))return {missing:true};
@@ -3774,22 +3804,16 @@ export default {
         const reason=d?.diagnostic_source==='worker_proxy'&&['SIGNED_PARAMETERS_MISSING','SIGNATURE_FORMAT_OR_TIMESTAMP_INVALID','SHOP_NOT_CONFIGURED','SIGNATURE_MISMATCH'].includes(d.reason)?d.reason:res.status===401?'UPSTREAM_AUTH_REQUIRED':res.status>=300&&res.status<400?'UPSTREAM_REDIRECT':res.status===404?'PROXY_PATH_NOT_FOUND':'PROXY_RESPONSE_UNVERIFIED';
         return {http_status:res.status,reason,verified:res.ok&&d?.proxy_verified===true&&d.store===id&&d.shop===s.domain&&d.version===VERSION};
       };
-      const [installation,whop,token,appProxy]=await Promise.all([probe(()=>installationTest(s)),probe(()=>test('whop',w)),probe(storefront),probe(proxy)]);
+      const [installation,token,appProxy]=await Promise.all([probe(()=>installationTest(s)),probe(storefront),probe(proxy)]);
       add('installation',installation?.installation_verified?'pass':'pending',installation?.installation_verified?'Installed application and shop identity verified':'Check installation and Client ID/Secret; HTTP '+(installation?.http_status||'unknown'));
       const required=['read_products','read_orders','write_orders','write_draft_orders','write_app_proxy','read_themes'];
       const scopes=installation?.installation_verified&&Array.isArray(installation.scopes)?installation.scopes:null;
       const missing=scopes?required.filter(x=>!scopes.includes(x)&&!(x.startsWith('read_')&&scopes.includes('write_'+x.slice(5)))):null;
       add('scopes',missing===null?'unknown':state(missing.length===0),missing===null?'Installed permissions unavailable':missing.length?'Missing: '+missing.join(', '):'Required permissions granted');
       add('storefront',token?.verified?'pass':token?.missing?'pending':'unknown',token?.verified?'Storefront product query verified; cart writes not tested':token?.missing?'Storefront token missing':'Storefront read not verified; HTTP '+(token?.provider_http_status||'unknown')+' · '+(token?.reason||'unknown'));
-      add('whop',whop?.connected&&whop?.account_ownership_verified?'pass':'pending',whop?.connected&&whop?.account_ownership_verified?'Product and account ownership verified':'Check Whop environment, product and key; HTTP '+(whop?.http_status||'unknown'));
       const previousProxy=await (await onboardingEvidence(env,id,s,'proxy'))?.read();
       add('proxy',appProxy?.verified||((appProxy?.reason==='UPSTREAM_AUTH_REQUIRED'||appProxy?.reason==='UPSTREAM_REDIRECT')&&previousProxy?.verified===true)?'pass':'unknown',appProxy?.verified?'Signed App Proxy response verified independently of Whop':((appProxy?.reason==='UPSTREAM_AUTH_REQUIRED'||appProxy?.reason==='UPSTREAM_REDIRECT')&&previousProxy?.verified===true)?'浏览器签名验证已通过（历史记录；服务器访问受限）':'App Proxy /a/checkouts; HTTP '+(appProxy?.http_status||'unknown')+' · '+(appProxy?.reason||'TRANSPORT_UNCONFIRMED'));
       add('store_enabled',state(s.enabled===true),s.enabled===true?'Shopify 店铺已启用':'Shopify 店铺未启用，请在账户配置中开启 enabled');
-      add('whop_enabled',state(w?.enabled===true),!w?'尚未关联 Whop 账户':w.enabled===true?'关联 Whop 账户已启用':'关联 Whop 账户未启用');
-      add('binding',state(!!w&&s.enabled===true&&w.enabled===true),s.enabled&&w?.enabled?'店铺及关联 Whop 已启用':'请确认关联并启用双方账户');
-      const route=checkoutRouteReadiness(s,w,env);
-      add('environment',environment==='sandbox'?state(route.sandboxExecutionReady):environment==='production'?state(route.productionCheckoutEnabled):'pending',environment==='sandbox'?(route.blockers.join('; ')||'Sandbox execution settings ready'):environment==='production'?(route.productionCheckoutEnabled?'Production release configured; real payment not tested':'Production release not configured or prerequisites missing'):'Choose explicit Sandbox or Production account');
-      add('webhook',valid(w?.webhook_secret)?'manual':'pending',valid(w?.webhook_secret)?'Signing secret configured; verify endpoint, event subscription and successful signed delivery in Whop':'Configure signing secret');
       return reply({read_only:true,store_id:id,environment,checked_at:new Date().toISOString(),checks,webhook_url:u.origin+'/webhook/'+encodeURIComponent(s.whop_profile),payment_attempted:false,order_created:false});
     }
     // Read-only published storefront compatibility snapshot. No theme API writes.
