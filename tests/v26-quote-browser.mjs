@@ -9,8 +9,8 @@ import {Script} from 'node:vm';
 
 globalThis.crypto ??= webcrypto;
 const enc=new TextEncoder();
-const store={domain:'test-store.myshopify.com',client_id:'client1',client_secret:'secret1',whop_profile:'whop_01',enabled:true};
-const whop={account_id:'biz_Test123',product_id:'prod_Test123',api_key:'testKey',webhook_secret:'testHook',enabled:true};
+const store={domain:'test-store.myshopify.com',client_id:'client1',client_secret:'secret1',whop_profile:'whop_01',enabled:true,whop_embed_test_enabled:true};
+const whop={account_id:'biz_Test123',product_id:'prod_Test123',api_key:'testKey',webhook_secret:'testHook',enabled:true,sandbox:true};
 const env={SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:whop}),ADMIN_TOKEN:'long-enough-admin-token-at-least-32-chars'};
 const variant='gid://shopify/ProductVariant/123456789';
 
@@ -31,9 +31,10 @@ globalThis.fetch=async (url,options={})=>{
     const promo=selected?false:variables.input.discountCodes.includes('SAVE10');
     // Each selected-delivery mutation creates a new mock cart, preserve coupon
     // preference in this fixture via the latest cartCreate call.
-    if(!selected) globalThis.__promo=promo;
+    if(!selected){assert.deepEqual(variables.input.discountCodes,[],'Checkout must not submit a hidden discount');globalThis.__promo=promo;}
     const applies=globalThis.__promo===true;
-    const amount=(5699-(applies?1000:0)+(selected?500:0))/100;
+    const handle=selected?variables.selectedDeliveryOptions[0].deliveryOptionHandle:null;
+    const amount=(5699-(applies?1000:0)+(handle==='express'?1000:handle==='standard'?500:0))/100;
     const node={
       id:'gid://shopify/Cart/mock',totalQuantity:1,
       discountCodes:applies?[{code:'SAVE10',applicable:true}]:[],
@@ -87,6 +88,7 @@ try{
   const page=await browser.newPage({viewport:{width:1440,height:900}});
   page.on('pageerror',e=>console.log('[BROWSER ERROR]',e.stack));
   page.on('console',msg=>console.log('[BROWSER CONSOLE]',msg.type(),msg.text()));
+  await page.route('**/*',route=>route.request().url().startsWith('http://127.0.0.1:')?route.continue():route.abort());
   await page.goto('http://127.0.0.1:'+server.address().port+url,{waitUntil:'networkidle'});
   const actualScript=await page.locator('script').first().textContent();
   const expectedScript=V26_CLIENT_SCRIPT.slice('<script>'.length,-'</script>'.length);
@@ -101,7 +103,8 @@ try{
   catch(error){console.log('ACTUAL SCRIPT SYNTAX',error.stack);throw error;}
   assert.equal(await page.locator('input[placeholder="Email"]').isEnabled(),true);
   assert.equal(await page.locator('#v26-shipping').count(),1,'Shipping widget was not mounted');
-  assert.equal(await page.locator('#v26-apply').count(),1,'Apply button not mounted');
+  assert.equal(await page.locator('#v26-apply').count(),0,'Discount button must remain hidden');
+  assert.equal(await page.locator('input[placeholder="Discount code"]').count(),0);
   await page.locator('input[placeholder="Email"]').fill('test@example.org');
   await page.locator('input[placeholder="Last name"]').fill('Tester');
   await page.locator('input[placeholder="Address"]').fill('123 Main Street');
@@ -109,8 +112,6 @@ try{
   await page.locator('select[aria-label="State"]').selectOption('IL');
   await page.locator('input[placeholder="ZIP code"]').fill('60601');
   await page.locator('input[placeholder="ZIP code"]').press('Tab');
-  await page.locator('input[placeholder="Discount code"]').fill('SAVE10');
-  await page.locator('#v26-apply').click();
   try {await page.getByText('Standard delivery').waitFor({timeout:10000});}
   catch(e){
     console.log('[QUOTE DIAGNOSTIC]',await page.evaluate(()=>({
@@ -123,12 +124,13 @@ try{
     throw e;
   }
   await page.locator('input[name="v26-shipping-0"][value="standard"]').check();
-  await page.getByText('Discount code SAVE10 applied by Shopify.').waitFor({timeout:10000});
-  await page.getByText('USD $51.99',{exact:false}).waitFor({timeout:10000});
+  await page.getByText('USD $61.99',{exact:false}).waitFor({timeout:10000});
+  await page.locator('input[name="v26-shipping-0"][value="express"]').check();
+  await page.getByText('USD $66.99',{exact:false}).waitFor({timeout:10000});
   assert.equal(await page.locator('button.pay').count(),0,
     'Live checkout must not render a fake payment button');
   await page.screenshot({path:'artifacts/v26-visual/discount-shipping-interactive.png',fullPage:true,animations:'disabled'});
-  console.log('PASS: browser Apply, Shopify discount status, live shipping options, selection, right-hand total, disabled payment');
+  console.log('PASS: hidden discount, automatic shipping quote, Standard and Express selection, right-hand total, no fake payment');
   await page.close();
 }finally{
   if(browser)await browser.close();
