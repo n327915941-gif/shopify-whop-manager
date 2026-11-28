@@ -565,6 +565,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       setStatus('');setPaymentHint('');
       if(state==='payment_failed')restoreBuyerFields();
       const messages={
+        payment_verified:['Payment successful','Your payment has been confirmed. Your order is being processed. Do not pay again.'],
         payment_failed:['Payment unsuccessful','Whop reported that this payment was unsuccessful. No order has been confirmed. You may edit your delivery and billing details. Contact the store to verify the payment before making another attempt.'],
         review_required:['Payment needs review','We could not confirm the payment outcome. Please contact the store. Do not submit another payment.'],
         pending_timeout:['Payment confirmation pending','Your payment may still be processing. Please contact the store to check its status. Do not pay again.']
@@ -591,10 +592,11 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       let banner=q('#checkout-payment-outcome');
       if(!banner){
         banner=document.createElement('div');banner.id='checkout-payment-outcome';banner.setAttribute('role','alert');banner.tabIndex=-1;
-        banner.style.cssText='box-sizing:border-box;border:1px solid #d92d20;border-left:4px solid #b42318;background:#fff3f2;color:#842029;border-radius:8px;padding:14px 16px;margin:12px 0 16px;font:14px/1.55 system-ui,sans-serif;overflow-wrap:anywhere';
         q('#whop-card-brands')?.before(banner);
         if(!banner.isConnected)whopFrame.parentElement.before(banner);
       }
+      const palette=state==='payment_verified'?'border:1px solid #15803d;border-left:4px solid #15803d;background:#f0fdf4;color:#166534':'border:1px solid #d92d20;border-left:4px solid #b42318;background:#fff3f2;color:#842029';
+      banner.style.cssText='box-sizing:border-box;'+palette+';border-radius:8px;padding:14px 16px;margin:12px 0 16px;font:14px/1.55 system-ui,sans-serif;overflow-wrap:anywhere';
       const heading=document.createElement('strong');heading.style.cssText='display:block;font-size:16px;margin:0 0 5px';heading.textContent=title;
       const detail=document.createElement('div');detail.textContent=body;
       banner.replaceChildren(heading,detail);
@@ -646,14 +648,14 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
               }
               return;
             }
-            if(result.state==='payment_verified'&&result.payment_verified===true){paymentVerified=true;showProgress('Payment successful. Confirming your order…');}
+            if(result.state==='payment_verified'&&result.payment_verified===true&&!paymentVerified){paymentVerified=true;showPaymentOutcome('payment_verified');}
           }else if(response.status===401)break;
         }catch{}
         await new Promise(resolve=>setTimeout(resolve,3000));
       }
       if(paymentVerified){
         hideProgress();
-        setPaymentHint('Payment successful. Your order is being confirmed. Do not pay again.');
+        showPaymentOutcome('payment_verified');
         messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'payment_verified'});
         return;
       }
