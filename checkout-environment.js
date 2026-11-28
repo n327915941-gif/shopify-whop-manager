@@ -22,15 +22,17 @@ export function checkoutReleaseState(profile,store,env={}){
   let writeEnabled=false;
   try{
     const legacy=JSON.parse(env.WHOP_PRODUCTION_RELEASE||'null');
-    const extra=JSON.parse(env.WHOP_PRODUCTION_RELEASES||'{}');
-    if(!extra||typeof extra!=='object'||Array.isArray(extra))throw Error('Invalid release registry');
     // Preserve the legacy shop's exact configuration and global gate.
     if(legacy?.shop===store?.domain){
       release=legacy;
       writeEnabled=env.WHOP_PRODUCTION_ORDER_WRITE_ENABLED==='true';
-    }else if(store?.domain&&Object.hasOwn(extra,store.domain)){
-      release=extra[store.domain];
-      writeEnabled=release?.order_write_enabled===true;
+    }else{
+      const extra=JSON.parse(env.WHOP_PRODUCTION_RELEASES||'{}');
+      if(!extra||typeof extra!=='object'||Array.isArray(extra))throw Error('Invalid release registry');
+      if(store?.domain&&Object.hasOwn(extra,store.domain)){
+        release=extra[store.domain];
+        writeEnabled=release?.order_write_enabled===true;
+      }
     }
   }catch{}
   const productionReady=environment==='production'&&profile?.enabled===true&&store?.enabled===true&&
