@@ -7,7 +7,7 @@ import {issueMerchantPreviewTicket,verifyMerchantPreviewTicket} from './merchant
 import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {verifyWhopWebhookSignature} from './whop-webhook-signature.js';
 import {checkoutEnvironment,checkoutReleaseState,whopApiBase} from './checkout-environment.js';
-import {credentialWriteReady,updateCredential,deleteCredentialProfile,credentialRecordRevision,configureProductionRelease,inspectProductionReleaseSettings} from './v27-secrets.js';
+import {credentialWriteReady,saveThemeConfirmation,updateCredential,deleteCredentialProfile,credentialRecordRevision,configureProductionRelease,inspectProductionReleaseSettings} from './v27-secrets.js';
 import {v26ShopifyQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {sealCheckoutCustomer} from './checkout-customer.js';
@@ -3660,7 +3660,10 @@ export default {
       return reply({read_only:true,store_id:id,environment,checked_at:new Date().toISOString(),checks,webhook_url:u.origin+'/webhook/'+encodeURIComponent(s.whop_profile),payment_attempted:false,order_created:false});
     }
     // Read-only published storefront compatibility snapshot. No theme API writes.
-    if(u.pathname==='/admin/theme-compatibility' && req.method==='GET'){
+    if(u.pathname==='/admin/theme-compatibility' && ['GET','POST'].includes(req.method)){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      const confirming=req.method==='POST';
+      if(confirming){if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);try{const raw=await req.text();if(raw.length>512||JSON.parse(raw)?.confirm!==true)return reply({error:'Explicit confirmation required'},400);}catch{return reply({error:'Invalid confirmation'},400);}}
       const storeId=u.searchParams.get('id'),store=own(c.stores,storeId)?c.stores[storeId]:null;
       if(!store)return reply({error:'Store unavailable'},404);
       const inspect=async path=>{
@@ -3682,8 +3685,8 @@ export default {
       const pages=await Promise.all(['/', '/cart'].map(inspect));
       // A denied storefront request is not a failed theme. Use the authorized
       // Admin API for metadata only; do not circumvent storefront restrictions.
-      let themeCheck={status:'not_needed'};
-      if(pages.some(p=>!p.available)){
+      let themeCheck={status:'not_needed'}, embedState='unknown';
+      if(true){
         try{
           const auth=await fetch('https://'+store.domain+'/admin/oauth/access_token',{
             method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000),
@@ -3731,6 +3734,16 @@ export default {
                       let parsed;
                       try{parsed=JSON.parse(body.replace(/^\s*\/\*[\s\S]*?\*\/\s*/,''));}catch{summaries.push({filename:file.filename,parsed:false});continue;}
                       const embeds=[],features=[];
+                      if(file.filename==='config/settings_data.json'&&parsed.current&&typeof parsed.current==='object'){
+                        const blocks=Object.values(parsed.current.blocks||{});
+                        // Only identify the app by an explicitly configured extension URI, never by a generic block handle.
+                        const uri=store.storefront_manager_embed_type;
+                        if(typeof uri==='string'&&/^shopify:\/\/apps\/[^/]+\/blocks\/app-embed\/[a-f0-9-]+$/i.test(uri)){
+                          const matched=blocks.filter(b=>b?.type===uri);
+                          if(matched.length===1)embedState=matched[0].disabled===true||matched[0].settings?.enabled===false?'pending':matched[0].disabled===false?'pass':'unknown';
+                          else if(matched.length===0)embedState='pending';
+                        }
+                      }
                       let visited=0;
                       function walk(value,depth=0){
                         if(!value||typeof value!=='object'||depth>24||++visited>20000)return;
@@ -3755,7 +3768,18 @@ export default {
           }
         }catch{themeCheck={status:'admin_api_unavailable'};}
       }
-      return reply({ok:pages.some(p=>p.available)||themeCheck.status==='published_theme_verified',store_id:storeId,shop:store.domain,
+      const marker=pages.some(p=>p.available===true&&p.app_embed_present===true);
+      if(embedState==='unknown'&&marker)embedState='pass';
+      const current=themeCheck.theme, saved=store.theme_confirmation;
+      const same=!!current?.updated_at&&saved?.theme_id===current.id&&saved?.theme_updated_at===current.updated_at&&saved?.domain===store.domain&&saved?.client_id===store.client_id;
+      if(confirming){
+        if(embedState!=='unknown')return reply({error:'Automatic result available; manual confirmation not required',state:embedState},409);
+        if(themeCheck.status!=='published_theme_verified'||!current?.updated_at)return reply({error:'Current published theme identity unavailable'},409);
+        const result=await saveThemeConfirmation(env,storeId,current);
+        return reply(result.result,result.status);
+      }
+      return reply({theme_embed_state:embedState,theme_manual_confirmed:embedState==='unknown'&&same,theme_confirmed_at:embedState==='unknown'&&same?saved.confirmed_at:null,
+        ok:pages.some(p=>p.available)||themeCheck.status==='published_theme_verified',store_id:storeId,shop:store.domain,
         read_only:true,coverage:'server_rendered_html_markers_only',
         storefront_access_denied:pages.some(p=>p.http_status===403),admin_theme_check:themeCheck,
         dynamic_quick_view_verified:false,pages,theme_modified:false,payment_attempted:false});
