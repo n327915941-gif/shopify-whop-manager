@@ -1295,7 +1295,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const pages=Array.isArray(theme?.pages)?theme.pages:[];
      const hasEmbed=pages.some(p=>p.available===true&&p.app_embed_present===true);
      const allReadable=pages.length>0&&pages.every(p=>p.available===true);
-     const checks=kind==='whop'?report.checks:report.checks.filter(x=>['installation','scopes','storefront','proxy'].includes(x.key)).concat([{key:'theme',state:theme?.theme_embed_state==='pass'?'pass':theme?.theme_embed_state==='pending'?'pending':theme?.theme_manual_confirmed?'manual_confirmed':'unknown',detail:theme?.theme_embed_state==='pass'?'已检测到组件启用；未验证浏览器实际跳转':theme?.theme_embed_state==='pending'?'主题配置显示组件未启用':theme?.theme_manual_confirmed?'运营人员已确认，服务端已保存；未通过 API 独立验证':'自动检测无法确认，请在主题编辑器检查'}]);
+     const checks=kind==='whop'?report.checks:report.checks.filter(x=>['installation','scopes','storefront','proxy'].includes(x.key)).concat([{key:'theme',state:theme?.theme_embed_state==='pass'?'pass':theme?.theme_embed_state==='pending'?'pending':theme?.theme_manual_confirmed?'manual_confirmed':'unknown',detail:theme?.theme_embed_state==='pass'?'已检测到组件启用；未验证浏览器实际跳转':theme?.theme_embed_state==='pending'?'主题配置显示组件未启用':theme?.theme_manual_confirmed?'运营人员已确认，服务端已保存；未通过 API 独立验证':('自动检测无法确认：'+(theme?.admin_theme_check?.status||'主题接口未返回')+' / '+(theme?.admin_theme_check?.configuration?.status||'配置未读取')+'；请在主题编辑器检查')}]);
      const passed=checks.filter(x=>x.state==='pass'||x.state==='manual_confirmed').length;
      onboardingReport.replaceChildren();
      const summary=document.createElement('p');summary.style.fontWeight='700';summary.textContent=id+' · '+passed+'/'+checks.length+' 项通过 · '+(checks.length-passed)+' 项待完成或确认';
