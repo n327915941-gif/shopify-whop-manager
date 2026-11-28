@@ -53,3 +53,5 @@ console.log('PASS: boolean config and secure paid-sync toggles, rejecting missin
 
 // Exercise release isolation in the existing pull-request workflow.
 await import('./production-release-control.mjs');
+
+// The release regression above also exercises distinct merchant/product pairings.
