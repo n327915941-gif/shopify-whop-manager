@@ -1813,7 +1813,7 @@ async function proxyCheck(u,env,{diagnosticOnly=false}={}) {
       shop: s.domain
     }
   );
-  if(diagnosticOnly)return reply({status:'ok',version:VERSION,proxy_verified:true,store:id,shop:s.domain,diagnostic_only:true,payment_enabled:false,automatic_order_sync:false,production_checkout_enabled:false,sandbox_checkout_ready:false});
+  if(diagnosticOnly&&(!s.enabled||!c.whops[s.whop_profile]))return reply({status:'ok',version:VERSION,proxy_verified:true,store:id,shop:s.domain,diagnostic_only:true,payment_enabled:false,automatic_order_sync:false,production_checkout_enabled:false,sandbox_checkout_ready:false});
   const routing=checkoutRouteReadiness(s,c.whops[s.whop_profile],env);
   // V12.1.0 新增只读诊断返回值
   return reply({
