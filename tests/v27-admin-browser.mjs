@@ -120,13 +120,14 @@ try{
  assert.equal(await page.locator('#v108Inputs input[data-field="domain"]').isVisible(),true);
  assert.equal(await page.locator('#v108WhopBinding').isVisible(),true);
  assert.equal(await page.locator('#v108ShopifyDiscover').isVisible(),true);
- assert.equal(await page.locator('#v108Inputs input[data-field="storefront_access_token"]').getAttribute('type'),'password');
- const optionalToken=page.locator('#v108Inputs input[data-field="storefront_access_token"]');
+ assert.equal(await page.locator('#v108Inputs input[data-field="deployment_token"]').getAttribute('type'),'password');
+ const optionalToken=page.locator('#v108Inputs input[data-field="deployment_token"]');
  assert.equal(await optionalToken.isVisible(),true);
+ assert.equal(await page.locator('#v108Inputs input[data-field="storefront_access_token"]').count(),0);
  assert.equal(await optionalToken.evaluate(el=>el.required),false);
- await optionalToken.fill('fixture-storefront-token');
+ await optionalToken.fill('fixture-service-account-token');
  await page.locator('#v108Inputs input[data-field="domain"]').fill('fixture.myshopify.com');
- assert.equal(await optionalToken.inputValue(),'fixture-storefront-token');
+ assert.equal(await optionalToken.inputValue(),'fixture-service-account-token');
  // Clear synthetic draft before switching account types; the UI protects unsaved credentials.
  await optionalToken.fill('');
  await page.locator('#v108Inputs input[data-field="domain"]').fill('');
