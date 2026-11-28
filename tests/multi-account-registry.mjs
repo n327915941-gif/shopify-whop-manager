@@ -156,4 +156,6 @@ assert.ok(js.includes('/admin/credentials/delete'));
 assert.match(js,/create:true,patch/);
 assert.match(js,/修改备注/);
 assert.match(js,/Whop 官方 Account ID/);
+assert.ok(js.includes("const webhookLabel=root.querySelector('input[data-field=\"webhook_secret\"]').closest('label');"));
+await import('./shared-whop-account-profiles.mjs');
 console.log('PASS: multi-account create, notes, binding, secret isolation and admin UI');
