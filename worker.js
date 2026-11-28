@@ -3620,6 +3620,28 @@ export default {
       add('webhook',valid(w.webhook_secret)?'manual':'pending',valid(w.webhook_secret)?'签名密钥已配置；接收地址、事件订阅和签名投递仍需验证':'请配置 Webhook 签名密钥');
       return reply({read_only:true,whop_id:id,environment,checks,checked_at:new Date().toISOString(),webhook_url:u.origin+'/webhook/'+encodeURIComponent(id),payment_attempted:false,order_created:false});
     }
+    // Explicitly requested repair for an existing store; never expose the token.
+    if(u.pathname==='/admin/onboarding-storefront-token'&&req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!credentialWriteReady(env))return reply({error:'Secure configuration writing unavailable'},503);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
+      let body;try{const raw=await req.text();if(raw.length>512)throw Error('size');body=JSON.parse(raw);}catch{return reply({error:'Invalid request'},400);}
+      const id=body?.store_id;
+      if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(id)||body.confirm!==id)return reply({error:'Explicit store confirmation required'},400);
+      const store=own(c.stores,id)?c.stores[id]:null;
+      if(!store)return reply({error:'Store not found'},404);
+      if(valid(store.storefront_access_token))return reply({error:'Token already configured; rerun self-check or update manually'},409);
+      const found=await discoverShopifyStore(store,fetch,{internalToken:true,createToken:true});
+      const token=found.internal_storefront_token;
+      if(found.status!==200||!token)return reply({error:'无法自动获取 Storefront Token；请检查应用 Storefront API 权限，或手动配置。',stage:found.result?.stage||null,storefront_status:found.result?.storefront_status||null,provider_http_status:found.result?.provider_http_status||null},422);
+      try{
+        const probe=await fetch('https://'+store.domain+'/api/2026-10/graphql.json',{method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),headers:{'Content-Type':'application/json','X-Shopify-Storefront-Access-Token':token},body:JSON.stringify({query:'query OnboardingStorefrontProbe { shop { name } products(first:1){nodes{id}} }'})});
+        const data=probe.ok?await probe.json():null;
+        if(!data?.data?.shop?.name||!Array.isArray(data?.data?.products?.nodes)||data.errors?.length)return reply({error:'Storefront Token 未通过读取验证',provider_http_status:probe.status},422);
+      }catch{return reply({error:'Storefront Token 验证请求失败'},502);}
+      const saved=await updateCredential(env,{kind:'shopify',id,confirm:id,patch:{storefront_access_token:token}});
+      return reply(saved.ok?{success:true,storefront_status:found.result.storefront_status,read_verified:true,note:'配置写入已接受，重新自检确认生效'}:saved.result,saved.status);
+    }
     // Onboarding checks are read-only and support newly saved, disabled profiles.
     if(u.pathname==='/admin/onboarding-selfcheck'&&req.method==='GET'){
       const id=u.searchParams.get('id'),s=own(c.stores,id)?c.stores[id]:null;
