@@ -181,7 +181,7 @@ console.log('PASS shared Sandbox and Production address suggestions: provider pr
 // Disabled/unbound stores may use only the exact signed read-only diagnostic.
 {
  const before=apiCalls;
- const disabled={...env,SHOPIFY_STORES:JSON.stringify({[storeId]:{...store,enabled:false,whop_profile:''}})};
+ const disabled={...env,SHOPIFY_STORES:JSON.stringify({[storeId]:{...store,enabled:false,whop_profile:'',whop_embed_test_enabled:false,enable_order_import:false,enable_webhook_order_sync:false}})};
  const valid=await worker.fetch(new Request(await signedUrl('/proxy/diagnostic')),disabled);
  assert.equal(valid.status,200);
  const data=await valid.json();
