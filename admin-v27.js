@@ -1246,11 +1246,11 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          const data=await res.json();
          if(!active())return;
          if(!res.ok||data.ok!==true){
-           feedback.textContent='自动查询失败（HTTP '+res.status+'，'+(data.stage==='products'?'产品':'账户')+'）。检查环境、密钥和读取权限，请修正后重新获取。';return;
+           feedback.textContent='自动查询失败（HTTP '+res.status+'，'+(data.stage==='products'?'产品':'账户')+'；Whop HTTP '+(data.provider_http_status||'未返回')+'；'+({provider_http_error:'上游接口拒绝请求',account_identity_missing:'账户响应缺少 biz_ ID',invalid_json:'上游响应不是 JSON',timeout:'请求超时',network_or_redirect_error:'网络或重定向异常',unexpected_response:'响应格式不匹配'}[data.reason]||'未知原因')+'）。检查环境、密钥和读取权限。';return;
          }
          discovered=true;account.value=data.account.id;account.readOnly=true;product.value='';plan.value='';
          if(!$('v108Name').value.trim())$('v108Name').value=autoName=data.account.title||data.account.id;
-         if(!$('v108Id').value.trim())$('v108Id').value=autoId='whop_'+(environment==='sandbox'?'sandbox_':'')+data.account.id.slice(4,44);
+         if(!$('v108Id').value.trim())$('v108Id').value=autoId='whop_'+(environment==='sandbox'?'sandbox_':'')+crypto.randomUUID().replace(/-/g,'').slice(0,20);
          pick.replaceChildren();
          const blank=document.createElement('option');blank.value='';blank.textContent='请选择产品';pick.append(blank);
          for(const p of data.products){const o=document.createElement('option');o.value=p.id;o.textContent=(p.title||'未命名产品');pick.append(o);}
