@@ -3659,12 +3659,22 @@ export default {
       let body;try{const raw=await req.text();if(raw.length>4096)return reply({error:'Payload too large'},413);body=JSON.parse(raw);}catch{return reply({error:'Invalid JSON'},400);}
       const token=typeof body?.token==='string'?body.token.trim():'';
       if(body?.confirm!==id||token.length<20||token.length>3000||/\s/.test(token))return reply({error:'Invalid token or confirmation'},400);
+      const endpoint='https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/whop-to-shopify/secrets';
+      const headers={Authorization:'Bearer '+env.CLOUDFLARE_MANAGEMENT_TOKEN,'Content-Type':'application/json',Accept:'application/json'};
+      let res;
       try{
-        const res=await fetch('https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/whop-to-shopify/secrets',{method:'PUT',redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+env.CLOUDFLARE_MANAGEMENT_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({name,type:'secret_text',text:token})});
-        const data=await res.json();
-        if(!res.ok||data?.success!==true)return reply({error:'Encrypted credential save failed',provider_http_status:res.status},502);
-        return reply({success:true,store_id:id,authorization_verified:false,publication_available:false});
-      }catch{return reply({error:'Encrypted credential save status unknown'},502);}
+        res=await fetch(endpoint,{method:'PUT',redirect:'manual',signal:AbortSignal.timeout(45000),headers,body:JSON.stringify({name,type:'secret_text',text:token})});
+      }catch(e){
+        const reason=['TimeoutError','AbortError'].includes(e?.name)?'CLOUDFLARE_WRITE_TIMEOUT':'CLOUDFLARE_WRITE_TRANSPORT_ERROR';
+        return reply({error:'Cloudflare 保存结果未知，请重新自检确认，不要重复提交',reason,save_status:'unknown'},502);
+      }
+      let data=null;try{data=await res.json();}catch{}
+      const codes=Array.isArray(data?.errors)?data.errors.map(e=>Number(e?.code)).filter(Number.isSafeInteger).slice(0,5):[];
+      if(!res.ok||data?.success!==true){
+        const reason=res.status===401?'CLOUDFLARE_AUTH_FAILED':res.status===403?'CLOUDFLARE_PERMISSION_DENIED':res.status===404?'CLOUDFLARE_WORKER_NOT_FOUND':res.status===429?'CLOUDFLARE_RATE_LIMIT':res.status>=300&&res.status<400?'CLOUDFLARE_UNEXPECTED_REDIRECT':!data?'CLOUDFLARE_RESPONSE_NOT_JSON':'CLOUDFLARE_SECRET_WRITE_REJECTED';
+        return reply({error:'Cloudflare 加密保存未确认',reason,provider_http_status:res.status,provider_error_codes:codes,save_status:res.status>=400&&res.status<500?'rejected':'unknown'},502);
+      }
+      return reply({success:true,store_id:id,authorization_verified:false,publication_available:false});
     }
     if(u.pathname==='/admin/shopify-deployment-authorization'&&req.method==='GET'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
