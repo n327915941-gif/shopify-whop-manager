@@ -1,4 +1,6 @@
 import {enhanceAdminHtml} from './admin-v27.js';
+import {discoverWhopAccount} from './whop-account-discovery.js';
+import {discoverShopifyStore} from './shopify-store-discovery.js';
 import {v26ParseCart,v26CartSnapshot} from './shopify-cart-readonly.js';
 import {managerAuth,verifyManagerSession} from './manager-auth.js';
 import {issueMerchantPreviewTicket,verifyMerchantPreviewTicket} from './merchant-preview-ticket.js';
@@ -2874,6 +2876,40 @@ export default {
         patch:{whop_embed_test_plan_id:b.plan_id}});
       return reply({...result.result,verification_source:verificationSource,detail_status:detailStatus},result.status);
     }
+    if (u.pathname === '/admin/credentials/whop-discover' && req.method==='POST') {
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
+      let body;
+      try{const raw=await req.text();if(raw.length>1500)return reply({error:'Payload too large'},413);body=JSON.parse(raw);}
+      catch{return reply({error:'Invalid JSON'},400);}
+      if(typeof body?.saved_id==='string'){
+        let records;
+        try{records=JSON.parse(env.WHOP_ACCOUNTS);}catch{return reply({error:'Stored configuration unavailable'},503);}
+        const id=body.saved_id;
+        if(!Object.hasOwn(records||{},id))return reply({error:'Account not found'},404);
+        const profile=records[id];
+        if(typeof profile.sandbox!=='boolean')return reply({error:'Explicit environment required'},400);
+        body={environment:profile.sandbox?'sandbox':'production',api_key:profile.api_key};
+      }
+      const discovered=await discoverWhopAccount(body);
+      return reply(discovered.result,discovered.status);
+    }
+    if(u.pathname==='/admin/credentials/shopify-discover'&&req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
+      let body;
+      try{const raw=await req.text();if(raw.length>2500)return reply({error:'Payload too large'},413);body=JSON.parse(raw);}
+      catch{return reply({error:'Invalid JSON'},400);}
+      if(typeof body?.saved_id==='string'){
+        let records;
+        try{records=JSON.parse(env.SHOPIFY_STORES);}catch{return reply({error:'Stored configuration unavailable'},503);}
+        if(!Object.hasOwn(records||{},body.saved_id))return reply({error:'Store not found'},404);
+        const record=records[body.saved_id];
+        body={domain:record.domain,client_id:record.client_id,client_secret:record.client_secret};
+      }
+      const discovered=await discoverShopifyStore(body);
+      return reply(discovered.result,discovered.status);
+    }
     if (u.pathname === '/admin/credentials/upsert' && req.method==='POST') {
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
       if(!credentialWriteReady(env))return reply({error:'Secure credential editing not configured'},503);
@@ -2885,8 +2921,24 @@ export default {
         if(raw.length>5000) return reply({error:'Payload too large'},413);
         body=JSON.parse(raw);
       }catch{return reply({error:'Invalid JSON'},400);}
+      let storefrontStatus=null;
+      if(body?.kind==='shopify'&&body.create===true&&body.auto_storefront===true&&body.patch&&
+         typeof body.patch==='object'&&!Array.isArray(body.patch)&&!body.patch.storefront_access_token){
+        // Reuse only the current application's uniquely suitable token on new
+        // store creation; create only after a successful empty inventory. No secret readback.
+        let records;
+        try{records=JSON.parse(env.SHOPIFY_STORES);}catch{return reply({error:'Stored configuration unavailable'},503);}
+        if(!/^[A-Za-z0-9_-]{1,64}$/.test(body.id||'')||body.confirm!==body.id||
+           body.patch.enabled!==false||Object.hasOwn(records||{},body.id))
+          return reply({error:'New disabled store confirmation required'},409);
+        const found=await discoverShopifyStore(body.patch,fetch,{internalToken:true,createToken:true});
+        if(found.status!==200||!found.internal_storefront_token)
+          return reply({error:'Storefront token not automatically available; fill it in the first-time setup form',reason:'STOREFRONT_TOKEN_MANUAL_REQUIRED',provider_http_status:found.result?.provider_http_status||null},422);
+        body.patch.storefront_access_token=found.internal_storefront_token;
+        storefrontStatus=found.result.storefront_status==='created'?'created':'reused_existing';
+      }
       const result=await updateCredential(env,body);
-      return reply(result.result,result.status);
+      return reply({...result.result,...(storefrontStatus&&result.ok?{storefront_status:storefrontStatus}:{})},result.status);
     }
     // Read-only inspection of Shopify scopes granted to the installed app.
     // TOML scopes alone are not proof of installed permissions.

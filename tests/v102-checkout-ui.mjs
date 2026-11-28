@@ -7,7 +7,8 @@ globalThis.crypto??=webcrypto;
 
 const preview=checkoutPreviewHtml();
 assert.match(preview,/Checkout UI demonstration — no payments/);
-assert.match(preview,/Secure checkout powered by Whop/);
+assert.match(preview,/Whop official payment component/);
+assert.match(preview,/No card information is collected on this preview/);
 assert.match(preview,/payment-choice,\.secondary-choice,button\.pay\{display:none!important\}/);
 assert.doesNotMatch(preview,/value="4242 4242"/);
 // Static demo must never run a payable Whop embed. Signed checkout eagerly
@@ -21,14 +22,15 @@ new Script(script,{filename:'v26-checkout-client.js'});
 assert.match(script,/v102-checkout-status/);
 assert.match(script,/aria-live/);
 assert.match(script,/v102-payment-hint/);
-assert.match(script,/Recalculate shipping & total/);
-assert.match(script,/incomplete\?\.focus\(\)/);
+assert.match(script,/calculate\.remove\(\)/);
+assert.match(script,/pendingQuote/);
+assert.match(script,/if \(!complete\(f\)\) \{\s*setStatus\([^\n]+\);\s*\/\/ Auto-requote must never steal focus while customers are typing\.\s*return;/);
 assert.match(script,/data\.payment_reconciliation_ready/);
 assert.match(script,/data\.whop_test_environment!=='sandbox'/);
 assert.match(script,/script\.src='https:\/\/js\.whop\.com\/static\/checkout\/loader\.js'/);
 assert.doesNotMatch(script,/createElement\('input'\).*card/i);
 assert.match(script,/billing-same-as-shipping/);
-assert.match(script,/firstPaymentSurface=q\('#shopify-early-provider-card'\)\|\|payment/);
+assert.match(script,/firstPaymentSurface=q\('#shopify-early-provider-card'\)\|\|q\('#shopify-production-provider-card'\)\|\|payment/);
 assert.match(script,/firstPaymentSurface\?\.before\(billingPanel\)/);
 assert.match(script,/firstPaymentSurface\?\.before\(cardBrands\)/);
 assert.match(script,/billing-address-fields/);

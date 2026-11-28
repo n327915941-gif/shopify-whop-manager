@@ -81,11 +81,31 @@ try{
  await page.getByRole('button',{name:'+ 添加店铺',exact:true}).click();
  assert.equal(await page.locator('#v108Kind').inputValue(),'shopify');
  assert.equal(await page.locator('#v108Inputs input[data-field="domain"]').isVisible(),true);
+ assert.equal(await page.locator('#v108WhopBinding').isVisible(),true);
+ assert.equal(await page.locator('#v108ShopifyDiscover').isVisible(),true);
+ assert.equal(await page.locator('#v108Inputs input[data-field="storefront_access_token"]').getAttribute('type'),'password');
  await page.getByRole('button',{name:'+ 添加 Whop',exact:true}).click();
  assert.equal(await page.locator('#v108Kind').inputValue(),'whop');
- assert.equal(await page.locator('#v108Inputs input[data-field="account_id"]').isVisible(),true);
+ assert.equal(await page.locator('#v108Inputs input[data-field="account_id"]').isVisible(),false);
+ assert.equal(await page.locator('#v108WhopManual').isVisible(),true);
  assert.equal(await page.locator('#v108Inputs input[data-field="api_key"]').getAttribute('type'),'password');
  assert.equal(await page.locator('#v108Add').isDisabled(),true);
+ await page.route('**/admin/credentials/whop-discover',async route=>{
+   const body=route.request().postDataJSON();
+   assert.equal(body.environment,'sandbox');
+   return route.fulfill({json:{ok:true,account:{id:'biz_123',title:'Discovery Test'},products:[{id:'prod_123',title:'Example'}]}});
+ });
+ await page.locator('#v108Inputs input[data-field="api_key"]').fill('apik_browser_fixture');
+ await page.locator('#v108WhopDiscover').click();
+ await page.waitForFunction(()=>document.querySelector('#v108Inputs input[data-field="product_id"]').value==='prod_123');
+ assert.equal(await page.locator('#v108Inputs input[data-field="account_id"]').inputValue(),'biz_123');
+ assert.equal(await page.locator('#v108Add').isDisabled(),true);
+ await page.locator('#v108Environment').selectOption('production');
+ assert.equal(await page.locator('#v108Inputs input[data-field="product_id"]').inputValue(),'');
+ await page.locator('#v108Inputs input[data-field="api_key"]').fill('');
+ assert.equal(await page.locator('#v108Name').inputValue(),'');
+ assert.equal(await page.locator('#v108Id').inputValue(),'');
+ await page.unroute('**/admin/credentials/whop-discover');
  await sidebar.getByRole('button',{name:'密钥与备注',exact:true}).click();
  assert.equal(await page.locator('#v27secrets').isVisible(),true);
  for(const width of [1280,390]){

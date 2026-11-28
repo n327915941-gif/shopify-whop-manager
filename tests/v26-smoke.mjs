@@ -83,8 +83,9 @@ assert.match(html,/Amla Capsules/);
 assert.doesNotMatch(html,/Forged title/);
 assert.match(html,/\$59\.98/);
 assert.match(html,/official Whop checkout will load here only after total and tax verification/);
-assert.match(html,/data-whop-start-status="STORE_EMBED_TEST_DISABLED"/);
-assert.match(html,/Enable Whop embed testing in \/dashboard/);
+assert.match(html,/data-live-checkout-unavailable="true"/);
+assert.match(html,/No payment has been taken/);
+assert.doesNotMatch(html,/<div id="shopify-early-provider-card"/);
 assert.doesNotMatch(html,/disabled>Pay now/);
 assert.equal(upstreamCalls,2);
 const enabledEnv={...env,WHOP_ACCOUNTS:JSON.stringify({whop_01:{...whop,embed_test_enabled:true,embed_test_plan_id:'plan_Test123'}})};
@@ -92,9 +93,10 @@ const whopCart=await worker.fetch(new Request(await proxyUrl('',5998)),enabledEn
 assert.equal(whopCart.status,200);
 const whopPage=await whopCart.text();
 assert.doesNotMatch(whopPage,/data-whop-checkout-plan-id="plan_Test123"/);
-assert.match(whopPage,/data-whop-start-status="STORE_EMBED_TEST_DISABLED"/);
-assert.match(whopPage,/Enter your address to calculate delivery and taxes/);
-assert.match(whopPage,/id="v26-apply"/);
+assert.match(whopPage,/data-live-checkout-unavailable="true"/);
+assert.doesNotMatch(whopPage,/<div id="shopify-early-provider-card"/);
+assert.match(whopPage,/Enter your shipping address to calculate delivery options\./);
+assert.doesNotMatch(whopPage,/id="v26-apply"|<input[^>]*aria-label="Discount code"/);
 assert.match(whopPage,/id="v26-shipping"/);
 assert.doesNotMatch(whopPage,/disabled>Pay now/);
 assert.match(whopPage,/Garlic Capsules/);
@@ -149,8 +151,8 @@ const tokenless=await v26ShopifyQuote(store,quoteCart,user,shopifyQuoteMock);
 assert.equal(tokenless.discount.status,'applied');
 assert.equal(tokenless.shipping_groups[0].options.length,2);
 
-// Address-free official payment methods are allowed ONLY as an explicitly
-// labelled, separately priced Whop Sandbox test, not as Shopify cart payment.
+// The signed cart mounts only the official first-paint collection surface.
+// A fixed Sandbox plan is never used as payment for the verified Shopify cart.
 const sandboxStore={...store,whop_embed_test_enabled:true,whop_embed_test_plan_id:'plan_Test123'};
 const sandboxProfile={...whop,sandbox:true,embed_test_plan_id:'plan_Test123'};
 const sandboxEnv={...env,
@@ -160,23 +162,30 @@ const beforeSandbox=upstreamCalls;
 const earlyCheckout=await worker.fetch(new Request(await proxyUrl('',1)),sandboxEnv);
 assert.equal(earlyCheckout.status,200);
 const earlyHtml=await earlyCheckout.text();
-assert.match(earlyHtml,/<div class="embed" data-provider-mounted="true" data-initial-sandbox-preview="true"/);
-assert.match(earlyHtml,/data-whop-checkout-environment="sandbox"/);
-assert.match(earlyHtml,/data-whop-checkout-plan-id="plan_Test123"/);
-assert.match(earlyHtml,/WHOP SANDBOX TEST/);
-assert.match(earlyHtml,/NOT payment for the Shopify cart/);
-assert.match(earlyHtml,/USD 59\.98/);
-assert.equal(upstreamCalls-beforeSandbox,3);
+assert.match(earlyHtml,/<div id="shopify-early-provider-card"/);
+assert.match(earlyHtml,/title="Whop Sandbox secure credit-card fields" loading="eager"/);
+assert.match(earlyHtml,/account=biz_Test123/);
+assert.match(earlyHtml,/amount=5998/);
+assert.doesNotMatch(earlyHtml,/data-whop-checkout-plan-id="plan_Test123"/);
+assert.doesNotMatch(earlyHtml,/data-sandbox-token-pay-enabled="true"/);
+assert.equal(upstreamCalls-beforeSandbox,2);
 const liveProfileEnv={...sandboxEnv,
   WHOP_ACCOUNTS:JSON.stringify({whop_01:{...sandboxProfile,sandbox:false}})};
 const noLiveEmbed=await worker.fetch(new Request(await proxyUrl('',1)),liveProfileEnv);
+assert.equal(noLiveEmbed.status,200);
 const blockedLive=await noLiveEmbed.text();
-assert.doesNotMatch(blockedLive,/<div class="embed" data-provider-mounted="true" data-initial-sandbox-preview="true"/);
-assert.match(blockedLive,/data-whop-start-status="WHOP_SANDBOX_NOT_CONFIGURED"/);
+assert.doesNotMatch(blockedLive,/<div id="shopify-early-provider-card"/);
+assert.doesNotMatch(blockedLive,/data-checkout-mode="production-payment"/);
+assert.match(blockedLive,/data-live-checkout-unavailable="true"/);
+assert.match(blockedLive,/data-checkout-mode="production-quote-only"/);
+// A mismatched fixed plan must not mount or trigger an upstream plan lookup.
 planAccount='biz_OtherAccount';
+const beforeMismatch=upstreamCalls;
 const wrongOwner=await worker.fetch(new Request(await proxyUrl('',1)),sandboxEnv);
+assert.equal(wrongOwner.status,200);
 const wrongOwnerHtml=await wrongOwner.text();
-assert.doesNotMatch(wrongOwnerHtml,/<div class="embed" data-provider-mounted="true" data-initial-sandbox-preview="true"/);
-assert.match(wrongOwnerHtml,/data-whop-start-status="WHOP_SANDBOX_PLAN_MISMATCH"/);
+assert.doesNotMatch(wrongOwnerHtml,/data-whop-checkout-plan-id="plan_Test123"/);
+assert.match(wrongOwnerHtml,/<div id="shopify-early-provider-card"/);
+assert.equal(upstreamCalls-beforeMismatch,2);
 planAccount='biz_Test123';
 console.log('PASS: /health, /checkout-preview, rejected invalid proxy signature, signed Shopify cart, authoritative variant prices, disabled payments');
