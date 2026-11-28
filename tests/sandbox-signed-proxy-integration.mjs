@@ -178,6 +178,18 @@ console.log('PASS shared Sandbox and Production address suggestions: provider pr
  }
  assert.equal(apiCalls,before);
 }
+// Browser evidence is issued only after a genuine Shopify proxy signature.
+{
+ const url=await signedUrl('/proxy/diagnostic',true,{onboarding_evidence:'1'});
+ const r=await worker.fetch(new Request(url),env);
+ assert.equal(r.status,200);
+ const d=await r.json();assert.equal(d.proxy_verified,true);assert.equal(typeof d.evidence,'string');
+ const denied=await worker.fetch(new Request(await signedUrl('/proxy/diagnostic',false,{onboarding_evidence:'1'})),env);
+ assert.equal(denied.status,401);
+ const target='https://worker.test/admin/shopify-onboarding-evidence?id='+storeId;
+ const opts={method:'POST',headers:{Authorization:'Bearer '+env.ADMIN_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({confirm:storeId,evidence:d.evidence+'x'})};
+ assert.equal((await worker.fetch(new Request(target,opts),env)).status,400);
+}
 // Disabled/unbound stores may use only the exact signed read-only diagnostic.
 {
  const before=apiCalls;
