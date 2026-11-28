@@ -1585,7 +1585,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        });
        const associationCheck=document.createElement('button');associationCheck.type='button';associationCheck.textContent='关联账户检查';associationCheck.className='v108-onboarding-check';
        associationCheck.addEventListener('click',()=>runOnboarding(store.id,'shopify'));
-       const routingHeader=document.createElement('div');routingHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';routingHeader.append(routingLabel,associationCheck);
+       const routingHeader=document.createElement('div');routingHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';routingHeader.append(routingLabel);if(document.body.dataset.v27Mode==='simple')routingHeader.append(associationCheck);
        label.append(select);row.append(heading,currentText,label,save,notice,routingHeader,routingButton,routingNotice);
        linksOutput.append(row);
      }
