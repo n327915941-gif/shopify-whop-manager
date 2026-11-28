@@ -1351,7 +1351,18 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            const confirm=document.createElement('button');confirm.type='button';confirm.textContent='确认已启用';confirm.disabled=true;box.addEventListener('change',()=>{confirm.disabled=!box.checked;});guide.append(confirm);
            confirm.addEventListener('click',async()=>{if(!active()||!box.checked)return;confirm.disabled=true;try{const response=await fetch('/admin/theme-compatibility'+query,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({confirm:true}),signal:AbortSignal.timeout(60000)});const result=await response.json();if(!active())return;if(!response.ok||!result.success){msg.textContent='保存失败：'+(result.error||response.status);confirm.disabled=false;return;}msg.textContent='服务端已接受保存，请重新自检验证配置生效。';box.disabled=true;confirm.textContent='已提交确认';}catch{if(active()){msg.textContent='请求失败，请重新自检后重试。';confirm.disabled=false;}}});
          }
+         const repair=document.createElement('button');repair.type='button';repair.textContent='修复主题扩展';repair.style.marginTop='8px';repair.addEventListener('click',()=>{guide.open=true;guide.scrollIntoView({block:'nearest'});});item.append(repair);
+         const deploy=document.createElement('p');deploy.textContent='如果应用嵌入列表没有 Storefront Manager，请先向当前店铺安装的应用发布主题扩展。发布需要该应用的独立 Shopify CLI 部署授权；不能使用其他应用的配置覆盖。';guide.prepend(deploy);
+         const dev=document.createElement('a');dev.href='https://dev.shopify.com/dashboard';dev.target='_blank';dev.rel='noopener noreferrer';dev.textContent='前往应用版本与扩展发布';guide.append(dev);
          item.append(guide);
+       }
+       if(kind==='shopify'&&c.key==='binding'&&c.state!=='pass'){
+         const bind=document.createElement('button');bind.type='button';bind.textContent='配置关联';bind.addEventListener('click',()=>{onboardingDialog.close();$('v110Associations')?.scrollIntoView({block:'center'});});item.append(bind);
+       }
+       if(kind==='shopify'&&c.key==='proxy'&&c.state!=='pass'){
+         const proxy=document.createElement('details');const summary=document.createElement('summary');summary.textContent='App Proxy 修复引导';proxy.append(summary);
+         const info=document.createElement('p');info.textContent='在当前 Shopify 应用的 Versions 中检查 App proxy：prefix=a，subpath=checkouts，URL='+location.origin+'。发布后重新自检。此入口不会开启店铺付款。';proxy.append(info);
+         const link=document.createElement('a');link.href='https://dev.shopify.com/dashboard';link.target='_blank';link.rel='noopener noreferrer';link.textContent='前往应用代理配置';proxy.append(link);item.append(proxy);
        }
      }
      if(kind==='whop'){const hook=document.createElement('p');hook.textContent='Webhook 接收地址：'+report.webhook_url;hook.style.overflowWrap='anywhere';onboardingReport.append(hook);
