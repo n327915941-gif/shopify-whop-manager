@@ -80,3 +80,34 @@ export async function discoverShopifyStore(body,requestFetch=fetch,{internalToke
     return {status:200,result,...(internalToken&&selectedToken?{internal_storefront_token:selectedToken}:{})};
   }catch(error){return fail(0,502,['TimeoutError','AbortError'].includes(error?.name)?'timeout':'network_or_response_error');}
 }
+
+// Shared read-only Storefront probe. Never forward credentials across redirects.
+export async function verifyStorefrontToken(domain,token,requestFetch=fetch){
+  const base={verified:false,stage:'storefront_verify',provider_http_status:null};
+  if(typeof domain!=='string'||!(/^[a-z0-9-]+[.]myshopify[.]com$/.test(domain))||typeof token!=='string'||!token.trim())return {...base,reason:'invalid_probe_input'};
+  for(let attempt=0;attempt<2;attempt++){
+    let status=null;
+    try{
+      const res=await requestFetch('https://'+domain+'/api/2026-10/graphql.json',{
+        method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+        headers:{Accept:'application/json','Content-Type':'application/json','X-Shopify-Storefront-Access-Token':token},
+        body:JSON.stringify({query:'query OnboardingStorefrontProbe { shop { name } products(first:1){nodes{id}} }'})
+      });
+      status=res.status;
+      const out={...base,provider_http_status:status};
+      if(attempt===0&&[502,503,504].includes(status))continue;
+      if(status>=300&&status<400)return {...out,reason:'storefront_redirect'};
+      if(!res.ok)return {...out,reason:[401,403].includes(status)?'storefront_access_denied':status===429?'storefront_rate_limited':'provider_http_error'};
+      const type=res.headers.get('content-type')||'';
+      if(type.includes('text/html'))return {...out,reason:'storefront_html_response'};
+      let data;try{data=await res.json();}catch{return {...out,reason:'storefront_invalid_json'};}
+      if(data?.errors?.length)return {...out,reason:'storefront_graphql_error'};
+      if(typeof data?.data?.shop?.name!=='string'||!data.data.shop.name.trim()||!Array.isArray(data?.data?.products?.nodes))return {...out,reason:'storefront_unexpected_response'};
+      return {...out,verified:true,reason:null};
+    }catch(error){
+      if(attempt===0)continue;
+      return {...base,provider_http_status:status,reason:['TimeoutError','AbortError'].includes(error?.name)?'timeout':'network_or_response_error'};
+    }
+  }
+  return {...base,reason:'network_or_response_error'};
+}
