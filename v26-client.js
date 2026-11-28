@@ -47,6 +47,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           seen.add(href);links.push({href,label});if(links.length>=10)break;
         }
         if(!logoSrc&&!shopName&&!links.length)return;
+        if(shopName)document.title='Checkout · '+shopName;
         const create=(tag,text,parent)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(parent)parent.append(el);return el;};
         const row=create('div',null);row.className='checkout-theme-header-row';
         const icons={
@@ -313,13 +314,14 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         postalCode:clean('zip'),country:'US'}:explicitBilling(),
       phone:clean('phone')};
   };
-  const sendWhopBilling=()=>{
+  let lastSentBuyerDetails=null;
+  const sendWhopBilling=(force=false)=>{
     if(quoteOnly||!whopFrame?.contentWindow)return;
-    whopFrame.contentWindow.postMessage({
-      kind:'shopify-whop-buyer-details-v1',
-      buyer:billingFromShipping(),
-      billingSameAsShipping:sameBilling?.checked!==false
-    },whopFrameOrigin);
+    const message={kind:'shopify-whop-buyer-details-v1',buyer:billingFromShipping(),billingSameAsShipping:sameBilling?.checked!==false};
+    const serialized=JSON.stringify(message);
+    if(force!==true&&serialized===lastSentBuyerDetails)return;
+    whopFrame.contentWindow.postMessage(message,whopFrameOrigin);
+    lastSentBuyerDetails=serialized;
   };
   if(whopFrame){
     window.addEventListener('message',event=>{
@@ -328,7 +330,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       const h=event.data.height;
       if(Number.isSafeInteger(h)&&h>=80&&h<=1000)whopFrame.style.height=h+'px';
     });
-    whopFrame.addEventListener('load',sendWhopBilling);
+    whopFrame.addEventListener('load',()=>sendWhopBilling(true));
     document.addEventListener('input',event=>{
       if(event.target?.matches('input,select'))sendWhopBilling();
     },true);
@@ -339,7 +341,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if(event.origin!==whopFrameOrigin||
          event.source!==whopFrame.contentWindow||
          event.data?.kind!=='whop-card-details-ready-v1')return;
-      sendWhopBilling();
+      sendWhopBilling(true);
     });
   }
 
