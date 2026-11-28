@@ -526,11 +526,11 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  '<li>进入 Whop 对应环境，先选择 Sandbox 测试公司；正式账户与测试账户分开配置。</li>'+
  '<li>在 Developer → Account API Keys 创建密钥，保留现有支付权限并开启 <code>company:basic:read</code>、<code>access_pass:basic:read</code>（固定测试 Plan 查询可选 <code>plan:basic:read</code>）。</li>'+
  '<li>在 Webhooks 配置对应账户的接收端点，取得 Signing Secret；端点、事件和签名要求以项目的实际部署配置为准。固定测试 Plan（<code>plan_</code>）可选，不作为动态购物车报价。</li>'+
- '<li>管理中心 → Whop 配置 → 添加 Whop；选择环境，填写 API Key，点击自动获取账户及产品；单个产品自动选中，多产品下拉选择。填写 Webhook Secret 后保存，内部编号自动生成。新增账户默认停用；查询失败请检查权限后重新获取。</li></ol></section>'+
+ '<li>管理中心 → Whop 配置 → 添加 Whop；选择环境，填写 API Key，点击自动获取账户及产品；单个产品自动选中，多产品下拉选择。填写 Webhook Secret 后保存，内部编号自动生成。新增 Whop 账户默认启用；查询失败请检查权限后重新获取。</li></ol></section>'+
  '<section class="setup-guide-step"><h3><span class="setup-guide-number">三</span>添加 Shopify 店铺</h3><ol>'+
  '<li>Shopify 后台 → Settings → Domains，复制永久 <code>xxx.myshopify.com</code> 域名。</li>'+
  '<li>管理中心 → 店铺管理 → 添加店铺，仅填写域名、Client ID、Client Secret，点击自动读取店铺资料。Storefront API 令牌在首次接入时优先复用当前应用唯一匹配的已有令牌；无法获取则在首次配置表单中补填，不需要重复配置。</li>'+
- '<li>从下拉列表选择已有 Whop 账户，保存；新增店铺默认停用。</li>'+
+ '<li>从下拉列表选择已有 Whop 账户，保存；已关联 Whop 的新增店铺默认启用；未关联店铺暂时停用。</li>'+
  '<li>在店铺关联与密钥管理中核对目标账户，完成检查后按实际需要启用。</li></ol></section>'+
  '<section class="setup-guide-step"><h3><span class="setup-guide-number">四</span>Shopify 主题接入与连接检测</h3><ol>'+
  '<li>确认本项目的 Shopify 应用和主题扩展已发布并安装到目标店铺。</li>'+
@@ -1103,12 +1103,12 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
   '<section class="v110column"><h3>店铺关联</h3><div id="v110Associations" class="v110stack"></div></section>'+
   '</div>'+
   '<details><summary style="cursor:pointer;font-weight:650">添加 Shopify 店铺或 Whop 收款账户</summary>'+
-  '<p>新增账户默认停用；保存后需检查绑定与连接，再单独启用。</p>'+
+  '<p>新增 Whop 及已关联 Whop 的 Shopify 店铺默认启用；未关联店铺暂时停用。启用账户不等于开启正式付款。</p>'+
   '<div class="v27row"><label>账户类型<select id="v108Kind"><option value="whop">Whop</option><option value="shopify">Shopify</option></select></label>'+
   '</div>'+
   '<div id="v108Inputs" class="v27row"></div>'+
   '<details id="v108IdentityDetails"><summary>自动生成的名称和内部编号 / 可选备注</summary><div class="v27row"><label>内部编号<input id="v108Id" placeholder="自动生成，可修改" autocomplete="off"></label><label>显示名称<input id="v108Name" placeholder="自动读取，可修改"></label></div><div class="v27row"><label>备注（可选，最多160字）<input id="v108Note" maxlength="160" placeholder="用途 / 所属店铺 / 负责人"></label></div></details>'+
-  '<p><button type="button" id="v108Add" disabled>安全新增（默认停用）</button></p>'+
+  '<p><button type="button" id="v108Add" disabled>安全新增</button></p>'+
   '<p id="v108Feedback" role="status" aria-live="polite"></p></details>';
  $('accounts').insertBefore(accountsPanel,$('v27secrets'));
  // Operation feedback popups.
@@ -1268,7 +1268,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  let v108Writable=false;
  // Read-only onboarding summary belongs only to the simple dashboard.
  let onboardingDialog=null,onboardingReport,onboardingRetry,onboardingId='',onboardingKind='shopify',onboardingRevision=0;
- const onboardingLabels={credentials:'五项核心凭证',identity:'Whop 账户与产品自动识别',installation:'Shopify 应用安装',scopes:'Shopify 应用权限',storefront:'Storefront Token 读取验证',whop:'Whop API 连接及归属',proxy:'App Proxy 配置',theme:'Storefront Manager 主题启用',binding:'店铺与 Whop 关联及启用',environment:'付款环境及运行设置',webhook:'Whop Webhook 接收配置'};
+ const onboardingLabels={credentials:'五项核心凭证',identity:'Whop 账户与产品自动识别',installation:'Shopify 应用安装',scopes:'Shopify 应用权限',storefront:'Storefront Token 读取验证',whop:'Whop API 连接及归属',proxy:'App Proxy 配置',theme:'Storefront Manager 主题启用',binding:'店铺与 Whop 关联及启用',store_enabled:'Shopify 店铺启用状态',whop_enabled:'关联 Whop 账户启用状态',environment:'付款环境及运行设置',webhook:'Whop Webhook 接收配置'};
  function onboardingUI(){
    if(onboardingDialog)return;
    onboardingDialog=document.createElement('dialog');onboardingDialog.id='v108OnboardingDialog';
@@ -1295,7 +1295,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const pages=Array.isArray(theme?.pages)?theme.pages:[];
      const hasEmbed=pages.some(p=>p.available===true&&p.app_embed_present===true);
      const allReadable=pages.length>0&&pages.every(p=>p.available===true);
-     const checks=kind==='whop'?report.checks:report.checks.filter(x=>['installation','scopes','storefront','proxy'].includes(x.key)).concat([{key:'theme',state:theme?.theme_embed_state==='pass'?'pass':theme?.theme_embed_state==='pending'?'pending':theme?.theme_manual_confirmed?'manual_confirmed':'unknown',detail:theme?.theme_embed_state==='pass'?'已检测到组件启用；未验证浏览器实际跳转':theme?.theme_embed_state==='pending'?'主题配置显示组件未启用':theme?.theme_manual_confirmed?'运营人员已确认，服务端已保存；未通过 API 独立验证':('自动检测无法确认：'+(theme?.admin_theme_check?.status||'主题接口未返回')+' / '+(theme?.admin_theme_check?.configuration?.status||'配置未读取')+'；请在主题编辑器检查')}]);
+     const checks=kind==='whop'?report.checks:report.checks.filter(x=>['installation','scopes','storefront','proxy','store_enabled','whop_enabled','binding','whop','environment','webhook'].includes(x.key)).concat([{key:'theme',state:theme?.theme_embed_state==='pass'?'pass':theme?.theme_embed_state==='pending'?'pending':theme?.theme_manual_confirmed?'manual_confirmed':'unknown',detail:theme?.theme_embed_state==='pass'?'已检测到组件启用；未验证浏览器实际跳转':theme?.theme_embed_state==='pending'?'主题配置显示组件未启用':theme?.theme_manual_confirmed?'运营人员已确认，服务端已保存；未通过 API 独立验证':('自动检测无法确认：'+(theme?.admin_theme_check?.status||'主题接口未返回')+' / '+(theme?.admin_theme_check?.configuration?.status||'配置未读取')+'；请在主题编辑器检查')}]);
      const passed=checks.filter(x=>x.state==='pass'||x.state==='manual_confirmed').length;
      onboardingReport.replaceChildren();
      const summary=document.createElement('p');summary.style.fontWeight='700';summary.textContent=id+' · '+passed+'/'+checks.length+' 项通过 · '+(checks.length-passed)+' 项待完成或确认';
@@ -1496,7 +1496,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            }catch{$('v108Feedback').textContent='删除结果不确定，请先刷新账户清单，勿重复操作。';v114Toast($('v108Feedback').textContent,'warning');}
            finally{credentialSyncActive=false;remove.disabled=!v108Writable || val('enabled')!==false || usedByStore;}
          });
-         card.append(title,subtitle,button,remove);if(kind==='shopify'){const association=document.createElement('button');association.type='button';association.textContent='配置 Whop 关联';association.style.marginTop='8px';association.addEventListener('click',()=>{if(typeof showManagerColumn==='function')showManagerColumn('binding');$('v110Associations')?.scrollIntoView({block:'center'});});card.append(association);}if(document.body.dataset.v27Mode==='simple'){const selfcheck=document.createElement('button');selfcheck.type='button';selfcheck.className='v108-onboarding-check';selfcheck.textContent='一键接入自检';selfcheck.style.cssText='display:block;margin-top:8px';selfcheck.addEventListener('click',()=>runOnboarding(entry.id,kind));card.append(selfcheck);}(kind==='shopify'?output:whopOutput).append(card);
+         card.append(title,subtitle,button,remove);if(document.body.dataset.v27Mode==='simple'){const selfcheck=document.createElement('button');selfcheck.type='button';selfcheck.className='v108-onboarding-check';selfcheck.textContent='一键接入自检';selfcheck.style.cssText='display:block;margin-top:8px';selfcheck.addEventListener('click',()=>runOnboarding(entry.id,kind));card.append(selfcheck);}(kind==='shopify'?output:whopOutput).append(card);
        }
      }
      if(!output.children.length)output.textContent='暂无 Shopify 店铺';
@@ -1583,7 +1583,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          }catch{routingNotice.textContent='保存状态未知，请刷新核对后再操作。';}
          finally{credentialSyncActive=false;routingButton.disabled=!v108Writable||(!currentSandbox&&!routingOn);}
        });
-       label.append(select);row.append(heading,currentText,label,save,notice,routingLabel,routingButton,routingNotice);
+       const associationCheck=document.createElement('button');associationCheck.type='button';associationCheck.textContent='关联账户检查';associationCheck.className='v108-onboarding-check';
+       associationCheck.addEventListener('click',()=>runOnboarding(store.id,'shopify'));
+       const routingHeader=document.createElement('div');routingHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';routingHeader.append(routingLabel,associationCheck);
+       label.append(select);row.append(heading,currentText,label,save,notice,routingHeader,routingButton,routingNotice);
        linksOutput.append(row);
      }
      if(!linksOutput.children.length)linksOutput.textContent='暂无可关联的 Shopify 店铺';
@@ -1597,7 +1600,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  $('v108Add').addEventListener('click',async()=>{
    if(!v108Writable||credentialSyncActive||$('v108ShopifyDiscover')?.disabled)return;
    const kind=$('v108Kind').value,id=$('v108Id').value.trim();
-   const patch={name:$('v108Name').value.trim(),note:$('v108Note').value.trim(),enabled:false};
+   const patch={name:$('v108Name').value.trim(),note:$('v108Note').value.trim(),enabled:true};
    for(const input of $('v108Inputs').querySelectorAll('input[data-field]')){
      if(input.value.trim())patch[input.dataset.field]=input.value.trim();
    }
@@ -1612,12 +1615,12 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    if(kind==='shopify'&&patch.domain)patch.domain=patch.domain.toLowerCase().replace(/^https?:\/\//,'').replace(/\/+$/,'');
    const autoStorefront=kind==='shopify'&&!patch.storefront_access_token&&$('v108Inputs').dataset.storefrontAuto==='true';
    if(kind==='shopify'&&!patch.storefront_access_token&&!autoStorefront){$('v108Feedback').textContent='首次接入需要 Storefront API 令牌，请自动查询或手动填写。';return;}
-   if(kind==='shopify'&&!patch.whop_profile)patch.whop_profile='';
+   if(kind==='shopify'&&!patch.whop_profile){patch.whop_profile='';patch.enabled=false;}
    if(kind==='whop'&&(!patch.product_id||!patch.api_key||!patch.webhook_secret)){$('v108Feedback').textContent='请填写 API Key 和 Webhook Signing Secret，并选择产品。';return;}
    if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)||!patch.name){
      $('v108Feedback').textContent='请填写有效的内部编号和显示名称';v114Toast($('v108Feedback').textContent,'error');return;
    }
-   if(!confirm('确认新增已停用的 '+kind+' 账户 '+id+'？不会覆盖已有账户。'))return;
+   if(!confirm('确认新增 '+kind+' 账户 '+id+'（'+(patch.enabled?'启用':'停用')+'）？不会覆盖已有账户或自动开启正式付款。'))return;
    credentialSyncActive=true;$('v108Add').disabled=true;$('v108Feedback').textContent='正在安全创建…';
    try{
      const res=await fetch('/admin/credentials/upsert',{method:'POST',cache:'no-store',
