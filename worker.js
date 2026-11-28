@@ -2962,10 +2962,13 @@ export default {
            typeof body.patch.enabled!=='boolean'||Object.hasOwn(records||{},body.id))
           return reply({error:'New store confirmation required'},409);
         const found=await discoverShopifyStore(body.patch,fetch,{internalToken:true,createToken:true});
-        if(found.status!==200||!found.internal_storefront_token)
-          return reply({error:'Storefront token not automatically available; fill it in the first-time setup form',reason:'STOREFRONT_TOKEN_MANUAL_REQUIRED',provider_http_status:found.result?.provider_http_status||null},422);
-        body.patch.storefront_access_token=found.internal_storefront_token;
-        storefrontStatus=found.result.storefront_status==='created'?'created':'reused_existing';
+        if(found.status===200&&found.internal_storefront_token){
+          body.patch.storefront_access_token=found.internal_storefront_token;
+          storefrontStatus=found.result.storefront_status==='created'?'created':'reused_existing';
+        }else{
+          // Missing Storefront token is a deferred onboarding step, never a verified checkout.
+          storefrontStatus='manual_required';
+        }
       }
       const result=await updateCredential(env,body);
       return reply({...result.result,...(storefrontStatus&&result.ok?{storefront_status:storefrontStatus}:{})},result.status);

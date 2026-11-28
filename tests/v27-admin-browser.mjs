@@ -104,7 +104,10 @@ try{
    return route.fulfill({json:{checks:[{key:'identity',state:'pass',detail:'已配置'},{key:'webhook',state:'manual',detail:'待验证'}],webhook_url:'https://worker.test/webhook/whop_01'}});
  });
  await page.locator('#v110Whop').getByRole('button',{name:'一键接入自检',exact:true}).click();
- await selfDialog.getByText(/1\/2 项通过/).waitFor();
+ await selfDialog.getByText(/1\/3 项通过/).waitFor();
+ assert.match(await selfDialog.textContent(),/Whop API 权限核对/);
+ assert.match(await selfDialog.textContent(),/Create plans/);
+ assert.match(await selfDialog.textContent(),/Charge payments/);
  assert.match(await selfDialog.textContent(),/Whop 账户一键自检/);
  assert.doesNotMatch(await selfDialog.textContent(),/Shopify 应用安装/);
  await selfDialog.getByRole('button',{name:'关闭',exact:true}).click();
@@ -118,6 +121,15 @@ try{
  assert.equal(await page.locator('#v108WhopBinding').isVisible(),true);
  assert.equal(await page.locator('#v108ShopifyDiscover').isVisible(),true);
  assert.equal(await page.locator('#v108Inputs input[data-field="storefront_access_token"]').getAttribute('type'),'password');
+ const optionalToken=page.locator('#v108Inputs input[data-field="storefront_access_token"]');
+ assert.equal(await optionalToken.isVisible(),true);
+ assert.equal(await optionalToken.evaluate(el=>el.required),false);
+ await optionalToken.fill('fixture-storefront-token');
+ await page.locator('#v108Inputs input[data-field="domain"]').fill('fixture.myshopify.com');
+ assert.equal(await optionalToken.inputValue(),'fixture-storefront-token');
+ // Clear synthetic draft before switching account types; the UI protects unsaved credentials.
+ await optionalToken.fill('');
+ await page.locator('#v108Inputs input[data-field="domain"]').fill('');
  await page.getByRole('button',{name:'+ 添加 Whop',exact:true}).click();
  assert.equal(await page.locator('#v108Kind').inputValue(),'whop');
  assert.equal(await page.locator('#v108Inputs input[data-field="account_id"]').isVisible(),false);
