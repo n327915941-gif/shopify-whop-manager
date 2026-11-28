@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {discoverShopifyStore} from '../shopify-store-discovery.js';
+const body={domain:'example.myshopify.com',client_id:'id',client_secret:'fixture-secret'};
+let calls=0;
+const mock=async(url,opt)=>{calls++;assert.equal(opt.redirect,'error');assert.ok(url.startsWith('https://example.myshopify.com/admin/'));if(calls===1){assert.equal(JSON.parse(opt.body).grant_type,'client_credentials');return Response.json({access_token:'fixture-token'});}assert.equal(opt.headers['X-Shopify-Access-Token'],'fixture-token');assert.match(JSON.parse(opt.body).query,/shop \{ name myshopifyDomain \}/);return Response.json({data:{shop:{name:'Example',myshopifyDomain:body.domain}}});};
+const found=await discoverShopifyStore(body,mock);
+assert.equal(found.status,200);assert.equal(found.result.shop.name,'Example');assert.equal(calls,2);
+assert.ok(!JSON.stringify(found).includes('fixture-'));
+assert.equal((await discoverShopifyStore({...body,domain:'evil.example'},mock)).status,400);
+assert.equal((await discoverShopifyStore(body,async()=>Response.json({error:body.client_secret},{status:401}))).status,401);
+console.log('PASS Shopify identity: read-only query, fixed origin, no credential response');

@@ -1,5 +1,6 @@
 import {enhanceAdminHtml} from './admin-v27.js';
 import {discoverWhopAccount} from './whop-account-discovery.js';
+import {discoverShopifyStore} from './shopify-store-discovery.js';
 import {v26ParseCart,v26CartSnapshot} from './shopify-cart-readonly.js';
 import {managerAuth,verifyManagerSession} from './manager-auth.js';
 import {issueMerchantPreviewTicket,verifyMerchantPreviewTicket} from './merchant-preview-ticket.js';
@@ -2881,7 +2882,32 @@ export default {
       let body;
       try{const raw=await req.text();if(raw.length>1500)return reply({error:'Payload too large'},413);body=JSON.parse(raw);}
       catch{return reply({error:'Invalid JSON'},400);}
+      if(typeof body?.saved_id==='string'){
+        let records;
+        try{records=JSON.parse(env.WHOP_ACCOUNTS);}catch{return reply({error:'Stored configuration unavailable'},503);}
+        const id=body.saved_id;
+        if(!Object.hasOwn(records||{},id))return reply({error:'Account not found'},404);
+        const profile=records[id];
+        if(typeof profile.sandbox!=='boolean')return reply({error:'Explicit environment required'},400);
+        body={environment:profile.sandbox?'sandbox':'production',api_key:profile.api_key};
+      }
       const discovered=await discoverWhopAccount(body);
+      return reply(discovered.result,discovered.status);
+    }
+    if(u.pathname==='/admin/credentials/shopify-discover'&&req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
+      let body;
+      try{const raw=await req.text();if(raw.length>2500)return reply({error:'Payload too large'},413);body=JSON.parse(raw);}
+      catch{return reply({error:'Invalid JSON'},400);}
+      if(typeof body?.saved_id==='string'){
+        let records;
+        try{records=JSON.parse(env.SHOPIFY_STORES);}catch{return reply({error:'Stored configuration unavailable'},503);}
+        if(!Object.hasOwn(records||{},body.saved_id))return reply({error:'Store not found'},404);
+        const record=records[body.saved_id];
+        body={domain:record.domain,client_id:record.client_id,client_secret:record.client_secret};
+      }
+      const discovered=await discoverShopifyStore(body);
       return reply(discovered.result,discovered.status);
     }
     if (u.pathname === '/admin/credentials/upsert' && req.method==='POST') {

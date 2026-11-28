@@ -81,6 +81,8 @@ try{
  await page.getByRole('button',{name:'+ 添加店铺',exact:true}).click();
  assert.equal(await page.locator('#v108Kind').inputValue(),'shopify');
  assert.equal(await page.locator('#v108Inputs input[data-field="domain"]').isVisible(),true);
+ assert.equal(await page.locator('#v108WhopBinding').isVisible(),true);
+ assert.equal(await page.locator('#v108ShopifyDiscover').isVisible(),true);
  await page.getByRole('button',{name:'+ 添加 Whop',exact:true}).click();
  assert.equal(await page.locator('#v108Kind').inputValue(),'whop');
  assert.equal(await page.locator('#v108Inputs input[data-field="account_id"]').isVisible(),true);
@@ -100,6 +102,7 @@ try{
  assert.equal(await page.locator('#v108Inputs input[data-field="product_id"]').inputValue(),'');
  await page.locator('#v108Inputs input[data-field="api_key"]').fill('');
  await page.locator('#v108Name').fill('');
+ await page.locator('#v108Id').fill('');
  await page.unroute('**/admin/credentials/whop-discover');
  await sidebar.getByRole('button',{name:'密钥与备注',exact:true}).click();
  assert.equal(await page.locator('#v27secrets').isVisible(),true);
