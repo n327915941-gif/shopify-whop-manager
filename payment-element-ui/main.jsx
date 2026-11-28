@@ -60,6 +60,7 @@ function App(){
         setVerifiedAmountCents(null);
         setVerifiedIntent(null);
         setTokenSubmitted(event.data.payment_locked===true);
+        if(event.data.payment_locked!==true){submittedIntent.current=null;parentOwnsOutcome.current=false;}
         setStatus(event.data.payment_locked===true&&!parentOwnsOutcome.current?'Payment submitted; do not retry.':'');
         return;
       }
