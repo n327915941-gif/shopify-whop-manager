@@ -137,7 +137,7 @@ const el=(disabled=false)=>({disabled,isConnected:true});
 const fields=[el(),el(),el(true)];
 let banner=null,progressHidden=0,focused=0;
 const documentFixture={querySelectorAll:()=>fields,createElement:()=>({
- style:{},isConnected:false,setAttribute(){},replaceChildren(...children){this.children=children;},
+ style:{},isConnected:false,setAttribute(){},replaceChildren(...children){this.children=children;},append(...children){this.children.push(...children);},
  focus(){focused++;},scrollIntoView(){}})};
 const query=s=>s==='#checkout-payment-outcome'?banner:s==='#whop-card-brands'?{before(node){banner=node;node.isConnected=true;}}:null;
 const run=new Function('document','q','hideProgress','setStatus','setPaymentHint',
@@ -150,6 +150,7 @@ assert.equal(banner.children[0].textContent,'Payment unsuccessful');assert.equal
 ui.showPaymentOutcome('payment_failed',{decline_code:'insufficient_funds'});
 assert.equal(banner.children[0].textContent,'Insufficient funds');
 assert.match(banner.children[1].textContent,/sufficient funds/);
+assert.match(banner.children[2].textContent,/insufficient_funds/);
 ui.showPaymentOutcome('payment_failed',{decline_code:'suspected_fraud'});
 assert.equal(banner.children[0].textContent,'Payment unsuccessful');
 assert.match(V26_CLIENT_SCRIPT,/if\(\s*quoteOnly\s*\|\|\s*paymentAttemptLocked\s*\|\|\s*prepare\.disabled\s*\|\|\s*!lastQuote\?\.payment_reconciliation_ready\s*\)\s*return;/);

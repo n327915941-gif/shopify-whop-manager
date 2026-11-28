@@ -1245,7 +1245,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      label.textContent='运行环境';
      const select=document.createElement('select');
      select.id='v108Environment';
-     for(const [value,title] of [['sandbox','Sandbox 测试'],['production','正式账户']]){
+     for(const [value,title] of [['production','正式账户'],['sandbox','Sandbox 测试']]){
        const opt=document.createElement('option');opt.value=value;opt.textContent=title;select.append(opt);
      }
      label.append(select);root.append(label);v108Required(label,select);
@@ -1262,29 +1262,33 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const feedback=document.createElement('p');feedback.id='v108WhopDiscoveryStatus';feedback.setAttribute('role','status');
      const pickLabel=document.createElement('label');pickLabel.textContent='选择 Whop 产品';
      const pick=document.createElement('select');pick.id='v108WhopProductSelect';pickLabel.hidden=true;pickLabel.append(pick);
-     area.append(button,feedback,pickLabel);
+     const accountLabel=document.createElement('label');accountLabel.textContent='选择 Whop 商户';
+     const accountPick=document.createElement('select');accountPick.id='v108WhopAccountSelect';accountLabel.hidden=true;accountLabel.append(accountPick);
+     area.append(button,feedback,accountLabel,pickLabel);
      const webhookLabel=root.querySelector('input[data-field="webhook_secret"]').closest('label');
      (webhookLabel.nextElementSibling?.classList.contains('v135-help')?webhookLabel.nextElementSibling:webhookLabel).after(area);
      const advanced=document.createElement('details');advanced.id='v108WhopManual';advanced.style.gridColumn='1/-1';const summary=document.createElement('summary');summary.textContent='固定测试 Plan（可选）';advanced.append(summary);for(const input of [account,product]){const l=input.closest('label'),help=l.nextElementSibling;input.type='hidden';root.append(input);l.remove();if(help?.classList.contains('v135-help'))help.remove();}for(const input of [plan]){const l=input.closest('label'),help=l.nextElementSibling;advanced.append(l);if(help?.classList.contains('v135-help'))advanced.append(help);}root.append(advanced);
      let revision=0,discovered=false,autoName='',autoId='';
      const reset=()=>{
-       revision++;button.disabled=false;pick.replaceChildren();pickLabel.hidden=true;
+       revision++;button.disabled=false;pick.replaceChildren();pickLabel.hidden=true;accountPick.replaceChildren();accountLabel.hidden=true;
        if(discovered){account.value='';product.value='';plan.value='';discovered=false;}
        if($('v108Name').value===autoName)$('v108Name').value='';if($('v108Id').value===autoId)$('v108Id').value='';autoName='';autoId='';
        feedback.textContent='';account.readOnly=true;product.readOnly=true;
      };
      key.addEventListener('input',reset);select.addEventListener('change',reset);
      pick.addEventListener('change',()=>{product.value=pick.value;plan.value='';});
+     accountPick.addEventListener('change',()=>{revision++;button.disabled=false;account.value='';product.value='';plan.value='';pick.replaceChildren();pickLabel.hidden=true;if($('v108Name').value===autoName)$('v108Name').value='';autoName='';if(accountPick.value)button.click();});
      button.addEventListener('click',async()=>{
-       const apiKey=key.value.trim(),environment=select.value,token=getToken();
+       const apiKey=key.value.trim(),environment=select.value,token=getToken(),selectedAccount=accountPick.value;
        if(!apiKey){feedback.textContent='请先填写 Account API Key';return;}
        const current=++revision;
        button.disabled=true;feedback.textContent='正在读取 Whop 账户及产品…';
        const active=()=>current===revision&&button.isConnected&&!$('accounts').hidden&&token===getToken()&&apiKey===key.value.trim()&&environment===select.value;
        try{
-         const res=await fetch('/admin/credentials/whop-discover',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({environment,api_key:apiKey})});
+         const res=await fetch('/admin/credentials/whop-discover',{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({environment,api_key:apiKey,...(selectedAccount?{account_id:selectedAccount}:{})})});
          const data=await res.json();
          if(!active())return;
+         if(data.reason==='multiple_accounts_require_selection'&&Array.isArray(data.accounts)){account.value='';product.value='';plan.value='';pick.replaceChildren();pickLabel.hidden=true;accountPick.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='请选择商户';accountPick.append(blank);for(const a of data.accounts){const o=document.createElement('option');o.value=a.id;o.textContent=(a.title||a.id)+' · '+a.id;accountPick.append(o);}accountLabel.hidden=false;feedback.textContent='此密钥可访问多个商户，请选择正确商户。';return;}
          if(!res.ok||data.ok!==true){
            feedback.textContent='自动查询失败（HTTP '+res.status+'，'+(data.stage==='products'?'产品':'账户')+'；Whop HTTP '+(data.provider_http_status||'未返回')+'；'+({provider_http_error:'上游接口拒绝请求',account_identity_missing:'未找到可访问的账户',multiple_accounts_require_selection:'密钥可访问多个账户，暂需独立选择账户，未自动绑定',account_list_limit:'账户分页超出安全查询限制',invalid_json:'上游响应不是 JSON',timeout:'请求超时',network_or_redirect_error:'网络或重定向异常',upstream_redirect:'上游返回重定向（未转发密钥）',network_error:'网络连接异常',unexpected_response:'响应格式不匹配'}[data.reason]||'未知原因')+'）。检查环境、密钥和读取权限。';return;
          }
@@ -1657,31 +1661,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          }catch{notice.textContent='保存状态未知，请刷新核对后再操作。';v114Toast(notice.textContent,'warning');}
          finally{credentialSyncActive=false;updateSave();}
        });
-       const routingLabel=document.createElement('label');routingLabel.textContent='Checkout 自动跳转（Sandbox）';
-       const routingButton=document.createElement('button');routingButton.type='button';
-       const routingOn=store.fields?.whop_embed_test_enabled?.value===true;
-       const currentSandbox=whops.find(w=>w.id===current)?.fields?.sandbox?.value===true;
-       routingButton.textContent=routingOn?'已开启 · 点击关闭':'已关闭 · 点击开启';
-       routingButton.disabled=!v108Writable||(!currentSandbox&&!routingOn);
-       const routingNotice=document.createElement('span');routingNotice.className='v110muted';
-       routingNotice.textContent=currentSandbox?'仅控制沙盒前台跳转，不自动开启付款或建单。':'正式入口未发布，当前保留 Shopify 原生结账。';
-       routingButton.addEventListener('click',async()=>{
-         if(credentialSyncActive)return;
-         credentialSyncActive=true;routingButton.disabled=true;
-         try{
-           const res=await fetch('/admin/credentials/upsert',{method:'POST',cache:'no-store',
-             headers:{Authorization:'Bearer '+getToken(),'Content-Type':'application/json'},
-             body:JSON.stringify({kind:'shopify',id:store.id,confirm:store.id,patch:{whop_embed_test_enabled:!routingOn}})});
-           const body=await res.json();
-           if(res.ok&&body.success===true)await syncCredentialViews('shopify',store.id,body,message=>{routingNotice.textContent=message;$('v108Feedback').textContent=message;});
-           else{routingNotice.textContent=v111CloudflareError(body);v114Toast(routingNotice.textContent,'error');}
-         }catch{routingNotice.textContent='保存状态未知，请刷新核对后再操作。';}
-         finally{credentialSyncActive=false;routingButton.disabled=!v108Writable||(!currentSandbox&&!routingOn);}
-       });
        const associationCheck=document.createElement('button');associationCheck.type='button';associationCheck.textContent='关联账户检查';associationCheck.className='v108-onboarding-check';
        associationCheck.addEventListener('click',()=>runOnboarding(store.id,'association'));
-       const routingHeader=document.createElement('div');routingHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';routingHeader.append(routingLabel);if(document.body.dataset.v27Mode==='simple'){routingHeader.append(associationCheck);const complete=document.createElement('button');complete.type='button';complete.className='v108-onboarding-check';complete.textContent='完整接入自检';complete.addEventListener('click',()=>runCompleteOnboarding(store.id));routingHeader.append(complete);}
-       label.append(select);row.append(heading,currentText,label,save,notice,routingHeader,routingButton,routingNotice);
+       const routingHeader=document.createElement('div');routingHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';if(document.body.dataset.v27Mode==='simple'){routingHeader.append(associationCheck);const complete=document.createElement('button');complete.type='button';complete.className='v108-onboarding-check';complete.textContent='完整接入自检';complete.addEventListener('click',()=>runCompleteOnboarding(store.id));routingHeader.append(complete);}
+       label.append(select);row.append(heading,currentText,label,save,notice,routingHeader);
        linksOutput.append(row);
      }
      if(!linksOutput.children.length)linksOutput.textContent='暂无可关联的 Shopify 店铺';

@@ -28,8 +28,14 @@ export async function discoverWhopAccount(body,requestFetch=fetch){
       accountCursor=page.page_info.end_cursor;if(typeof accountCursor!=='string'||!accountCursor||accountCursors.has(accountCursor))return fail(502);accountCursors.add(accountCursor);
     }
     if(accountCursor){reason='account_list_limit';return fail(422);}
-    if(accounts.size!==1){reason=accounts.size?'multiple_accounts_require_selection':'account_identity_missing';return fail(422);}
-    const account=[...accounts.values()][0];
+    const requested=typeof body?.account_id==='string'?body.account_id:'';
+    if(requested&&!accounts.has(requested)){reason='account_identity_missing';return fail(422);}
+    if(!requested&&accounts.size!==1){
+      reason=accounts.size?'multiple_accounts_require_selection':'account_identity_missing';
+      if(!accounts.size)return fail(422);
+      return {status:422,result:{error:'Select an authorized Whop account',stage,reason,accounts:[...accounts.values()].map(a=>({id:a.id,title:String(a.title||a.name||'').slice(0,160)}))}};
+    }
+    const account=requested?accounts.get(requested):[...accounts.values()][0];
     if(!/^biz_[A-Za-z0-9]{1,100}$/.test(account?.id||'')){reason='account_identity_missing';return fail(502);}
     const safeTitle=x=>typeof x==='string'?x.slice(0,160):'';
     const products=new Map(),seen=new Set();
