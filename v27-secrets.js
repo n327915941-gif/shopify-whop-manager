@@ -184,6 +184,11 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   // Resolve the selected Whop plan server-side so a previous merchant's Plan
   // can never take precedence over the newly bound merchant.
   if(kind==='shopify' && Object.hasOwn(patch,'whop_profile')){
+    const unbound=patch.whop_profile==='';
+    if(unbound){
+      patch.enabled=false;patch.whop_embed_test_enabled=false;patch.whop_embed_test_plan_id='';
+      patch.enable_webhook_order_sync=false;patch.enable_order_import=false;
+    }else{
     const target=other[patch.whop_profile];
     if(!target)return {ok:false,status:400,
       result:{error:'Selected Whop profile does not exist'}};
@@ -201,6 +206,7 @@ export async function updateCredential(env,body,requestFetch=fetch) {
       patch.enable_order_import=false;
       if(target.sandbox!==true)patch.whop_embed_test_enabled=false;
     }
+    }
   }
   const next={...existing,[id]:{...(existing[id]||{}),...patch}};
   // Preserve all other accounts and secrets, and validate all associations.
@@ -209,7 +215,7 @@ export async function updateCredential(env,body,requestFetch=fetch) {
     const s=next[id];
     if(!/^[a-z0-9-]+\.myshopify\.com$/.test(s.domain||'') ||
       !validString(s.client_id)||!validString(s.client_secret)||
-      !Object.hasOwn(other,s.whop_profile)||typeof s.enabled!=='boolean')
+      !(Object.hasOwn(other,s.whop_profile)||(s.whop_profile===''&&s.enabled===false&&s.whop_embed_test_enabled!==true&&s.enable_order_import!==true&&s.enable_webhook_order_sync!==true))||typeof s.enabled!=='boolean')
       return {ok:false,status:400,result:{error:'Missing Shopify fields or invalid Whop association'}};
     for(const flag of ['enable_order_import','enable_webhook_order_sync'])
       if(Object.hasOwn(s,flag)&&typeof s[flag]!=='boolean')
