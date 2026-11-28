@@ -1304,6 +1304,20 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const title=document.createElement('strong');title.textContent=kind==='whop'&&c.key==='credentials'?'Whop 核心凭证':kind==='whop'&&c.key==='binding'?'Whop 账户启用状态':onboardingLabels[c.key]||c.key;
        const status=document.createElement('span');status.style.cssText='margin-left:8px;font-weight:650;color:'+((c.state==='pass'||c.state==='manual_confirmed')?'#167343':'#a35a12');status.textContent=statusNames[c.state]||'待确认';
        const detail=document.createElement('div');detail.style.cssText='font-size:12px;color:#536579;overflow-wrap:anywhere';detail.textContent=c.detail||'';item.append(title,status,detail);onboardingReport.append(item);
+       if(c.key==='storefront'&&c.state==='pending'){
+         const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px';
+         const repair=document.createElement('button');repair.type='button';repair.textContent='自动获取 Token';
+         const manual=document.createElement('details');const label=document.createElement('summary');label.textContent='手动配置 / 权限引导';manual.append(label);
+         const info=document.createElement('p');info.textContent='在 Shopify 应用设置中检查 Storefront API 权限：unauthenticated_read_product_listings、unauthenticated_write_checkouts（购物车）及需要的读取权限；安装更新后返回店铺账户配置填写 Storefront Token，再重新自检。';manual.append(info);
+         const feedback=document.createElement('div');feedback.setAttribute('role','status');feedback.style.cssText='font-size:12px;overflow-wrap:anywhere';
+         actions.append(repair,manual);item.append(actions,feedback);
+         repair.addEventListener('click',async()=>{if(!active()||!window.confirm('为当前店铺 '+id+' 自动获取或创建 Storefront Token 并保存？'))return;repair.disabled=true;feedback.textContent='正在获取、验证并保存…';try{
+           const response=await fetch('/admin/onboarding-storefront-token',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({store_id:id,confirm:id}),signal:AbortSignal.timeout(90000)});
+           const result=await response.json();if(!active())return;
+           if(!response.ok||!result.success){feedback.textContent='获取失败：'+(result.error||response.status)+' '+[result.stage,result.storefront_status,result.provider_http_status].filter(Boolean).join(' · ');manual.open=true;repair.disabled=false;return;}
+           feedback.textContent='令牌已验证，服务端已接受保存；正在重新自检。';await runOnboarding(id,kind);
+         }catch{if(active()){feedback.textContent='请求失败或超时，请先重新自检再重试。';repair.disabled=false;}}});
+       }
        if(c.key==='theme'){
          const guide=document.createElement('details');guide.style.marginTop='8px';
          const label=document.createElement('summary');label.textContent='操作引导';guide.append(label);
@@ -1313,7 +1327,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          if(/^[a-z0-9][a-z0-9-]*[.]myshopify[.]com$/.test(theme?.shop||'')){const link=document.createElement('a');link.href='https://'+theme.shop+'/admin/themes/current/editor?context=apps';link.target='_blank';link.rel='noopener noreferrer';link.textContent='前往主题编辑器';guide.append(link);}
          if(c.state==='unknown'){
            const msg=document.createElement('p');msg.textContent='自动检测无法确认时，可人工确认；记录保存于服务端，主题变更后重新检查。';guide.append(msg);
-           const box=document.createElement('input');box.type='checkbox';const checkLabel=document.createElement('label');checkLabel.append(box,document.createTextNode(' 我已确认当前发布主题中的 Storefront Manager 已开启并保存。'));guide.append(checkLabel);
+           const box=document.createElement('input');box.type='checkbox';const checkLabel=document.createElement('label');checkLabel.style.cssText='display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;line-height:1.5;margin:8px 0;text-align:left';box.style.cssText='width:16px;min-width:16px;height:16px;margin:2px 0 0;flex:0 0 16px';checkLabel.append(box,document.createTextNode(' 我已确认当前发布主题中的 Storefront Manager 已开启并保存。'));guide.append(checkLabel);
            const confirm=document.createElement('button');confirm.type='button';confirm.textContent='确认已启用';confirm.disabled=true;box.addEventListener('change',()=>{confirm.disabled=!box.checked;});guide.append(confirm);
            confirm.addEventListener('click',async()=>{if(!active()||!box.checked)return;confirm.disabled=true;try{const response=await fetch('/admin/theme-compatibility'+query,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({confirm:true}),signal:AbortSignal.timeout(60000)});const result=await response.json();if(!active())return;if(!response.ok||!result.success){msg.textContent='保存失败：'+(result.error||response.status);confirm.disabled=false;return;}msg.textContent='服务端已接受保存，请重新自检验证配置生效。';box.disabled=true;confirm.textContent='已提交确认';}catch{if(active()){msg.textContent='请求失败，请重新自检后重试。';confirm.disabled=false;}}});
          }
