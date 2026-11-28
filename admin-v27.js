@@ -377,6 +377,13 @@ body[data-v27-logged-in="true"] #managerUiSidebar{display:flex;flex-direction:co
 #managerUiSidebar #v125quickNav{position:static!important;display:grid!important;gap:4px!important;padding:0!important;margin:0!important;backdrop-filter:none!important;background:transparent!important;border:0!important}
 .manager-ui-footer{margin-top:auto;padding:12px 9px 2px;color:#71849c;border-top:1px solid #e1eaf4;font-size:11px}
 body[data-v27-logged-in="true"]{padding-left:238px}
+#managerUiSidebarToggle{display:none}
+body[data-v27-logged-in="true"] #managerUiSidebarToggle{display:inline-flex;align-items:center;gap:6px;margin:0 0 12px;padding:7px 11px;border:1px solid #cbdced;background:#fff;color:#245b97;border-radius:8px;font-size:12px;cursor:pointer}
+body[data-v27-logged-in="true"][data-manager-sidebar-collapsed="true"] #managerUiSidebar{display:none}
+body[data-v27-logged-in="true"][data-manager-sidebar-collapsed="true"]{padding-left:0}
+body[data-v27-logged-in="true"][data-manager-sidebar-collapsed="true"] main{max-width:none!important;width:100%;box-sizing:border-box}
+#managerUiSidebarToggle svg{width:16px;height:16px;flex:none}
+@media(min-width:901px) and (max-width:1200px){body[data-manager-sidebar-collapsed="true"] #v108AccountRegistry .v110columns{grid-template-columns:repeat(3,minmax(0,1fr))}body[data-manager-sidebar-collapsed="true"] #v108AccountRegistry .v110column:last-child{grid-column:auto}}
 #accounts [id]{scroll-margin-top:20px}
 #v109credentialWorkspace{padding:18px!important;border-color:var(--ui-border)!important}
 #v109credentialWorkspace [role=tablist]{gap:6px!important;background:#f1f6fd;border:1px solid #e0eaf5!important;padding:5px!important;border-radius:10px;margin-bottom:16px!important}
@@ -3172,6 +3179,12 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  }
  const footer=document.createElement('div');footer.className='manager-ui-footer';footer.textContent=professional?'专业调试 · 完整功能与 JSON 结果':'精简管理 · 账户与关联设置';sidebar.append(footer);
  main.before(sidebar);activate(first);
+ const sidebarToggle=document.createElement('button');sidebarToggle.type='button';sidebarToggle.id='managerUiSidebarToggle';sidebarToggle.setAttribute('aria-controls','managerUiSidebar');
+ const sidebarPreference='manager_sidebar_collapsed_v1';
+ let sidebarCollapsed=false;try{sidebarCollapsed=localStorage.getItem(sidebarPreference)==='true';}catch{}
+ const applySidebar=()=>{document.body.dataset.managerSidebarCollapsed=String(sidebarCollapsed);sidebarToggle.setAttribute('aria-expanded',String(!sidebarCollapsed));sidebarToggle.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>'+ (sidebarCollapsed?'展开侧边栏':'隐藏侧边栏');};
+ sidebarToggle.addEventListener('click',()=>{sidebarCollapsed=!sidebarCollapsed;applySidebar();try{localStorage.setItem(sidebarPreference,String(sidebarCollapsed));}catch{}});
+ main.prepend(sidebarToggle);applySidebar();
  if(professional){
    const allNav=navItem('全部功能','guide','all');
    viewAll.addEventListener('click',()=>{activate(allNav);selectWorkspace('all');window.scrollTo({top:0,behavior:'instant'});});
