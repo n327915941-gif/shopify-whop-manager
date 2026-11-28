@@ -98,3 +98,6 @@ console.log('PASS read-only Cloudflare diagnostics: HTTP/transport/JSON distinct
  assert.equal(checkoutReleaseState(profile,store,{...live,WHOP_PRODUCTION_RELEASES:'broken'}).production_checkout_enabled,true);
  assert.equal(checkoutReleaseState(profile,additional[1],{...live,WHOP_PRODUCTION_RELEASES:'broken'}).production_checkout_enabled,false);
  console.log('PASS independent multi-store release registry preserves original bindings, isolates disable and rejects mismatched identity');
+
+ for(const target of [store,...additional])assert.equal(checkoutReleaseState(profile,target,{...live,WHOP_PRODUCTION_ORDER_WRITE_ENABLED:'false'}).production_checkout_enabled,false);
+ console.log('PASS global production stop gate applies to every shop');
