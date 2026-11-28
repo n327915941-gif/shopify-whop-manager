@@ -1248,7 +1248,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          const data=await res.json();
          if(!active())return;
          if(!res.ok||data.ok!==true){
-           feedback.textContent='自动查询失败（HTTP '+res.status+'，'+(data.stage==='products'?'产品':'账户')+'；Whop HTTP '+(data.provider_http_status||'未返回')+'；'+({provider_http_error:'上游接口拒绝请求',account_identity_missing:'未找到可访问的账户',multiple_accounts_require_selection:'密钥可访问多个账户，暂需独立选择账户，未自动绑定',account_list_limit:'账户分页超出安全查询限制',invalid_json:'上游响应不是 JSON',timeout:'请求超时',network_or_redirect_error:'网络或重定向异常',unexpected_response:'响应格式不匹配'}[data.reason]||'未知原因')+'）。检查环境、密钥和读取权限。';return;
+           feedback.textContent='自动查询失败（HTTP '+res.status+'，'+(data.stage==='products'?'产品':'账户')+'；Whop HTTP '+(data.provider_http_status||'未返回')+'；'+({provider_http_error:'上游接口拒绝请求',account_identity_missing:'未找到可访问的账户',multiple_accounts_require_selection:'密钥可访问多个账户，暂需独立选择账户，未自动绑定',account_list_limit:'账户分页超出安全查询限制',invalid_json:'上游响应不是 JSON',timeout:'请求超时',network_or_redirect_error:'网络或重定向异常',upstream_redirect:'上游返回重定向（未转发密钥）',network_error:'网络连接异常',unexpected_response:'响应格式不匹配'}[data.reason]||'未知原因')+'）。检查环境、密钥和读取权限。';return;
          }
          discovered=true;account.value=data.account.id;account.readOnly=true;product.value='';plan.value='';
          if(!$('v108Name').value.trim())$('v108Name').value=autoName=data.account.title||data.account.id;
