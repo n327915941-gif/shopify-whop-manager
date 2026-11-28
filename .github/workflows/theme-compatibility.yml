@@ -1,5 +1,10 @@
 name: Theme compatibility checks
 on:
+  pull_request:
+    paths:
+      - 'extensions/storefront-extension/**'
+      - 'tests/theme-compatibility.mjs'
+      - '.github/workflows/theme-compatibility.yml'
   push:
     branches: [main]
     paths:
@@ -27,6 +32,7 @@ jobs:
           node tests/storefront-sandbox-entry.mjs
           node tests/v98-cart-wallet-visibility.mjs
       - name: Build theme app extension without releasing
+        if: github.event_name != 'pull_request'
         env:
           SHOPIFY_CLI_NO_ANALYTICS: '1'
           SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
