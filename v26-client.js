@@ -153,7 +153,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   paymentHint.setAttribute('role','status');
   paymentHint.textContent='';
   paymentHint.style.display='none';
-  payment?.before(paymentHint);
+  const hostedPaymentCard=q('#shopify-early-provider-card');
+  if(hostedPaymentCard)hostedPaymentCard.after(paymentHint);else payment?.before(paymentHint);
   const setStatus=(message,state='waiting')=>{
     if(paymentOutcomeVisible)message='';
     status.textContent=message;
@@ -177,6 +178,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   let autoShippingAttempt = '';
   let autoQuoteTimer = null;
   let lastAutoPreparedQuoteKey = null;
+  let intentPreparationInFlight=false;
+  let pendingIntentPreparation=false;
   let whopNode = q('.embed[data-initial-sandbox-preview="true"] .whop-checkout-embed');
   let whopLoader = null;
   let whopMountKey = whopNode ? 'sandbox-preview' : null;
@@ -848,7 +851,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       q('#v27-verified-discount')?.remove();setStatus('');setPaymentHint('');return;
     }
     window.dispatchEvent(new Event('shopify-dynamic-quote-invalidated'));
-    if(productionLive){lastQuote=null;lastAutoPreparedQuoteKey=null;}
+    if(productionLive){lastQuote=null;lastAutoPreparedQuoteKey=null;pendingIntentPreparation=false;}
     prepare.disabled=true;
     prepareInfo.textContent='Updating Shopify final amount automatically; checkout intent temporarily unavailable.';
     quoteSequence++;
@@ -1016,7 +1019,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         const verifiedKey=JSON.stringify({total:data.total_cents,
           buyer:{...fieldData(),...billingSnapshot()},shippingHandles:[...shippingHandles],
           discount:''});
-        if(lastAutoPreparedQuoteKey!==verifiedKey){
+        if(intentPreparationInFlight){pendingIntentPreparation=true;}
+        else if(lastAutoPreparedQuoteKey!==verifiedKey){
           lastAutoPreparedQuoteKey=verifiedKey;
           queueMicrotask(()=>{
             if(lastQuote===data && !prepare.disabled &&
@@ -1034,11 +1038,14 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   }
   prepare.addEventListener('click',async()=>{
     if(quoteOnly || paymentAttemptLocked || prepare.disabled || !lastQuote?.payment_reconciliation_ready)return;
+    if(intentPreparationInFlight){pendingIntentPreparation=true;return;}
     if(!billingComplete()){
       prepareInfo.textContent='Complete the separate billing address before continuing.';
       q('#billing-address-fields input:invalid')?.focus();return;
     }
+    intentPreparationInFlight=true;pendingIntentPreparation=false;
     prepare.disabled=true;
+    if(productionLive)setPaymentHint('Verifying the updated payment amount…');
     const preparedBillingRevision=billingRevision,preparedQuoteSequence=quoteSequence;
     prepareInfo.textContent='Saving verified checkout intent in Shopify (no Whop payment)...';
     try {
@@ -1054,7 +1061,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         return;
       }
       if(productionLive){
-        if(resp.ok&&result.ok===true&&result.production_payment_ready===true&&result.currency==='USD'&&result.amount_cents===lastQuote?.total_cents){
+        if(resp.ok&&result.ok===true&&result.production_payment_ready===true&&result.currency==='USD'&&result.amount_cents===lastQuote?.total_cents&&/^ci_[a-f0-9]{56}$/.test(result.intent_id||'')&&/^\d{10,12}\.[a-f0-9]{64}$/.test(result.quote_proof||'')){
           window.dispatchEvent(new CustomEvent('shopify-whop-token-plan-ready',{detail:{intent_id:result.intent_id,amount_cents:result.amount_cents,quote_proof:result.quote_proof}}));
         }else{
           const reason=typeof result.reason==='string'&&/^[A-Z][A-Z0-9_]{2,95}$/.test(result.reason)?result.reason:
@@ -1062,6 +1069,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
             result.amount_cents!==lastQuote?.total_cents?'QUOTE_AMOUNT_MISMATCH':'PAYMENT_READINESS_UNCONFIRMED';
           const stage=['intent','plan','readiness','release'].includes(result.stage)?result.stage:'preparation';
           setStatus('Secure payment not available for this quote. No payment has been attempted. Reference: '+stage+' / '+reason,'error');
+          setPaymentHint('Payment is unavailable for the updated amount. Reference: '+stage+' / '+reason,'error');
         }
         return;
       }
@@ -1094,9 +1102,20 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       }
     }catch{
       prepareInfo.textContent='Checkout intent state is uncertain. Do not retry payment; refresh status first.';
+      if(productionLive)setPaymentHint('Unable to verify the updated payment amount. No new payment was submitted. Refresh the checkout if the problem persists.','error');
     }finally{
+      intentPreparationInFlight=false;
       prepare.disabled=paymentAttemptLocked||!(lastQuote?.ready && lastQuote.payment_reconciliation_ready &&
-        lastQuote.total_estimated===false);
+        lastQuote.total_estimated===false && !(lastQuote.quote_blockers||[]).length);
+      // Only prepare the latest verified quote once the older preparation has settled.
+      // Never retry a charge, and never auto-repeat an uncertain unchanged intent.
+      if(productionLive&&pendingIntentPreparation&&!prepare.disabled&&billingComplete()&&!paymentAttemptLocked){
+        pendingIntentPreparation=false;
+        if(preparedQuoteSequence!==quoteSequence||preparedBillingRevision!==billingRevision){
+          lastAutoPreparedQuoteKey=JSON.stringify({total:lastQuote.total_cents,buyer:{...fieldData(),...billingSnapshot()},shippingHandles:[...shippingHandles],discount:''});
+          queueMicrotask(()=>{if(!prepare.disabled&&!intentPreparationInFlight&&!paymentAttemptLocked)prepare.click();});
+        }
+      }
       // If billing changed during an in-flight server write, the old response
       // was discarded. The new ci_ needs a fresh confirmation cycle.
       if(preparedBillingRevision!==billingRevision && billingComplete())
