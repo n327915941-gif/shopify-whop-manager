@@ -19,11 +19,12 @@ for(const mode of ['readonly','create','denied','ambiguous']){
    count++;
    if(count<=2){calls=count-1;return mock(url,opt);}
    if(count===3)return mode==='ambiguous'?Response.json({errors:[{message:'unknown'}]}):empty();
+   if(count===5){assert.equal(opt.headers['X-Shopify-Storefront-Access-Token'],fresh.accessToken);return Response.json({data:{shop:{name:'Example'},products:{nodes:[]}}});}
    assert.equal(count,4);assert.match(JSON.parse(opt.body).query,/storefrontAccessTokenCreate/);
    return mode==='denied'?Response.json({errors:[{message:'denied'}]}):Response.json({data:{storefrontAccessTokenCreate:{storefrontAccessToken:fresh,userErrors:[]}}});
  };
  const out=await discoverShopifyStore(body,simulate,{internalToken:true,createToken:mode!=='readonly'});
- assert.equal(count,['create','denied'].includes(mode)?4:3);
+ assert.equal(count,mode==='create'?5:mode==='denied'?4:3);
  assert.equal(out.internal_storefront_token,mode==='create'?fresh.accessToken:undefined);
  assert.ok(!JSON.stringify(out.result).includes(fresh.accessToken));
  if(mode==='create')assert.equal(out.result.storefront_status,'created');
@@ -69,3 +70,19 @@ const probeResult=await verifyStorefrontToken(body.domain,'fixture-secret',async
 });
 assert.equal(probeAttempts,2);assert.equal(probeResult.verified,true);
 console.log('PASS shared Storefront probe: redirect refusal, HTML and GraphQL failures, bounded retry');
+
+for(const mode of ['rejected','valid','uncertain']){
+ let count=0,creates=0;
+ const out=await discoverShopifyStore(body,async(url,opt)=>{
+   count++;
+   if(count===1)return Response.json({access_token:'fixture-admin'});
+   if(count===2)return Response.json({data:{shop:{name:'Example',myshopifyDomain:body.domain},currentAppInstallation:{id:'fixture',accessScopes:fresh.accessScopes}}});
+   if(count===3)return Response.json({data:{shop:{storefrontAccessTokens:{nodes:[{...fresh,accessToken:'old-fixture'}],pageInfo:{hasNextPage:false}}}}});
+   if(url.includes('/admin/')){creates++;assert.match(JSON.parse(opt.body).query,/storefrontAccessTokenCreate/);return Response.json({data:{storefrontAccessTokenCreate:{storefrontAccessToken:fresh,userErrors:[]}}});}
+   if(opt.headers['X-Shopify-Storefront-Access-Token']==='old-fixture'&&mode!=='valid')return Response.json({}, {status:mode==='rejected'?401:429});
+   return Response.json({data:{shop:{name:'Example'},products:{nodes:[]}}});
+ },{internalToken:true,createToken:true});
+ assert.equal(creates,mode==='rejected'?1:0);
+ assert.equal(out.internal_storefront_token,mode==='rejected'?fresh.accessToken:mode==='valid'?'old-fixture':undefined);
+}
+console.log('PASS rejected Storefront tokens replaced only with verified candidates; valid tokens preserved and uncertain outcomes not replaced');
