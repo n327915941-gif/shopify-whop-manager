@@ -71,3 +71,30 @@ assert.equal(updateFail.result.cloudflare_http_status,403);
 assert.equal(updateFail.result.update_outcome_unconfirmed,true);
 assert.equal(JSON.stringify(updateFail).includes(leak),false);
 console.log('PASS read-only Cloudflare diagnostics: HTTP/transport/JSON distinction, no secret exposure, no update on lookup failure');
+
+ // Additional shops use isolated bindings; synthetic settings only.
+ const live={...release};
+ const simulate=async(url,opts)=>{
+   if(opts.method==='GET')return Response.json({success:true,result:{bindings:[{name:'ADMIN_TOKEN',type:'secret_text'},...Object.entries(live).map(([name,text])=>({name,type:'plain_text',text}))]}});
+   const updates=JSON.parse(await opts.body.get('settings').text()).bindings;
+   assert.equal(updates.find(b=>b.name==='WHOP_PRODUCTION_RELEASE').type,'inherit');
+   assert.equal(updates.find(b=>b.name==='WHOP_PRODUCTION_ORDER_WRITE_ENABLED').type,'inherit');
+   for(const b of updates)if(b.type==='plain_text')live[b.name]=b.text;
+   return Response.json({success:true});
+ };
+ const additional=[2,3,4].map(n=>({...store,domain:'fixture-'+n+'.myshopify.com',whop_profile:'fixture-'+n}));
+ for(const target of additional){
+   const result=await configureProductionRelease({...env,...live},{store:target,profile,body:{...base,confirm:target.domain}},simulate);
+   assert.equal(result.status,200);
+ }
+ for(const target of [store,...additional])assert.equal(checkoutReleaseState(profile,target,live).production_checkout_enabled,true);
+ assert.equal(live.WHOP_PRODUCTION_RELEASE,release.WHOP_PRODUCTION_RELEASE);
+ assert.equal(live.WHOP_PRODUCTION_ORDER_WRITE_ENABLED,release.WHOP_PRODUCTION_ORDER_WRITE_ENABLED);
+ const target=additional[0];
+ assert.equal((await configureProductionRelease({...env,...live},{store:target,profile,body:{...base,confirm:target.domain,enabled:false}},simulate)).status,200);
+ assert.equal(checkoutReleaseState(profile,target,live).production_checkout_enabled,false);
+ for(const other of [store,...additional.slice(1)])assert.equal(checkoutReleaseState(profile,other,live).production_checkout_enabled,true);
+ assert.equal(checkoutReleaseState({...profile,account_id:'biz_other'},additional[1],live).production_checkout_enabled,false);
+ assert.equal(checkoutReleaseState(profile,store,{...live,WHOP_PRODUCTION_RELEASES:'broken'}).production_checkout_enabled,true);
+ assert.equal(checkoutReleaseState(profile,additional[1],{...live,WHOP_PRODUCTION_RELEASES:'broken'}).production_checkout_enabled,false);
+ console.log('PASS independent multi-store release registry preserves original bindings, isolates disable and rejects mismatched identity');
