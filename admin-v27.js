@@ -1324,7 +1324,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const item=document.createElement('div');item.style.cssText='padding:9px 0;border-bottom:1px solid #e5ebf3';
        const title=document.createElement('strong');title.textContent=kind==='whop'&&c.key==='api_permission_review'?'Whop API 权限核对':kind==='whop'&&c.key==='credentials'?'Whop 核心凭证':kind==='whop'&&c.key==='binding'?'Whop 账户启用状态':onboardingLabels[c.key]||c.key;
        const status=document.createElement('span');status.style.cssText='margin-left:8px;font-weight:650;color:'+((c.state==='pass'||c.state==='manual_confirmed')?'#167343':'#a35a12');status.textContent=statusNames[c.state]||'待确认';
-       const detail=document.createElement('div');detail.style.cssText='font-size:12px;color:#536579;overflow-wrap:anywhere';detail.textContent=c.detail||'';item.append(title,status,detail);onboardingReport.append(item);if(kind==='whop'&&c.key==='api_permission_review')item.append(whopPermissionGuide());
+       const detail=document.createElement('div');detail.style.cssText='font-size:12px;color:#536579;overflow-wrap:anywhere';detail.textContent=c.detail||'';item.append(title,status,detail);onboardingReport.append(item);if(kind==='whop'&&c.key==='api_permission_review')item.append(whopPermissionGuide());if(kind==='association'&&c.key==='environment'&&c.state!=='pass'){
+ const guide=document.createElement('p');guide.textContent='请检查当前店铺的 Whop 环境及启用状态。Production：前往正式付款开关，选择当前店铺 '+id+'，核对发布条件和授权后保存；返回重新自检。不会自动开启付款。';
+ const jump=document.createElement('button');jump.type='button';jump.textContent='前往正式付款开关';jump.addEventListener('click',()=>{onboardingDialog.close();document.getElementById('productionReleasePanel')?.scrollIntoView({behavior:'smooth',block:'start'});});item.append(guide,jump);
+ }
        if(kind==='shopify'&&['installation','scopes','storefront'].includes(c.key)&&c.state!=='pass'){
          const approval=document.createElement('div');approval.style.cssText='font-size:12px;line-height:1.6;margin-top:6px';
          const domain=theme?.shop;
@@ -1650,7 +1653,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      if(res.ok&&data.success===true){
        v108Draw();
        $('v108Id').value='';$('v108Name').value='';$('v108Note').value='';
-       await syncCredentialViews(kind,id,data,message=>{$('v108Feedback').textContent=message;});
+       await syncCredentialViews(kind,id,data,message=>{$('v108Feedback').textContent=message+(data.deployment_status==='unconfirmed'?'；店铺已保存，部署 Token 保存未确认，请在自检核对。':'')+(data.storefront_status==='manual_required'?'；Storefront Token 待自动修复，请在自检核对权限。':'');});
      }else{if(data.reason==='STOREFRONT_TOKEN_MANUAL_REQUIRED'&&kind==='shopify'){const input=$('v108Inputs').querySelector('input[data-field="storefront_access_token"]');if(input){input.closest('label').hidden=false;v108Required(input.closest('label'),input,false);const help=input.closest('label').nextElementSibling;if(help?.classList.contains('v135-help'))help.hidden=false;}$('v108Inputs').dataset.storefrontAuto='';$('v108StorefrontStatus').textContent='自动获取或创建失败，可留空保存，再通过一键自检补充。';}$('v108Feedback').textContent=v111CloudflareError(data);v114Toast($('v108Feedback').textContent,'error');}
    }catch{$('v108Feedback').textContent='保存状态未知，请先刷新账户清单，勿重复创建。';v114Toast($('v108Feedback').textContent,'warning');}
    finally{credentialSyncActive=false;$('v108Add').disabled=!v108Writable;}
