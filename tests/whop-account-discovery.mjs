@@ -5,7 +5,8 @@ const requests=[];
 const mock=async(url,opts)=>{
   requests.push([url,opts.method]);
   assert.equal(opts.headers.Authorization,'Bearer '+key);
-  assert.equal(opts.redirect,'error');
+  assert.equal(opts.redirect,'manual');
+  assert.equal(new URL(url).searchParams.get('first'),'50');
   if(url.includes('/accounts?'))return Response.json({data:[{id:'biz_123',title:'Example',secret:key}],page_info:{has_next_page:false}});
   const q=new URL(url).searchParams;
   assert.equal(q.get('account_id'),'biz_123');
@@ -24,3 +25,8 @@ console.log('PASS Whop account discovery: read-only, pagination, environment, pe
 
 const ambiguous=await discoverWhopAccount({environment:'production',api_key:key},async()=>Response.json({data:[{id:'biz_123'},{id:'biz_456'}],page_info:{has_next_page:false}}));
 assert.equal(ambiguous.status,422);assert.equal(ambiguous.result.reason,'multiple_accounts_require_selection');
+
+const redirected=await discoverWhopAccount({environment:'production',api_key:key},async()=>new Response(null,{status:307,headers:{Location:'https://example.com/'}}));
+assert.equal(redirected.status,502);assert.equal(redirected.result.reason,'upstream_redirect');assert.equal(redirected.result.provider_http_status,307);
+const offline=await discoverWhopAccount({environment:'production',api_key:key},async()=>{throw new TypeError('fetch failed');});
+assert.equal(offline.result.reason,'network_error');assert.equal(offline.result.provider_http_status,null);
