@@ -1053,7 +1053,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
             !resp.ok?'PREPARATION_HTTP_'+resp.status:
             result.amount_cents!==lastQuote?.total_cents?'QUOTE_AMOUNT_MISMATCH':'PAYMENT_READINESS_UNCONFIRMED';
           const stage=['intent','plan','readiness','release'].includes(result.stage)?result.stage:'preparation';
-          setStatus('Secure payment not available for this quote. No payment has been attempted. Reference: '+stage+' / '+reason,'error');
+          const providerStatus=Number.isInteger(result.provider_status)&&result.provider_status>=400&&result.provider_status<=599?' / Whop HTTP '+result.provider_status:'';
+          const providerCode=typeof result.provider_error_code==='string'&&/^[a-z][a-z0-9_-]{1,64}$/.test(result.provider_error_code)?' / '+result.provider_error_code:'';
+          setStatus('Secure payment not available for this quote. No payment has been attempted. Reference: '+stage+' / '+reason+providerStatus+providerCode+(result.locked_for_review===true?' / Review required; do not retry this checkout.':''),'error');
         }
         return;
       }
