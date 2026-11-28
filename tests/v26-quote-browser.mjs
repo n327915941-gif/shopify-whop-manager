@@ -105,13 +105,20 @@ try{
   assert.equal(await page.locator('#v26-shipping').count(),1,'Shipping widget was not mounted');
   assert.equal(await page.locator('#v26-apply').count(),0,'Discount button must remain hidden');
   assert.equal(await page.locator('input[placeholder="Discount code"]').count(),0);
+  assert.equal(await page.locator('#billing-same-as-shipping').isChecked(),true);
+  assert.equal(await page.locator('#billing-address-fields').isVisible(),false);
+  await page.locator('#billing-same-as-shipping').uncheck();
+  assert.equal(await page.locator('#billing-address-fields').isVisible(),true);
+  assert.equal(await page.locator('#billing-city').count(),1);
+  await page.locator('#billing-same-as-shipping').check();
+  assert.equal(await page.locator('#billing-address-fields').isVisible(),false);
   await page.locator('input[placeholder="Email"]').fill('test@example.org');
   await page.locator('input[placeholder="Last name"]').fill('Tester');
-  await page.locator('input[placeholder="Address"]').fill('123 Main Street');
-  await page.locator('input[placeholder="City"]').fill('Chicago');
-  await page.locator('select[aria-label="State"]').selectOption('IL');
-  await page.locator('input[placeholder="ZIP code"]').fill('60601');
-  await page.locator('input[placeholder="ZIP code"]').press('Tab');
+  await page.locator('input[autocomplete="address-line1"]').fill('123 Main Street');
+  await page.locator('input[autocomplete="address-level2"]').fill('Chicago');
+  await page.locator('select[autocomplete="address-level1"]').selectOption('IL');
+  await page.locator('input[autocomplete="postal-code"]').fill('60601');
+  await page.locator('input[autocomplete="postal-code"]').press('Tab');
   try {await page.getByText('Standard delivery').waitFor({timeout:10000});}
   catch(e){
     console.log('[QUOTE DIAGNOSTIC]',await page.evaluate(()=>({
