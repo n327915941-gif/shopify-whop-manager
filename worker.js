@@ -3644,6 +3644,28 @@ export default {
       return reply(saved.ok?{success:true,storefront_status:found.result.storefront_status,read_verified:true,note:'配置写入已接受，重新自检确认生效'}:saved.result,saved.status);
     }
     // Onboarding checks are read-only and support newly saved, disabled profiles.
+    // Store deployment credentials in dedicated encrypted Worker bindings, never SHOPIFY_STORES.
+    if(u.pathname==='/admin/shopify-deployment-token'&&['GET','POST'].includes(req.method)){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      const id=u.searchParams.get('id'),store=own(c.stores,id)?c.stores[id]:null;
+      if(!store)return reply({error:'Store not found'},404);
+      const app=String(store.client_id||'');
+      if(!/^[a-zA-Z0-9_-]{16,128}$/.test(app))return reply({error:'Invalid Shopify app identity'},400);
+      const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(app));
+      const name='SHOPIFY_DEPLOY_'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+      if(req.method==='GET')return reply({configured:typeof env[name]==='string'&&env[name].length>0,store_id:id,authorization_verified:false,publication_available:false});
+      if(!credentialWriteReady(env))return reply({error:'Secure credential writing unavailable'},503);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
+      let body;try{const raw=await req.text();if(raw.length>4096)return reply({error:'Payload too large'},413);body=JSON.parse(raw);}catch{return reply({error:'Invalid JSON'},400);}
+      const token=typeof body?.token==='string'?body.token.trim():'';
+      if(body?.confirm!==id||token.length<20||token.length>3000||/\s/.test(token))return reply({error:'Invalid token or confirmation'},400);
+      try{
+        const res=await fetch('https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/whop-to-shopify/secrets',{method:'PUT',redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+env.CLOUDFLARE_MANAGEMENT_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({name,type:'secret_text',text:token})});
+        const data=await res.json();
+        if(!res.ok||data?.success!==true)return reply({error:'Encrypted credential save failed',provider_http_status:res.status},502);
+        return reply({success:true,store_id:id,authorization_verified:false,publication_available:false});
+      }catch{return reply({error:'Encrypted credential save status unknown'},502);}
+    }
     if(u.pathname==='/admin/shopify-deployment-authorization'&&req.method==='GET'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
       const id=u.searchParams.get('id'),store=own(c.stores,id)?c.stores[id]:null;
