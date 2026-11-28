@@ -101,3 +101,19 @@ console.log('PASS read-only Cloudflare diagnostics: HTTP/transport/JSON distinct
 
  for(const target of [store,...additional])assert.equal(checkoutReleaseState(profile,target,{...live,WHOP_PRODUCTION_ORDER_WRITE_ENABLED:'false'}).production_checkout_enabled,false);
  console.log('PASS global production stop gate applies to every shop');
+
+ // Distinct merchant/product pairs, not merely multiple names for one account.
+ const independentStores=Array.from({length:6},(_,i)=>({domain:'independent-'+i+'.myshopify.com',enabled:true,whop_profile:'whop_independent_'+i}));
+ const independentProfiles=independentStores.map((_,i)=>({enabled:true,sandbox:false,account_id:'biz_Independent'+i,product_id:'prod_Independent'+i,webhook_secret:'fixture-'+i}));
+ const independentRelease={WHOP_PRODUCTION_ORDER_WRITE_ENABLED:'true',WHOP_PRODUCTION_RELEASES:JSON.stringify(Object.fromEntries(independentStores.map((s,i)=>[s.domain,{enabled:true,shop:s.domain,profile:s.whop_profile,account_id:independentProfiles[i].account_id,product_id:independentProfiles[i].product_id,approval_reference:'fixture-only',order_write_enabled:true}])))};
+ for(let i=0;i<independentStores.length;i++){
+   for(let j=0;j<independentProfiles.length;j++){
+     assert.equal(checkoutReleaseState(independentProfiles[j],independentStores[i],independentRelease).production_checkout_enabled,i===j);
+   }
+   const s=independentStores[i],p=independentProfiles[i];
+   assert.equal(checkoutReleaseState({...p,sandbox:true},s,independentRelease).production_checkout_enabled,false);
+   assert.equal(checkoutReleaseState({...p,product_id:'prod_Wrong'},s,independentRelease).production_checkout_enabled,false);
+   assert.equal(checkoutReleaseState(p,{...s,whop_profile:'whop_wrong'},independentRelease).production_checkout_enabled,false);
+   assert.equal(checkoutReleaseState(p,{...s,enabled:false},independentRelease).production_checkout_enabled,false);
+ }
+ console.log('PASS six distinct stores and merchant/product pairs: 36 cross-pair checks, wrong product/profile and environment rejected');
