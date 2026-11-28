@@ -3605,10 +3605,49 @@ export default {
         error: e.message
       },400);
     }
+    // Onboarding checks are read-only and support newly saved, disabled profiles.
+    if(u.pathname==='/admin/onboarding-selfcheck'&&req.method==='GET'){
+      const id=u.searchParams.get('id'),s=own(c.stores,id)?c.stores[id]:null;
+      if(!s)return reply({error:'Store not found'},404);
+      const w=c.whops[s.whop_profile],environment=checkoutEnvironment(w);
+      const checks=[];
+      const add=(key,state,detail)=>checks.push({key,state,detail});
+      const state=(value)=>value?'pass':'pending';
+      const five=[s.client_id,s.client_secret,s.domain,w?.api_key,w?.webhook_secret];
+      add('credentials',state(five.every(valid)),'Five onboarding credentials');
+      add('identity',state(/^biz_[A-Za-z0-9]+$/.test(w?.account_id||'')&&/^prod_[A-Za-z0-9]+$/.test(w?.product_id||'')),'Saved Whop account and product IDs');
+      const probe=async(fn)=>{try{return await fn();}catch{return null;}};
+      const storefront=async()=>{
+        if(!valid(s.storefront_access_token))return {missing:true};
+        const res=await fetch('https://'+s.domain+'/api/2026-10/graphql.json',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json','X-Shopify-Storefront-Access-Token':s.storefront_access_token},body:JSON.stringify({query:'query OnboardingStorefrontProbe { shop { name } products(first:1){nodes{id}} }'})});
+        const d=res.ok?await res.json():null;
+        return {http_status:res.status,verified:!!d?.data?.shop?.name&&Array.isArray(d?.data?.products?.nodes)&&!d.errors?.length};
+      };
+      const proxy=async()=>{
+        if(!s.enabled)return null;
+        const res=await fetch('https://'+s.domain+'/a/checkouts/proxy/diagnostic',{redirect:'manual',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json'}});
+        const d=res.ok&&res.headers.get('content-type')?.includes('application/json')?await res.json():null;
+        return {http_status:res.status,verified:d?.proxy_verified===true&&d.store===id&&d.shop===s.domain&&d.version===VERSION};
+      };
+      const [installation,whop,token,appProxy]=await Promise.all([probe(()=>installationTest(s)),probe(()=>test('whop',w)),probe(storefront),probe(proxy)]);
+      add('installation',installation?.installation_verified?'pass':'pending',installation?.installation_verified?'Installed application and shop identity verified':'Check installation and Client ID/Secret; HTTP '+(installation?.http_status||'unknown'));
+      const required=['read_products','read_orders','write_orders','write_draft_orders','write_app_proxy','read_themes'];
+      const scopes=installation?.installation_verified&&Array.isArray(installation.scopes)?installation.scopes:null;
+      const missing=scopes?required.filter(x=>!scopes.includes(x)&&!(x.startsWith('read_')&&scopes.includes('write_'+x.slice(5)))):null;
+      add('scopes',missing===null?'unknown':state(missing.length===0),missing===null?'Installed permissions unavailable':missing.length?'Missing: '+missing.join(', '):'Required permissions granted');
+      add('storefront',token?.verified?'pass':token?.missing?'pending':'unknown',token?.verified?'Storefront product query verified; cart writes not tested':token?.missing?'Storefront token missing':'Storefront read not verified; HTTP '+(token?.http_status||'unknown'));
+      add('whop',whop?.connected&&whop?.account_ownership_verified?'pass':'pending',whop?.connected&&whop?.account_ownership_verified?'Product and account ownership verified':'Check Whop environment, product and key; HTTP '+(whop?.http_status||'unknown'));
+      add('proxy',appProxy?.verified?'pass':'unknown',appProxy?.verified?'Signed App Proxy response verified':!s.enabled?'Enable store before testing signed App Proxy':'Check App Proxy /a/checkouts; HTTP '+(appProxy?.http_status||'unknown'));
+      add('binding',state(!!w&&s.enabled===true&&w.enabled===true),s.enabled&&w?.enabled?'Store and linked Whop enabled':'Confirm association and enable both accounts');
+      const route=checkoutRouteReadiness(s,w,env);
+      add('environment',environment==='sandbox'?state(route.sandboxExecutionReady):environment==='production'?state(route.productionCheckoutEnabled):'pending',environment==='sandbox'?(route.blockers.join('; ')||'Sandbox execution settings ready'):environment==='production'?(route.productionCheckoutEnabled?'Production release configured; real payment not tested':'Production release not configured or prerequisites missing'):'Choose explicit Sandbox or Production account');
+      add('webhook',valid(w?.webhook_secret)?'manual':'pending',valid(w?.webhook_secret)?'Signing secret configured; verify endpoint, event subscription and successful signed delivery in Whop':'Configure signing secret');
+      return reply({read_only:true,store_id:id,environment,checked_at:new Date().toISOString(),checks,webhook_url:u.origin+'/webhook/'+encodeURIComponent(s.whop_profile),payment_attempted:false,order_created:false});
+    }
     // Read-only published storefront compatibility snapshot. No theme API writes.
     if(u.pathname==='/admin/theme-compatibility' && req.method==='GET'){
       const storeId=u.searchParams.get('id'),store=own(c.stores,storeId)?c.stores[storeId]:null;
-      if(!store?.enabled)return reply({error:'Store unavailable'},404);
+      if(!store)return reply({error:'Store unavailable'},404);
       const inspect=async path=>{
         try{
           const res=await fetch('https://'+store.domain+path,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(10000),headers:{Accept:'text/html'}});

@@ -14,6 +14,7 @@ check('whop-account-discovery.js');
 await import('../tests/whop-account-discovery.mjs');
 check('shopify-store-discovery.js');
 await import('../tests/shopify-store-discovery.mjs');
+await import('../tests/onboarding-selfcheck.mjs');
 if(worker.indexOf("u.pathname==='/proxy/address-suggestions'")<0||
    worker.indexOf("u.pathname==='/proxy/address-suggestions'")>worker.indexOf("if (req.method !== 'GET')")||
    !worker.includes("https://photon.komoot.io/api/")||!worker.includes("ADDRESS_LOOKUP_LIMITER.limit"))
