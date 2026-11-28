@@ -1723,7 +1723,7 @@ render = function(items,kind) {
 ` + '</script>'
 );
 // V12.1.0 Shopify App Proxy 签名验证
-async function proxyCheck(u,env) {
+async function proxyCheck(u,env,{diagnosticOnly=false}={}) {
   const q = u.searchParams;
   for (
     const k of [
@@ -1760,7 +1760,7 @@ async function proxyCheck(u,env) {
     },503);
   }
   const entry = Object.entries(c.stores).find(
-    ([,s]) => s.enabled && s.domain === shop
+    ([,s]) => (s.enabled || diagnosticOnly) && s.domain === shop
   );
   if (!entry) {
     return reply({
@@ -1813,6 +1813,7 @@ async function proxyCheck(u,env) {
       shop: s.domain
     }
   );
+  if(diagnosticOnly&&(!s.enabled||!c.whops[s.whop_profile]))return reply({status:'ok',version:VERSION,proxy_verified:true,store:id,shop:s.domain,diagnostic_only:true,payment_enabled:false,automatic_order_sync:false,production_checkout_enabled:false,sandbox_checkout_ready:false});
   const routing=checkoutRouteReadiness(s,c.whops[s.whop_profile],env);
   // V12.1.0 新增只读诊断返回值
   return reply({
@@ -3499,7 +3500,7 @@ export default {
         u.searchParams.has('signature')
       )
     ) {
-      return proxyCheck(u,env);
+      return proxyCheck(u,env,{diagnosticOnly:req.method==='GET'&&u.pathname==='/proxy/diagnostic'});
     }
     // US ZIP city/state suggestion; the upstream service receives ZIP only.
     if(u.pathname==='/proxy/zip' && req.method==='GET') {
@@ -3724,7 +3725,6 @@ export default {
         return verifyStorefrontToken(s.domain,s.storefront_access_token);
       };
       const proxy=async()=>{
-        if(!s.enabled)return null;
         const res=await fetch('https://'+s.domain+'/a/checkouts/proxy/diagnostic',{redirect:'manual',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json'}});
         const d=res.ok&&res.headers.get('content-type')?.includes('application/json')?await res.json():null;
         return {http_status:res.status,verified:d?.proxy_verified===true&&d.store===id&&d.shop===s.domain&&d.version===VERSION};
@@ -3737,7 +3737,7 @@ export default {
       add('scopes',missing===null?'unknown':state(missing.length===0),missing===null?'Installed permissions unavailable':missing.length?'Missing: '+missing.join(', '):'Required permissions granted');
       add('storefront',token?.verified?'pass':token?.missing?'pending':'unknown',token?.verified?'Storefront product query verified; cart writes not tested':token?.missing?'Storefront token missing':'Storefront read not verified; HTTP '+(token?.provider_http_status||'unknown')+' · '+(token?.reason||'unknown'));
       add('whop',whop?.connected&&whop?.account_ownership_verified?'pass':'pending',whop?.connected&&whop?.account_ownership_verified?'Product and account ownership verified':'Check Whop environment, product and key; HTTP '+(whop?.http_status||'unknown'));
-      add('proxy',appProxy?.verified?'pass':'unknown',appProxy?.verified?'Signed App Proxy response verified':!s.enabled?'Enable store before testing signed App Proxy':'Check App Proxy /a/checkouts; HTTP '+(appProxy?.http_status||'unknown'));
+      add('proxy',appProxy?.verified?'pass':'unknown',appProxy?.verified?'Signed App Proxy response verified independently of Whop':'Check App Proxy /a/checkouts; HTTP '+(appProxy?.http_status||'unknown'));
       add('binding',state(!!w&&s.enabled===true&&w.enabled===true),s.enabled&&w?.enabled?'Store and linked Whop enabled':'Confirm association and enable both accounts');
       const route=checkoutRouteReadiness(s,w,env);
       add('environment',environment==='sandbox'?state(route.sandboxExecutionReady):environment==='production'?state(route.productionCheckoutEnabled):'pending',environment==='sandbox'?(route.blockers.join('; ')||'Sandbox execution settings ready'):environment==='production'?(route.productionCheckoutEnabled?'Production release configured; real payment not tested':'Production release not configured or prerequisites missing'):'Choose explicit Sandbox or Production account');
@@ -3790,7 +3790,9 @@ export default {
                   body:JSON.stringify({query})});
                 return {http_status:r.status,body:r.ok?await r.json():null};
               };
-              const scopes=await query('query{currentAppInstallation{accessScopes{handle}}}');
+              const scopes=await query('query{currentAppInstallation{accessScopes{handle} app{apiKey handle}}}');
+              const installedApp=scopes.body?.data?.currentAppInstallation?.app;
+              const appHandle=installedApp?.apiKey===store.client_id&&/^[a-z0-9][a-z0-9-]*$/i.test(installedApp?.handle||'')?installedApp.handle:null;
               const handles=scopes.body?.data?.currentAppInstallation?.accessScopes;
               if(!Array.isArray(handles))themeCheck={status:'scope_check_unavailable',http_status:scopes.http_status};
               else if(!handles.some(x=>x.handle==='read_themes'||x.handle==='write_themes'))
@@ -3823,6 +3825,11 @@ export default {
                         const blocks=Object.values(parsed.current.blocks||{});
                         // Only identify the app by an explicitly configured extension URI, never by a generic block handle.
                         const uri=store.storefront_manager_embed_type;
+                        if(appHandle){
+                          const prefix='shopify://apps/'+appHandle+'/blocks/app-embed/';
+                          const matches=blocks.filter(b=>typeof b?.type==='string'&&b.type.startsWith(prefix)&&/^[a-f0-9-]{16,64}$/i.test(b.type.slice(prefix.length)));
+                          if(matches.length===1)embedState=matches[0].disabled===true||matches[0].settings?.enabled===false?'pending':'pass';
+                        }
                         if(typeof uri==='string'&&/^shopify:\/\/apps\/[^/]+\/blocks\/app-embed\/[a-f0-9-]+$/i.test(uri)){
                           const matched=blocks.filter(b=>b?.type===uri);
                           if(matched.length===1)embedState=matched[0].disabled===true||matched[0].settings?.enabled===false?'pending':matched[0].disabled===false?'pass':'unknown';

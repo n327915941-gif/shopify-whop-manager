@@ -22,6 +22,7 @@ try{
      return Response.json(denied?{errors:[{message:'denied'}]}:{data:{shop:{name:'Fixture'},products:{nodes:[]}}});
    }
    if(u.endsWith('/products/prod_Test123'))return Response.json({id:whop.product_id,account:{id:whop.account_id}});
+   if(u.endsWith('/a/checkouts/proxy/diagnostic'))return Response.json({proxy_verified:false},{status:401});
    throw Error('Unexpected upstream request '+u);
  };
  const unauthorized=await worker.fetch(new Request(url),env);
@@ -45,7 +46,7 @@ try{
  assert.equal(status.installation,'pass');assert.equal(status.scopes,'pass');assert.equal(status.whop,'pass');assert.equal(status.storefront,'pass');
  assert.equal(status.proxy,'unknown');assert.equal(status.binding,'pending');assert.equal(status.environment,'pending');assert.equal(status.webhook,'manual');
  assert.equal(result.read_only,true);assert.equal(result.payment_attempted,false);assert.equal(result.order_created,false);
- assert.ok(!calls.some(x=>x.includes('/proxy/')));
+ assert.ok(calls.some(x=>x.endsWith('/a/checkouts/proxy/diagnostic')));
  for(const secret of [shop.client_secret,shop.storefront_access_token,whop.api_key,whop.webhook_secret,'fixture-admin-access'])assert.ok(!JSON.stringify(result).includes(secret));
  denied=true;assert.equal((await check()).checks.find(x=>x.key==='storefront').state,'unknown');
  console.log('PASS onboarding self-check: authenticated, disabled store supported, no false completion, secrets redacted, read-only');
