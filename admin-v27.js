@@ -1308,7 +1308,13 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px';
          const repair=document.createElement('button');repair.type='button';repair.textContent='自动获取 Token';
          const manual=document.createElement('details');const label=document.createElement('summary');label.textContent='手动配置 / 权限引导';manual.append(label);
-         const info=document.createElement('p');info.textContent='在 Shopify 应用设置中检查 Storefront API 权限：unauthenticated_read_product_listings、unauthenticated_write_checkouts（购物车）及需要的读取权限；安装更新后返回店铺账户配置填写 Storefront Token，再重新自检。';manual.append(info);
+         const info=document.createElement('p');info.textContent='打开 Shopify Dev Dashboard，选择 new-Whop Checkout → Versions → Access scopes。保留原有权限，将下方权限追加至 scopes。发布新版本后，按 Shopify 提示批准权限，再返回自动获取 Token。';manual.append(info);
+         const scopes='unauthenticated_read_product_listings,unauthenticated_write_checkouts';
+         const scopeText=document.createElement('code');scopeText.textContent=scopes;scopeText.style.cssText='display:block;overflow-wrap:anywhere;white-space:normal;margin:8px 0';manual.append(scopeText);
+         const copy=document.createElement('button');copy.type='button';copy.textContent='复制权限';copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(scopes);copy.textContent='已复制';}catch{copy.textContent='复制失败，请手动复制';}});manual.append(copy);
+         for(const [label,url] of [['前往 Shopify 应用权限设置','https://dev.shopify.com/dashboard'],['查看官方 Storefront API 权限说明','https://shopify.dev/docs/api/usage/access-scopes#unauthenticated-access-scopes']]){
+           const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=label;link.style.cssText='display:block;margin:8px 0;overflow-wrap:anywhere';manual.append(link);
+         }
          const feedback=document.createElement('div');feedback.setAttribute('role','status');feedback.style.cssText='font-size:12px;overflow-wrap:anywhere';
          actions.append(repair,manual);item.append(actions,feedback);
          repair.addEventListener('click',async()=>{if(!active()||!window.confirm('为当前店铺 '+id+' 自动获取或创建 Storefront Token 并保存？'))return;repair.disabled=true;feedback.textContent='正在获取、验证并保存…';try{
