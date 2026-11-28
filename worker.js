@@ -3684,7 +3684,17 @@ export default {
       if(!token)return reply({ok:false,reason:'GITHUB_DEPLOY_TOKEN_MISSING',read_only:true},503);
       const base='https://api.github.com/repos/n327915941-gif/shopify-whop-manager';
       const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','User-Agent':'Shopify-Whop-Manager','X-GitHub-Api-Version':'2022-11-28'};
-      const check=async path=>{try{const res=await fetch(base+path,{headers,redirect:'error',signal:AbortSignal.timeout(10000)});return {ok:res.ok,http_status:res.status};}catch{return {ok:false,http_status:null};}};
+      const check=async path=>{
+        for(let attempt=0;attempt<2;attempt++){
+          try{
+            const res=await fetch(base+path,{headers,redirect:'manual',signal:AbortSignal.timeout(18000)});
+            if(res.body)await res.body.cancel().catch(()=>{});
+            return {ok:res.ok,http_status:res.status,reason:res.ok?'OK':res.status===401?'GITHUB_TOKEN_INVALID':res.status===403?'GITHUB_PERMISSION_DENIED':res.status===404?'GITHUB_REPOSITORY_OR_PERMISSION_NOT_FOUND':res.status>=300&&res.status<400?'GITHUB_UNEXPECTED_REDIRECT':'GITHUB_HTTP_ERROR'};
+          }catch(e){
+            if(attempt===1)return {ok:false,http_status:null,reason:['TimeoutError','AbortError'].includes(e?.name)?'GITHUB_REQUEST_TIMEOUT':'GITHUB_NETWORK_ERROR'};
+          }
+        }
+      };
       const [actions,secrets]=await Promise.all([check('/actions/workflows?per_page=1'),check('/actions/secrets/public-key')]);
       return reply({ok:actions.ok&&secrets.ok,read_only:true,store_id:id,actions_read:actions,secrets_public_key_read:secrets,write_permissions_verified:false,publication_available:false});
     }
