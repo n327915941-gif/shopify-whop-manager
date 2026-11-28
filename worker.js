@@ -151,7 +151,7 @@ function config(env) {
       domains.has(s.domain) ||
       !valid(s.client_id) ||
       !valid(s.client_secret) ||
-      !own(whops, s.whop_profile) ||
+      (s.whop_profile === '' ? (s.enabled !== false || s.enable_order_import === true || s.enable_webhook_order_sync === true || s.whop_embed_test_enabled === true) : !own(whops, s.whop_profile)) ||
       typeof s.enabled !== 'boolean'
     ) {
       throw Error('Invalid Shopify profile: ' + id);
@@ -3676,7 +3676,7 @@ export default {
       const route=checkoutRouteReadiness(s,w,env);
       add('environment',environment==='sandbox'?state(route.sandboxExecutionReady):environment==='production'?state(route.productionCheckoutEnabled):'pending',environment==='sandbox'?(route.blockers.join('; ')||'Sandbox execution settings ready'):environment==='production'?(route.productionCheckoutEnabled?'Production release configured; real payment not tested':'Production release not configured or prerequisites missing'):'Choose explicit Sandbox or Production account');
       add('webhook',valid(w?.webhook_secret)?'manual':'pending',valid(w?.webhook_secret)?'Signing secret configured; verify endpoint, event subscription and successful signed delivery in Whop':'Configure signing secret');
-      return reply({read_only:true,store_id:id,environment,checked_at:new Date().toISOString(),checks,webhook_url:u.origin+'/webhook/'+encodeURIComponent(s.whop_profile),payment_attempted:false,order_created:false});
+      return reply({read_only:true,store_id:id,environment,checked_at:new Date().toISOString(),checks,webhook_url:w?u.origin+'/webhook/'+encodeURIComponent(s.whop_profile):null,payment_attempted:false,order_created:false});
     }
     // Read-only published storefront compatibility snapshot. No theme API writes.
     if(u.pathname==='/admin/theme-compatibility' && ['GET','POST'].includes(req.method)){
