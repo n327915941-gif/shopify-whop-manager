@@ -1,0 +1,29 @@
+name: Payment Receipt Diagnostics Regression
+on:
+  pull_request:
+    paths:
+      - 'sandbox-variant-webhook-receipt.js'
+      - 'checkout-environment.js'
+      - 'tests/sandbox-variant-webhook-receipt.mjs'
+      - '.github/workflows/payment-receipt-diagnostics.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'sandbox-variant-webhook-receipt.js'
+      - 'checkout-environment.js'
+      - 'tests/sandbox-variant-webhook-receipt.mjs'
+      - '.github/workflows/payment-receipt-diagnostics.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  receipt-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check sandbox-variant-webhook-receipt.js
+      - run: node tests/sandbox-variant-webhook-receipt.mjs

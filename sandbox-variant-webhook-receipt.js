@@ -41,12 +41,29 @@ async function processVariantWebhookReceipt({config,profileId,paymentId,accountI
       whopApiBase(profile,environment)+'/payments/'+encodeURIComponent(paymentId),{
         method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers
       });
-    if(!paymentResponse.ok)return fail('SANDBOX_WEBHOOK_PAYMENT_READ_FAILED');
+    const diagnostic=(reason,details={})=>({...fail(reason),...(diagnosticOnly?{read_only:true,environment,http_status:paymentResponse.status,...details}:{})});
+    if(!paymentResponse.ok)return diagnostic('SANDBOX_WEBHOOK_PAYMENT_READ_FAILED');
     const payment=await paymentResponse.json();
-    if(payment.id!==paymentId||payment.account_id!==profile.account_id||
-       payment.status!=='paid'||payment.substatus!=='succeeded'||
-       !/^plan_[A-Za-z0-9]+$/.test(String(payment.variant_id||'')))
-      return fail('SANDBOX_WEBHOOK_PAYMENT_NOT_VERIFIED');
+    const checks={
+      payment_id_matched:payment?.id===paymentId,
+      account_matched:payment?.account_id===profile.account_id,
+      payment_status_paid:payment?.status==='paid',
+      payment_substatus_succeeded:payment?.substatus==='succeeded',
+      variant_id_valid:/^plan_[A-Za-z0-9]+$/.test(String(payment?.variant_id||''))
+    };
+    if(Object.values(checks).some(value=>!value)){
+      // Only allow known provider statuses/codes; never return raw provider payloads.
+      const allowed=(value,values)=>values.includes(value)?value:null;
+      const identity=checks.payment_id_matched&&checks.account_matched;
+      const details={checks,failure_reasons:Object.keys(checks).filter(key=>!checks[key])};
+      if(identity){
+        details.status=allowed(payment.status,['open','pending','paid','void','uncollectible','draft','canceled','cancelled','failed','incomplete','processing']);
+        details.substatus=allowed(payment.substatus,['succeeded','failed','pending','processing','canceled','cancelled','requires_action','requires_payment_method','requires_confirmation','incomplete','initiated','created','past_due','retrying']);
+        details.paid_at_present=payment.paid_at!=null;
+        details.decline_code=allowed(payment.decline_code,['insufficient_funds','expired_card','invalid_card_number','invalid_cvc','invalid_cvc_or_expiration','card_not_supported','generic_decline','card_declined_by_issuer','bank_declined','contact_issuer','processing_error','authentication_required']);
+      }
+      return diagnostic('SANDBOX_WEBHOOK_PAYMENT_NOT_VERIFIED',details);
+    }
     const variantResponse=await fetcher(
       whopApiBase(profile,environment)+'/variants/'+encodeURIComponent(payment.variant_id),{
         method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers
