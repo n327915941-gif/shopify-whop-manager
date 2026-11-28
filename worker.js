@@ -1,7 +1,7 @@
 import {shopifyVerification} from './shopify-deployment-verification.js';
 import {enhanceAdminHtml} from './admin-v27.js';
 import {discoverWhopAccount} from './whop-account-discovery.js';
-import {discoverShopifyStore,verifyStorefrontToken} from './shopify-store-discovery.js';
+import {discoverShopifyStore,verifyStorefrontToken,verifyStorefrontCart} from './shopify-store-discovery.js';
 import {v26ParseCart,v26CartSnapshot} from './shopify-cart-readonly.js';
 import {managerAuth,verifyManagerSession} from './manager-auth.js';
 import {issueMerchantPreviewTicket,verifyMerchantPreviewTicket} from './merchant-preview-ticket.js';
@@ -3686,8 +3686,9 @@ export default {
       const store=own(c.stores,id)?c.stores[id]:null;
       if(!store)return reply({error:'Store not found'},404);
       if(valid(store.storefront_access_token)){
-        const current=await verifyStorefrontToken(store.domain,store.storefront_access_token);
-        if(current.verified)return reply({success:true,storefront_status:'existing_verified',read_verified:true});
+        let current=await verifyStorefrontToken(store.domain,store.storefront_access_token);
+        if(current.verified)current=await verifyStorefrontCart(store.domain,store.storefront_access_token);
+        if(current.verified)return reply({success:true,storefront_status:'existing_verified',read_verified:true,cart_verified:true});
         if(![401,403].includes(current.provider_http_status))return reply({error:'Current token verification inconclusive; no replacement attempted',...current},409);
       }
       const found=await discoverShopifyStore(store,fetch,{internalToken:true,createToken:true});
@@ -3695,8 +3696,10 @@ export default {
       if(found.status!==200||!token)return reply({error:'无法自动获取 Storefront Token；请检查应用 Storefront API 权限，或手动配置。',stage:found.result?.stage||null,storefront_status:found.result?.storefront_status||null,provider_http_status:found.result?.provider_http_status||null,reason:found.result?.reason||null,missing_storefront_scopes:found.result?.missing_storefront_scopes||[]},422);
       const verification=await verifyStorefrontToken(store.domain,token);
       if(!verification.verified)return reply({error:'Storefront Token 未通过读取验证',...verification},verification.provider_http_status===null?502:422);
+      const cartVerification=await verifyStorefrontCart(store.domain,token);
+      if(!cartVerification.verified)return reply({error:'Storefront cart API verification failed',...cartVerification},422);
       const saved=await updateCredential(env,{kind:'shopify',id,confirm:id,patch:{storefront_access_token:token}});
-      return reply(saved.ok?{success:true,storefront_status:found.result.storefront_status,read_verified:true,note:'配置写入已接受，重新自检确认生效'}:saved.result,saved.status);
+      return reply(saved.ok?{success:true,storefront_status:found.result.storefront_status,read_verified:true,cart_verified:true,note:'配置写入已接受，重新自检确认生效'}:saved.result,saved.status);
     }
     // Onboarding checks are read-only and support newly saved, disabled profiles.
     // Store deployment credentials in dedicated encrypted Worker bindings, never SHOPIFY_STORES.
