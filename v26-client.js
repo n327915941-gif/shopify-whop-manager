@@ -304,7 +304,15 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   // Synchronize the existing Shopify checkout contact/address fields with
   // the Whop hosted-card iframe. No PII in iframe URLs, storage or logs.
   const whopFrame=q('#shopify-early-provider-card iframe');
-  const whopFrameOrigin='https://whop-payment-element-preview.n327915941.workers.dev';
+  // The server supplies the trusted HTTPS origin; never derive trust from an incoming message.
+  const whopFrameOrigin=(()=>{
+    try{
+      const configured=q('#shopify-early-provider-card')?.dataset.paymentComponentOrigin;
+      if(!configured)return null;
+      const origin=new URL(configured),frame=new URL(whopFrame?.getAttribute('src')||'');
+      return origin.protocol==='https:'&&origin.origin===configured&&frame.origin===configured?configured:null;
+    }catch{return null;}
+  })();
   const billingFromShipping=()=>{
     const f=fieldData();
     const clean=k=>String(f[k]||'').trim().slice(0,250);
@@ -319,14 +327,14 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   };
   let lastSentBuyerDetails=null;
   const sendWhopBilling=(force=false)=>{
-    if(quoteOnly||!whopFrame?.contentWindow)return;
+    if(quoteOnly||!whopFrameOrigin||!whopFrame?.contentWindow)return;
     const message={kind:'shopify-whop-buyer-details-v1',buyer:billingFromShipping(),billingSameAsShipping:sameBilling?.checked!==false};
     const serialized=JSON.stringify(message);
     if(force!==true&&serialized===lastSentBuyerDetails)return;
     whopFrame.contentWindow.postMessage(message,whopFrameOrigin);
     lastSentBuyerDetails=serialized;
   };
-  if(whopFrame){
+  if(whopFrame&&whopFrameOrigin){
     window.addEventListener('message',event=>{
       if(event.origin!==whopFrameOrigin||event.source!==whopFrame.contentWindow||
          event.data?.kind!=='whop-card-layout-height-v1')return;
@@ -352,7 +360,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   // Optional explicit Sandbox token-payment channel. Only enabled by the
   // Worker after global + exact-store opt-in; no browser flag can enable
   // the server charge by itself.
-  if(!quoteOnly && whopFrame && (q('#shopify-early-provider-card')?.dataset.sandboxTokenPayEnabled==='true'||q('#shopify-early-provider-card')?.dataset.productionTokenPayEnabled==='true')){
+  if(!quoteOnly && whopFrame && whopFrameOrigin && (q('#shopify-early-provider-card')?.dataset.sandboxTokenPayEnabled==='true'||q('#shopify-early-provider-card')?.dataset.productionTokenPayEnabled==='true')){
     let verifiedTokenPlan=null;
     const productionToken=q('#shopify-early-provider-card')?.dataset.productionTokenPayEnabled==='true';
     let tokenAttempted=false;
