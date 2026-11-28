@@ -100,3 +100,18 @@ for(const status of [200,401,403,429]){
  assert.ok(!JSON.stringify(result).includes('fixture-cart-id'));
 }
 console.log('PASS isolated cart probe authenticates cartCreate and never exposes cart identifier');
+
+for(const mode of ['complete','partial','unknown_scope','readonly']){
+ let count=0,creates=0;
+ const out=await discoverShopifyStore(body,async(url,opt)=>{
+   count++;
+   if(count===1)return Response.json({access_token:'fixture-admin'});
+   if(count===2)return Response.json({data:{shop:{name:'Example',myshopifyDomain:body.domain},...(mode==='unknown_scope'?{}:{currentAppInstallation:{id:'fixture',accessScopes:fresh.accessScopes}})}});
+   if(count===3)return Response.json({data:{shop:{storefrontAccessTokens:{nodes:[{accessToken:'incompatible-fixture',accessScopes:[]}],pageInfo:{hasNextPage:mode==='partial'}}}}});
+   if(url.includes('/admin/')){creates++;assert.match(JSON.parse(opt.body).query,/storefrontAccessTokenCreate/);return Response.json({data:{storefrontAccessTokenCreate:{storefrontAccessToken:fresh,userErrors:[]}}});}
+   return Response.json({data:{shop:{name:'Example'},products:{nodes:[]}}});
+ },{internalToken:true,createToken:mode!=='readonly'});
+ assert.equal(creates,mode==='complete'?1:0);
+ assert.equal(out.internal_storefront_token,mode==='complete'?fresh.accessToken:undefined);
+}
+console.log('PASS incompatible complete token inventory repairs only with confirmed scopes and explicit save');

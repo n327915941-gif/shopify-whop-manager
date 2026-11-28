@@ -13,7 +13,23 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   const initialTotal=q('.grand span:last-child')?.textContent;
   // Read the published storefront header without importing arbitrary theme JS or CSS
   // into the payment document. Rebuild only approved navigation and branding nodes.
+  // Title discovery is independent of the optional reconstructed header.
+  const publishShopName=name=>{
+    name=String(name||'').trim().slice(0,160);
+    if(!name)return;
+    document.title='Checkout · '+name;
+    if(window.parent!==window)window.parent.postMessage({kind:'native-checkout-shop-name-v1',name},location.origin);
+  };
   const themeHeader=q('header.top');
+  if(!themeHeader)void (async()=>{
+    try{
+      const response=await fetch('/',{credentials:'same-origin',redirect:'error',cache:'no-cache',signal:AbortSignal.timeout(6000)});
+      if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))return;
+      const markup=await response.text();if(markup.length>3000000)return;
+      const template=document.createElement('template');template.innerHTML=markup;
+      publishShopName(template.content.querySelector('meta[property="og:site_name"]')?.content||template.content.querySelector('header img[class*="logo"]')?.alt);
+    }catch{}
+  })();
   if(themeHeader){
     q('.v27-steps')?.remove();
     const enhanceHeader=async()=>{
@@ -26,6 +42,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         template.innerHTML=markup;
         const doc=template.content;
         const header=doc.querySelector('.shopify-section-group-header-group header,header.header,header.site-header,#shopify-section-header header,header[role="banner"],header');
+        publishShopName(doc.querySelector('meta[property="og:site_name"]')?.content);
         if(!header||header.closest('main'))return;
         const safeUrl=(value,asset=false)=>{
           try{
@@ -47,6 +64,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           seen.add(href);links.push({href,label});if(links.length>=10)break;
         }
         if(!logoSrc&&!shopName&&!links.length)return;
+        if(shopName)publishShopName(shopName);
         const create=(tag,text,parent)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(parent)parent.append(el);return el;};
         const row=create('div',null);row.className='checkout-theme-header-row';
         const icons={
@@ -152,7 +170,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   paymentHint.setAttribute('role','status');
   paymentHint.textContent='';
   paymentHint.style.display='none';
-  payment?.before(paymentHint);
+  const hostedPaymentCard=q('#shopify-early-provider-card');
+  if(hostedPaymentCard)hostedPaymentCard.after(paymentHint);else payment?.before(paymentHint);
   const setStatus=(message,state='waiting')=>{
     if(paymentOutcomeVisible)message='';
     status.textContent=message;
@@ -176,6 +195,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   let autoShippingAttempt = '';
   let autoQuoteTimer = null;
   let lastAutoPreparedQuoteKey = null;
+  let intentPreparationInFlight=false;
+  let pendingIntentPreparation=false;
   let whopNode = q('.embed[data-initial-sandbox-preview="true"] .whop-checkout-embed');
   let whopLoader = null;
   let whopMountKey = whopNode ? 'sandbox-preview' : null;
@@ -300,7 +321,15 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   // Synchronize the existing Shopify checkout contact/address fields with
   // the Whop hosted-card iframe. No PII in iframe URLs, storage or logs.
   const whopFrame=q('#shopify-early-provider-card iframe');
-  const whopFrameOrigin='https://whop-payment-element-preview.n327915941.workers.dev';
+  // The server supplies the trusted HTTPS origin; never derive trust from an incoming message.
+  const whopFrameOrigin=(()=>{
+    try{
+      const configured=q('#shopify-early-provider-card')?.dataset.paymentComponentOrigin;
+      if(!configured)return null;
+      const origin=new URL(configured),frame=new URL(whopFrame?.getAttribute('src')||'');
+      return origin.protocol==='https:'&&origin.origin===configured&&frame.origin===configured?configured:null;
+    }catch{return null;}
+  })();
   const billingFromShipping=()=>{
     const f=fieldData();
     const clean=k=>String(f[k]||'').trim().slice(0,250);
@@ -313,22 +342,23 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         postalCode:clean('zip'),country:'US'}:explicitBilling(),
       phone:clean('phone')};
   };
-  const sendWhopBilling=()=>{
-    if(quoteOnly||!whopFrame?.contentWindow)return;
-    whopFrame.contentWindow.postMessage({
-      kind:'shopify-whop-buyer-details-v1',
-      buyer:billingFromShipping(),
-      billingSameAsShipping:sameBilling?.checked!==false
-    },whopFrameOrigin);
+  let lastSentBuyerDetails=null;
+  const sendWhopBilling=(force=false)=>{
+    if(quoteOnly||!whopFrameOrigin||!whopFrame?.contentWindow)return;
+    const message={kind:'shopify-whop-buyer-details-v1',buyer:billingFromShipping(),billingSameAsShipping:sameBilling?.checked!==false};
+    const serialized=JSON.stringify(message);
+    if(force!==true&&serialized===lastSentBuyerDetails)return;
+    whopFrame.contentWindow.postMessage(message,whopFrameOrigin);
+    lastSentBuyerDetails=serialized;
   };
-  if(whopFrame){
+  if(whopFrame&&whopFrameOrigin){
     window.addEventListener('message',event=>{
       if(event.origin!==whopFrameOrigin||event.source!==whopFrame.contentWindow||
          event.data?.kind!=='whop-card-layout-height-v1')return;
       const h=event.data.height;
       if(Number.isSafeInteger(h)&&h>=80&&h<=1000)whopFrame.style.height=h+'px';
     });
-    whopFrame.addEventListener('load',sendWhopBilling);
+    whopFrame.addEventListener('load',()=>sendWhopBilling(true));
     document.addEventListener('input',event=>{
       if(event.target?.matches('input,select'))sendWhopBilling();
     },true);
@@ -339,7 +369,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if(event.origin!==whopFrameOrigin||
          event.source!==whopFrame.contentWindow||
          event.data?.kind!=='whop-card-details-ready-v1')return;
-      sendWhopBilling();
+      sendWhopBilling(true);
     });
   }
 
@@ -347,7 +377,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   // Optional explicit Sandbox token-payment channel. Only enabled by the
   // Worker after global + exact-store opt-in; no browser flag can enable
   // the server charge by itself.
-  if(!quoteOnly && whopFrame && (q('#shopify-early-provider-card')?.dataset.sandboxTokenPayEnabled==='true'||q('#shopify-early-provider-card')?.dataset.productionTokenPayEnabled==='true')){
+  if(!quoteOnly && whopFrame && whopFrameOrigin && (q('#shopify-early-provider-card')?.dataset.sandboxTokenPayEnabled==='true'||q('#shopify-early-provider-card')?.dataset.productionTokenPayEnabled==='true')){
     let verifiedTokenPlan=null;
     const productionToken=q('#shopify-early-provider-card')?.dataset.productionTokenPayEnabled==='true';
     let tokenAttempted=false;
@@ -639,10 +669,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       // A submitted token locks this page against a second charge, even
       // after an address edit creates another ci_. Manual reconciliation
       // or a fresh page is required instead of silent retry.
+      sendWhopBilling();
       messageFrame({kind:'shopify-whop-verified-amount-v1',
         intent_id:d.intent_id,amount_cents:d.amount_cents,
         payment_locked:tokenAttempted});
-      sendWhopBilling();
       if(!tokenAttempted){setStatus('');setPaymentHint('');}
     });
     window.addEventListener('message',event=>{
@@ -846,7 +876,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       q('#v27-verified-discount')?.remove();setStatus('');setPaymentHint('');return;
     }
     window.dispatchEvent(new Event('shopify-dynamic-quote-invalidated'));
-    if(productionLive){lastQuote=null;lastAutoPreparedQuoteKey=null;}
+    if(productionLive){lastQuote=null;lastAutoPreparedQuoteKey=null;pendingIntentPreparation=false;}
     prepare.disabled=true;
     prepareInfo.textContent='Updating Shopify final amount automatically; checkout intent temporarily unavailable.';
     quoteSequence++;
@@ -984,8 +1014,11 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   async function quote() {
     if (busy) {pendingQuote=true;return;}
     const f = fieldData();
+    sendWhopBilling();
     if (!complete(f)) {
-      setStatus('Enter email, shipping address, city, state and ZIP to calculate shipping.','error');
+      const missing=[['email',f.email.includes('@')],['last name',f.lastName],['street address',f.address1],['city',f.city],['state',f.provinceCode],['ZIP code',f.zip.length>=3]].filter(x=>!x[1]).map(x=>x[0]);
+      setStatus('Complete delivery details: '+missing.join(', ')+'.','error');
+      if(productionLive)setPaymentHint('Complete delivery details: '+missing.join(', ')+'.','error');
       // Auto-requote must never steal focus while customers are typing.
       return;
     }
@@ -1014,7 +1047,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         const verifiedKey=JSON.stringify({total:data.total_cents,
           buyer:{...fieldData(),...billingSnapshot()},shippingHandles:[...shippingHandles],
           discount:''});
-        if(lastAutoPreparedQuoteKey!==verifiedKey){
+        if(intentPreparationInFlight){pendingIntentPreparation=true;}
+        else if(lastAutoPreparedQuoteKey!==verifiedKey){
           lastAutoPreparedQuoteKey=verifiedKey;
           queueMicrotask(()=>{
             if(lastQuote===data && !prepare.disabled &&
@@ -1032,11 +1066,14 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   }
   prepare.addEventListener('click',async()=>{
     if(quoteOnly || paymentAttemptLocked || prepare.disabled || !lastQuote?.payment_reconciliation_ready)return;
+    if(intentPreparationInFlight){pendingIntentPreparation=true;return;}
     if(!billingComplete()){
       prepareInfo.textContent='Complete the separate billing address before continuing.';
       q('#billing-address-fields input:invalid')?.focus();return;
     }
+    intentPreparationInFlight=true;pendingIntentPreparation=false;
     prepare.disabled=true;
+    if(productionLive)setPaymentHint('Verifying the updated payment amount…');
     const preparedBillingRevision=billingRevision,preparedQuoteSequence=quoteSequence;
     prepareInfo.textContent='Saving verified checkout intent in Shopify (no Whop payment)...';
     try {
@@ -1052,7 +1089,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         return;
       }
       if(productionLive){
-        if(resp.ok&&result.ok===true&&result.production_payment_ready===true&&result.currency==='USD'&&result.amount_cents===lastQuote?.total_cents){
+        if(resp.ok&&result.ok===true&&result.production_payment_ready===true&&result.currency==='USD'&&result.amount_cents===lastQuote?.total_cents&&/^ci_[a-f0-9]{56}$/.test(result.intent_id||'')&&/^\d{10,12}\.[a-f0-9]{64}$/.test(result.quote_proof||'')){
           window.dispatchEvent(new CustomEvent('shopify-whop-token-plan-ready',{detail:{intent_id:result.intent_id,amount_cents:result.amount_cents,quote_proof:result.quote_proof}}));
         }else{
           const reason=typeof result.reason==='string'&&/^[A-Z][A-Z0-9_]{2,95}$/.test(result.reason)?result.reason:
@@ -1060,6 +1097,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
             result.amount_cents!==lastQuote?.total_cents?'QUOTE_AMOUNT_MISMATCH':'PAYMENT_READINESS_UNCONFIRMED';
           const stage=['intent','plan','readiness','release'].includes(result.stage)?result.stage:'preparation';
           setStatus('Secure payment not available for this quote. No payment has been attempted. Reference: '+stage+' / '+reason,'error');
+          setPaymentHint('Payment is unavailable for the updated amount. Reference: '+stage+' / '+reason,'error');
         }
         return;
       }
@@ -1092,9 +1130,20 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       }
     }catch{
       prepareInfo.textContent='Checkout intent state is uncertain. Do not retry payment; refresh status first.';
+      if(productionLive)setPaymentHint('Unable to verify the updated payment amount. No new payment was submitted. Refresh the checkout if the problem persists.','error');
     }finally{
+      intentPreparationInFlight=false;
       prepare.disabled=paymentAttemptLocked||!(lastQuote?.ready && lastQuote.payment_reconciliation_ready &&
-        lastQuote.total_estimated===false);
+        lastQuote.total_estimated===false && !(lastQuote.quote_blockers||[]).length);
+      // Only prepare the latest verified quote once the older preparation has settled.
+      // Never retry a charge, and never auto-repeat an uncertain unchanged intent.
+      if(productionLive&&pendingIntentPreparation&&!prepare.disabled&&billingComplete()&&!paymentAttemptLocked){
+        pendingIntentPreparation=false;
+        if(preparedQuoteSequence!==quoteSequence||preparedBillingRevision!==billingRevision){
+          lastAutoPreparedQuoteKey=JSON.stringify({total:lastQuote.total_cents,buyer:{...fieldData(),...billingSnapshot()},shippingHandles:[...shippingHandles],discount:''});
+          queueMicrotask(()=>{if(!prepare.disabled&&!intentPreparationInFlight&&!paymentAttemptLocked)prepare.click();});
+        }
+      }
       // If billing changed during an in-flight server write, the old response
       // was discarded. The new ci_ needs a fresh confirmation cycle.
       if(preparedBillingRevision!==billingRevision && billingComplete())
@@ -1130,6 +1179,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         if(state && [...state.options].some(o=>o.value===data.state))
           state.value=data.state;
         zipHint.textContent='ZIP matched: '+data.city+', '+data.state+' (verify street address manually)';
+        sendWhopBilling();
         invalidateQuote();
         shippingHandles = [];
         methods.clear();
@@ -1191,6 +1241,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       state.value=a.state;zipInput.value=a.zip;zipLast=a.zip;
       if(unit&&a.unit&&!unit.value.trim())unit.value=a.unit;
       close();zipHint.textContent=entry.source?'Address suggested by map data; confirm street and ZIP.':'Address split from your entry; verify street and ZIP.';
+      sendWhopBilling();
       invalidateQuote();shippingHandles=[];methods.clear();scheduleAutoQuote();
     };
     const render=entries=>{

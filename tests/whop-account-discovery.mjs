@@ -30,3 +30,17 @@ const redirected=await discoverWhopAccount({environment:'production',api_key:key
 assert.equal(redirected.status,502);assert.equal(redirected.result.reason,'upstream_redirect');assert.equal(redirected.result.provider_http_status,307);
 const offline=await discoverWhopAccount({environment:'production',api_key:key},async()=>{throw new TypeError('fetch failed');});
 assert.equal(offline.result.reason,'network_error');assert.equal(offline.result.provider_http_status,null);
+
+const multi=async(url)=>{
+ if(url.includes('/accounts?'))return Response.json({data:[{id:'biz_123',title:'One',secret:key},{id:'biz_456',title:'Two'}],page_info:{has_next_page:false}});
+ assert.equal(new URL(url).searchParams.get('account_id'),'biz_456');
+ return Response.json({data:[{id:'prod_2',account:{id:'biz_456'}}],page_info:{has_next_page:false}});
+};
+const choices=await discoverWhopAccount({environment:'production',api_key:key},multi);
+assert.equal(choices.status,422);assert.equal(choices.result.accounts.length,2);assert.ok(!JSON.stringify(choices).includes(key));
+const chosen=await discoverWhopAccount({environment:'production',api_key:key,account_id:'biz_456'},multi);
+assert.equal(chosen.status,200);assert.equal(chosen.result.account.id,'biz_456');
+assert.equal(chosen.result.products[0].id,'prod_2');
+const deniedAccount=await discoverWhopAccount({environment:'production',api_key:key,account_id:'biz_999'},multi);
+assert.equal(deniedAccount.status,422);assert.equal(deniedAccount.result.reason,'account_identity_missing');
+console.log('PASS explicit merchant selection stays inside authorized inventory');
