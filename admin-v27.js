@@ -903,6 +903,25 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const advanced=['storefront_access_token','whop_embed_test_plan_id','embed_test_plan_id','variant_mapping','use_billing_as_shipping'].includes(field);
      (advanced?$('v101advancedFields'):fieldOutput).append(row);
    }
+   if(kind==='shopify'){
+     const card=document.createElement('div');card.id='v101DeploymentTokenCard';
+     card.style.cssText='padding:10px;border:1px solid #e2e8f0;background:white;border-radius:7px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0';
+     const title=document.createElement('strong');title.textContent='Shopify 部署 Access Token';
+     const desc=document.createElement('div');desc.style.cssText='font-size:12px;color:#475569;flex:1';desc.textContent='Service Account Token，用于应用及主题扩展发布。到期后可单独更新；不是 Storefront API Token。相同应用的店铺共享此部署凭证。';
+     const status=document.createElement('div');status.setAttribute('role','status');status.textContent='正在检查配置…';
+     const edit=document.createElement('button');edit.type='button';edit.textContent='更新此字段';
+     const input=document.createElement('input');input.type='password';input.autocomplete='off';input.maxLength=3000;input.placeholder='输入新的 Service Account Token';input.setAttribute('aria-label','新的 Shopify 部署 Access Token');input.hidden=true;
+     const save=document.createElement('button');save.type='button';save.textContent='安全保存';save.hidden=true;
+     const cancel=document.createElement('button');cancel.type='button';cancel.textContent='取消';cancel.hidden=true;
+     const session=getToken(),active=()=>card.isConnected&&!$('accounts').hidden&&accountSelect.value===chosen.id&&$('v27kind').value==='shopify'&&getToken()===session;
+     const url='/admin/shopify-deployment-token?id='+encodeURIComponent(chosen.id);
+     const read=async()=>{try{const response=await fetch(url,{cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+session},signal:AbortSignal.timeout(10000)});const data=await response.json();if(active())status.textContent=response.ok?(data.configured?'已配置（有效期及授权需另行验证）':'未配置'):'状态读取失败 HTTP '+response.status;}catch{if(active())status.textContent='无法确认配置状态';}};
+     const close=()=>{input.value='';input.hidden=save.hidden=cancel.hidden=true;edit.hidden=false;};
+     edit.addEventListener('click',()=>{if(!active())return;edit.hidden=true;input.hidden=save.hidden=cancel.hidden=false;input.focus();});
+     cancel.addEventListener('click',close);
+     save.addEventListener('click',async()=>{if(!active())return;const value=input.value.trim();if(value.length<20||value.length>3000||/\s/.test(value)){status.textContent='请输入有效的新部署 Token';return;}if(!window.confirm('确认更新 '+chosen.id+' 对应 Shopify 应用的部署 Token？同一应用共享此凭证，不会修改付款或 Storefront Token。'))return;save.disabled=true;try{const response=await fetch(url,{method:'POST',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+session,'Content-Type':'application/json'},body:JSON.stringify({confirm:chosen.id,token:value}),signal:AbortSignal.timeout(60000)});const data=await response.json();if(!active())return;if(response.ok&&data.success){close();status.textContent='保存请求已接受；请刷新状态并在自检验证发布授权。';}else status.textContent='保存未确认 HTTP '+response.status+'；请核对配置后再操作。';}catch{if(active())status.textContent='保存结果未知，请刷新状态确认，勿重复提交。';}finally{save.disabled=false;}});
+     card.append(title,desc,status,edit,input,save,cancel);fieldOutput.append(card);void read();
+   }
  }
  function updateAccountOptions(){
    const kind=$('v27kind').value;
