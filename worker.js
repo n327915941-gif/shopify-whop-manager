@@ -2925,17 +2925,17 @@ export default {
       if(body?.kind==='shopify'&&body.create===true&&body.auto_storefront===true&&body.patch&&
          typeof body.patch==='object'&&!Array.isArray(body.patch)&&!body.patch.storefront_access_token){
         // Reuse only the current application's uniquely suitable token on new
-        // store creation. No token generation, account overwrite or secret readback.
+        // store creation; create only after a successful empty inventory. No secret readback.
         let records;
         try{records=JSON.parse(env.SHOPIFY_STORES);}catch{return reply({error:'Stored configuration unavailable'},503);}
         if(!/^[A-Za-z0-9_-]{1,64}$/.test(body.id||'')||body.confirm!==body.id||
            body.patch.enabled!==false||Object.hasOwn(records||{},body.id))
           return reply({error:'New disabled store confirmation required'},409);
-        const found=await discoverShopifyStore(body.patch,fetch,{internalToken:true});
+        const found=await discoverShopifyStore(body.patch,fetch,{internalToken:true,createToken:true});
         if(found.status!==200||!found.internal_storefront_token)
           return reply({error:'Storefront token not automatically available; fill it in the first-time setup form',reason:'STOREFRONT_TOKEN_MANUAL_REQUIRED',provider_http_status:found.result?.provider_http_status||null},422);
         body.patch.storefront_access_token=found.internal_storefront_token;
-        storefrontStatus='reused_existing';
+        storefrontStatus=found.result.storefront_status==='created'?'created':'reused_existing';
       }
       const result=await updateCredential(env,body);
       return reply({...result.result,...(storefrontStatus&&result.ok?{storefront_status:storefrontStatus}:{})},result.status);
