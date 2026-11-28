@@ -189,7 +189,7 @@ function App(){
             intent_id:verifiedIntent,confirmation_token:token
           },allowedParentOrigin);
         }:null}
-        onProviderState={e=>{if(!tokenSubmitted)setStatus(e.complete&&!e.payable?'Complete delivery details to continue.':'');}}/>:
+        onProviderState={()=>{}}/>:
         <p role="status">Sandbox merchant configuration unavailable.</p>}
       {!settlement&&(!valid||status)&&<p role="status" className="status">{valid?status:'Payment fields unavailable.'}</p>}
       <p className="foot">Card fields are securely hosted by Whop. Payment submission becomes available only after the Shopify order total is confirmed.</p>
