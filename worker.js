@@ -3695,8 +3695,8 @@ export default {
           }
         }
       };
-      const [actions,secrets]=await Promise.all([check('/actions/workflows?per_page=1'),check('/actions/secrets/public-key')]);
-      return reply({ok:actions.ok&&secrets.ok,read_only:true,store_id:id,actions_read:actions,secrets_public_key_read:secrets,write_permissions_verified:false,publication_available:false});
+      const [actions,secrets,workflow]=await Promise.all([check('/actions/workflows?per_page=1'),check('/actions/secrets/public-key'),check('/actions/workflows/shopify-isolated-verify.yml')]);
+      return reply({ok:actions.ok&&secrets.ok,read_only:true,store_id:id,actions_read:actions,secrets_public_key_read:secrets,verification_workflow:workflow,write_permissions_verified:false,publication_available:false});
     }
     if(u.pathname==='/admin/onboarding-selfcheck'&&req.method==='GET'){
       const id=u.searchParams.get('id'),s=own(c.stores,id)?c.stores[id]:null;
