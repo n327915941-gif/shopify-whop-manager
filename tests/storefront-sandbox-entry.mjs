@@ -91,6 +91,9 @@ console.log('PASS Production merchant preview fragment, blocked storage, and bac
 const failed=simulation({production:true,diagnosticOk:false});
 assert.equal(failed.click().prevented,true);failed.finish();await flush();await flush();
 assert.equal(failed.navigations.length,0);assert.equal(failed.notices.length,1);
-assert.equal(failed.notices[0].children.length,1,'no native checkout fallback link');
+assert.equal(failed.notices[0].children.length,2,'error notice includes a cart recovery link');
+assert.equal(failed.notices[0].children[1].href,'/cart','recovery must return to cart, never native checkout');
+assert.equal(failed.notices[0].children[1].textContent,'Return to cart');
+assert.equal(failed.navigations.length,0,'no automatic navigation after failure');
 assert.equal(failed.click().prevented,true);await flush();
 console.log('PASS failed connection keeps cart and never routes to Shopify native checkout');
