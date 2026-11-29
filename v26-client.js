@@ -562,18 +562,18 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if(window.parent!==window&&new URLSearchParams(location.search).get('checkout_frame')==='1')back.target='_top';
       shell.replaceWith(root);root.focus();
     };
-    // Single prominent buyer-facing outcome. Restore editable details only
-    // when the exact provider payment reports a failure. Never unlock payment.
+    // Restore editable buyer details after an unresolved or unsuccessful outcome.
+    // The separate payment lock remains in force until verified non-collection.
     const showPaymentOutcome=(state,failure,retryAllowed=false)=>{
       hideProgress();
       paymentOutcomeVisible=true;
       setStatus('');setPaymentHint('');
-      if(state==='payment_failed')restoreBuyerFields();
+      if(['payment_failed','review_required','pending_timeout'].includes(state))restoreBuyerFields();
       const messages={
         payment_verified:['Payment successful','Your payment has been confirmed. Your order is being processed. Do not pay again.'],
         payment_failed:['Payment unsuccessful','Whop reported that this payment was unsuccessful. No order has been confirmed. You may edit your delivery and billing details. Contact the store to verify the payment before making another attempt.'],
-        review_required:['Payment needs review','We could not confirm the payment outcome. Please contact the store. Do not submit another payment.'],
-        pending_timeout:['Payment confirmation pending','Your payment may still be processing. Please contact the store to check its status. Do not pay again.']
+        review_required:['Payment needs review','We could not confirm the payment outcome. You may edit your delivery and billing details. Please contact the store before submitting another payment.'],
+        pending_timeout:['Payment confirmation pending','Your payment may still be processing. You may edit your details. Please contact the store to check its status before paying again.']
       };
       const declines={
         insufficient_funds:['Insufficient funds','Your card does not have sufficient funds for this purchase.'],
@@ -669,7 +669,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     };
     const messageFrame=data=>whopFrame.contentWindow?.postMessage(data,whopFrameOrigin);
     presentExistingPayment=()=>{
-      freezeBuyerFields();
+      restoreBuyerFields();
       showPaymentOutcome('review_required');
       messageFrame({kind:'shopify-whop-verified-amount-reset-v1',payment_locked:true});
     };

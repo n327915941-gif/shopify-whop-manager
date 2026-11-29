@@ -145,7 +145,11 @@
     }
     notice.replaceChildren();
     const message=document.createElement('p');message.textContent='Whop checkout is currently unavailable. Your cart is unchanged. No payment has been taken. Please refresh the page and try again later.';
-    notice.append(message);
+    const cartLink=document.createElement('a');
+    cartLink.href='/cart';
+    cartLink.textContent='Return to cart';
+    cartLink.style.cssText='display:inline-block;margin-top:10px;color:#155a91;text-decoration:underline';
+    notice.append(message,cartLink);
   }
   }
   function enableCheckoutPreview() {
