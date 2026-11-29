@@ -1403,7 +1403,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const status=document.createElement('span');status.style.cssText='margin-left:8px;font-weight:650;color:'+((c.state==='pass'||c.state==='manual_confirmed')?'#167343':'#a35a12');status.textContent=statusNames[c.state]||'待确认';
        const detail=document.createElement('div');detail.style.cssText='font-size:12px;color:#536579;overflow-wrap:anywhere';detail.textContent=c.detail||'';item.append(title,status,detail);onboardingReport.append(item);if(kind==='whop'&&c.key==='api_permission_review')item.append(whopPermissionGuide());if(kind==='association'&&c.key==='environment'&&c.state!=='pass'){
  const guide=document.createElement('p');guide.textContent='请检查当前店铺的 Whop 环境及启用状态。Production：前往正式付款开关，选择当前店铺 '+id+'，核对发布条件和授权后保存；返回重新自检。不会自动开启付款。';
- const jump=document.createElement('button');jump.type='button';jump.textContent='前往正式付款开关';jump.addEventListener('click',()=>{onboardingDialog.close();document.getElementById('productionReleasePanel')?.scrollIntoView({behavior:'smooth',block:'start'});});item.append(guide,jump);
+ const jump=document.createElement('button');jump.type='button';jump.textContent='前往正式付款开关';jump.addEventListener('click',()=>{onboardingDialog.close();setReleaseExpanded(true);document.getElementById('productionReleasePanel')?.scrollIntoView({behavior:'smooth',block:'start'});});item.append(guide,jump);
  }
        if(kind==='shopify'&&['installation','scopes','storefront'].includes(c.key)&&c.state!=='pass'){
          const approval=document.createElement('div');approval.style.cssText='font-size:12px;line-height:1.6;margin-top:6px';
@@ -1882,7 +1882,15 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    }catch{if(getToken()===token&&!$('accounts').hidden)diagnosticOutput.textContent='后台诊断接口请求失败，未收到可解析结果。';}
    finally{diagnosticBtn.disabled=false;}
  });
- releaseSection.append(releaseHeading,releaseHelp,releaseReload,diagnosticBtn,diagnosticOutput,releaseOutput);
+ const releaseToolbar=document.createElement('div');releaseToolbar.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';
+ const releaseFold=document.createElement('button');releaseFold.type='button';releaseFold.setAttribute('aria-controls','productionReleaseContent');
+ const releaseContent=document.createElement('div');releaseContent.id='productionReleaseContent';
+ const setReleaseExpanded=expanded=>{releaseContent.hidden=!expanded;releaseFold.textContent=expanded?'收起 ▴':'展开 ▾';releaseFold.setAttribute('aria-expanded',String(expanded));};
+ releaseFold.addEventListener('click',()=>setReleaseExpanded(releaseContent.hidden));
+ releaseToolbar.append(releaseHeading,releaseFold);
+ releaseContent.append(releaseHelp,releaseReload,diagnosticBtn,diagnosticOutput,releaseOutput);
+ releaseSection.append(releaseToolbar,releaseContent);
+ setReleaseExpanded(false);
  $('accounts').prepend(releaseSection);
  let releaseGeneration=0;
  async function loadProductionRelease(){
