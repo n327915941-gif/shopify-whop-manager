@@ -314,6 +314,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     lastAutoPreparedQuoteKey=null;
     prepareInfo.textContent='Billing details changed. Verifying a new checkout identity before payment.';
     billingPrepareTimer=setTimeout(()=>{
+      if(productionLive&&intentPreparationInFlight){pendingIntentPreparation=true;return;}
       if(lastQuote?.payment_reconciliation_ready===true &&
          lastQuote?.total_estimated===false && billingComplete() &&
          !prepare.disabled)prepare.click();
@@ -1119,7 +1120,12 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       });
       const result=await resp.json();
       if(paymentAttemptLocked||preparedBillingRevision!==billingRevision||(productionLive&&preparedQuoteSequence!==quoteSequence)){
-        prepareInfo.textContent='Billing address changed while preparing. The old checkout will not be used.';
+        prepareInfo.textContent='Checkout details changed while preparing. The old checkout will not be used.';
+        if(productionLive&&!paymentAttemptLocked){
+          // A superseded preparation must not suppress the latest verified quote.
+          lastAutoPreparedQuoteKey=null;
+          pendingIntentPreparation=true;
+        }
         return;
       }
       if(productionLive){
@@ -1176,11 +1182,12 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         lastQuote.total_estimated===false && !(lastQuote.quote_blockers||[]).length);
       // Only prepare the latest verified quote once the older preparation has settled.
       // Never retry a charge, and never auto-repeat an uncertain unchanged intent.
-      if(productionLive&&pendingIntentPreparation&&!prepare.disabled&&billingComplete()&&!paymentAttemptLocked){
+      if(productionLive&&pendingIntentPreparation&&!busy&&!pendingQuote&&!prepare.disabled&&billingComplete()&&!paymentAttemptLocked){
         pendingIntentPreparation=false;
         if(preparedQuoteSequence!==quoteSequence||preparedBillingRevision!==billingRevision){
           lastAutoPreparedQuoteKey=JSON.stringify({total:lastQuote.total_cents,buyer:{...fieldData(),...billingSnapshot()},shippingHandles:[...shippingHandles],discount:''});
-          queueMicrotask(()=>{if(!prepare.disabled&&!intentPreparationInFlight&&!paymentAttemptLocked)prepare.click();});
+          const resumeQuote=lastQuote,resumeSequence=quoteSequence,resumeBilling=billingRevision;
+           queueMicrotask(()=>{if(lastQuote===resumeQuote&&quoteSequence===resumeSequence&&billingRevision===resumeBilling&&!prepare.disabled&&!intentPreparationInFlight&&!paymentAttemptLocked)prepare.click();});
         }
       }
       // If billing changed during an in-flight server write, the old response
