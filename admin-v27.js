@@ -1470,6 +1470,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      if(kind==='shopify'){
        const item=document.createElement('div');item.style.cssText='padding:12px 0;border-bottom:1px solid #e5ebf3';
        const heading=document.createElement('strong');heading.textContent='Shopify 部署凭证（独立配置）';item.append(heading);
+       const publicationControls=document.createElement('details');publicationControls.open=true;
+       const publicationSummary=document.createElement('summary');publicationSummary.textContent='部署授权 / 发布与更新 Storefront Manager';publicationSummary.style.cssText='cursor:pointer;margin:8px 0;color:#174b7a';publicationControls.append(publicationSummary);
          const authorization=document.createElement('button');authorization.type='button';authorization.textContent='检测部署授权';
          const authStatus=document.createElement('p');authStatus.setAttribute('role','status');
          authorization.addEventListener('click',async()=>{if(!active())return;authorization.disabled=true;authStatus.textContent='正在检查 GitHub 部署连接…';try{const r=await fetch('/admin/shopify-deployment-authorization'+query,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(50000)});const d=await r.json();if(!active())return;authStatus.textContent=d.ok?'GitHub Actions 及 Secrets 公钥读取成功；Shopify CLI 授权验证工作流已准备，仍需确认工作流可用、加密凭证传输及实际授权。':('部署连接未通过：'+(d.reason||('Actions '+(d.actions_read?.http_status?'HTTP '+d.actions_read.http_status:(d.actions_read?.reason||'未知'))+'；Secrets '+(d.secrets_public_key_read?.http_status?'HTTP '+d.secrets_public_key_read.http_status:(d.secrets_public_key_read?.reason||'未知')))));}catch{if(active())authStatus.textContent='部署连接检测失败。';}finally{if(active())authorization.disabled=false;}});
@@ -1498,7 +1500,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            verifyStatus.style.color=result.state!=='failed'?'#167343':'#a35a12';
            verifyStatus.textContent=result.state==='published'?'Storefront Manager 已发布，Shopify 发布授权已通过。请在主题编辑器开启应用嵌入。':result.state==='read_verified'?'Shopify CLI 应用读取授权已通过；尚未验证实际发布权限。':'Shopify CLI 验证失败，请检查当前应用 Service Account Token 及工作流。';
            if(Number.isSafeInteger(result.run_id)){const link=document.createElement('a');link.href='https://github.com/n327915941-gif/shopify-whop-manager/actions/runs/'+result.run_id;link.target='_blank';link.rel='noopener noreferrer';link.textContent=' 查看验证记录';verifyStatus.append(link);}
-           if(!result.cleanup_confirmed)verifyStatus.append(document.createTextNode('；临时 GitHub Secret 清理未确认，可重新查询。'));else if(result.state==='published'){if(!result.evidence_saved)verifyStatus.append(document.createTextNode('；永久记录尚未确认保存。'));storeTicket({...t,published:true});deployBox.style.display='none';authorization.hidden=true;verifyButton.hidden=true;publishButton.hidden=true;if(!t.published)await runOnboarding(id,kind);}else storeTicket(null);
+           if(!result.cleanup_confirmed)verifyStatus.append(document.createTextNode('；临时 GitHub Secret 清理未确认，可重新查询。'));else if(result.state==='published'){if(!result.evidence_saved)verifyStatus.append(document.createTextNode('；永久记录尚未确认保存。'));storeTicket({...t,published:true});publicationControls.open=false;}else storeTicket(null);
            return;
          }
          verifyStatus.textContent=result.state==='running'?'Shopify CLI 授权验证运行中…':'GitHub 工作流等待执行…';
@@ -1506,6 +1508,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        }if(active())verifyStatus.textContent='验证尚未结束，请点击验证按钮继续查询。';};
        const runVerify=async(mode='verify')=>{if(checking||!active())return;checking=true;verifyButton.disabled=true;publishButton.disabled=true;try{
          let t=readTicket();
+         // A completed, cleaned-up publication is history, not a pending request.
+         if(t?.published===true){storeTicket(null);t=null;}
+         publicationControls.open=true;
          if(!t){if(!window.confirm(mode==='publish'?'确认向当前店铺对应的 Shopify 应用发布 Storefront Manager？将创建并发布应用版本，不修改原应用或付款设置。':'将当前应用的已保存部署 Token 加密传输至本项目 GitHub Secrets，并运行只读授权验证？不会发布应用或修改付款。'))return;
            verifyStatus.textContent='正在加密写入 GitHub Secrets 并启动验证…';
            const d=await callVerify({action:'start',mode});if(!active())return;
@@ -1515,8 +1520,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          if(t)await poll(t);
        }catch{if(active())verifyStatus.textContent='验证请求结果未知，请重新打开自检查询已有任务。';}finally{checking=false;if(active()){verifyButton.disabled=false;publishButton.disabled=false;}}};
        verifyButton.addEventListener('click',()=>runVerify('verify'));publishButton.addEventListener('click',()=>runVerify('publish'));
-       item.append(authorization,authStatus,deployBox,verifyButton,publishButton,verifyStatus);onboardingReport.append(item);
-       const restorePublication=async()=>{try{const r=await fetch('/admin/shopify-onboarding-evidence'+query,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(10000)});const d=await r.json();if(!active())return;if(r.ok&&d.publication?.verified===true){deployBox.style.display='none';authorization.hidden=true;verifyButton.hidden=true;publishButton.hidden=true;verifyStatus.style.color='#167343';verifyStatus.textContent='Storefront Manager 发布授权已通过（服务端历史验证记录）。';if(Number.isSafeInteger(d.publication.run_id)){const l=document.createElement('a');l.href='https://github.com/n327915941-gif/shopify-whop-manager/actions/runs/'+d.publication.run_id;l.target='_blank';l.rel='noopener noreferrer';l.textContent=' 查看验证记录';verifyStatus.append(l);}}else if(readTicket())void runVerify();}catch{if(active()&&readTicket())void runVerify();}};
+       publicationControls.append(authorization,authStatus,deployBox,verifyButton,publishButton);item.append(verifyStatus,publicationControls);onboardingReport.append(item);
+       const restorePublication=async()=>{try{const r=await fetch('/admin/shopify-onboarding-evidence'+query,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(10000)});const d=await r.json();if(!active())return;if(readTicket()&&!readTicket().published){void runVerify();return;}if(r.ok&&d.publication?.verified===true){publicationControls.open=false;verifyStatus.style.color='#167343';verifyStatus.textContent='Storefront Manager 发布授权已通过（服务端历史验证记录）。';if(Number.isSafeInteger(d.publication.run_id)){const l=document.createElement('a');l.href='https://github.com/n327915941-gif/shopify-whop-manager/actions/runs/'+d.publication.run_id;l.target='_blank';l.rel='noopener noreferrer';l.textContent=' 查看验证记录';verifyStatus.append(l);}}else if(readTicket()?.published===true){publicationControls.open=false;verifyStatus.textContent='上次发布已完成；服务端历史记录暂未确认。可展开重新发布。';}}catch{if(active()&&readTicket()&&!readTicket().published)void runVerify();}};
        void restorePublication();
      }
      if((kind==='whop'||kind==='association')&&report.webhook_url){const hook=document.createElement('p');hook.textContent='Webhook 接收地址：'+report.webhook_url;hook.style.overflowWrap='anywhere';onboardingReport.append(hook);
