@@ -1403,7 +1403,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        const status=document.createElement('span');status.style.cssText='margin-left:8px;font-weight:650;color:'+((c.state==='pass'||c.state==='manual_confirmed')?'#167343':'#a35a12');status.textContent=statusNames[c.state]||'待确认';
        const detail=document.createElement('div');detail.style.cssText='font-size:12px;color:#536579;overflow-wrap:anywhere';detail.textContent=c.detail||'';item.append(title,status,detail);onboardingReport.append(item);if(kind==='whop'&&c.key==='api_permission_review')item.append(whopPermissionGuide());if(kind==='association'&&c.key==='environment'&&c.state!=='pass'){
  const guide=document.createElement('p');guide.textContent='请检查当前店铺的 Whop 环境及启用状态。Production：前往正式付款开关，选择当前店铺 '+id+'，核对发布条件和授权后保存；返回重新自检。不会自动开启付款。';
- const jump=document.createElement('button');jump.type='button';jump.textContent='前往正式付款开关';jump.addEventListener('click',()=>{onboardingDialog.close();document.getElementById('productionReleasePanel')?.scrollIntoView({behavior:'smooth',block:'start'});});item.append(guide,jump);
+ const jump=document.createElement('button');jump.type='button';jump.textContent='前往正式付款开关';jump.addEventListener('click',()=>{onboardingDialog.close();setReleaseExpanded(true);document.getElementById('productionReleasePanel')?.scrollIntoView({behavior:'smooth',block:'start'});});item.append(guide,jump);
  }
        if(kind==='shopify'&&['installation','scopes','storefront'].includes(c.key)&&c.state!=='pass'){
          const approval=document.createElement('div');approval.style.cssText='font-size:12px;line-height:1.6;margin-top:6px';
@@ -1469,7 +1469,13 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      }
      if(kind==='shopify'){
        const item=document.createElement('div');item.style.cssText='padding:12px 0;border-bottom:1px solid #e5ebf3';
-       const heading=document.createElement('strong');heading.textContent='Shopify 部署凭证（独立配置）';item.append(heading);
+       const publicationToolbar=document.createElement('div');publicationToolbar.style.cssText='display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:0 0 8px';
+       const publicationToggle=document.createElement('button');publicationToggle.type='button';publicationToggle.setAttribute('aria-controls','shopifyPublicationControls');
+       const publicationControls=document.createElement('div');publicationControls.id='shopifyPublicationControls';
+       const setPublicationExpanded=expanded=>{publicationControls.hidden=!expanded;publicationControls.style.display=expanded?'':'none';publicationToggle.textContent=expanded?'收起部署设置 ▴':'展开部署设置 ▾';publicationToggle.setAttribute('aria-expanded',String(expanded));};
+       publicationToggle.addEventListener('click',()=>setPublicationExpanded(publicationControls.hidden));publicationToolbar.append(publicationToggle);
+       const heading=document.createElement('strong');heading.textContent='Shopify 部署凭证（独立配置）';publicationControls.append(heading);
+       setPublicationExpanded(!checks.some(c=>c.key==='theme'&&['pass','manual_confirmed'].includes(c.state)));
          const authorization=document.createElement('button');authorization.type='button';authorization.textContent='检测部署授权';
          const authStatus=document.createElement('p');authStatus.setAttribute('role','status');
          authorization.addEventListener('click',async()=>{if(!active())return;authorization.disabled=true;authStatus.textContent='正在检查 GitHub 部署连接…';try{const r=await fetch('/admin/shopify-deployment-authorization'+query,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(50000)});const d=await r.json();if(!active())return;authStatus.textContent=d.ok?'GitHub Actions 及 Secrets 公钥读取成功；Shopify CLI 授权验证工作流已准备，仍需确认工作流可用、加密凭证传输及实际授权。':('部署连接未通过：'+(d.reason||('Actions '+(d.actions_read?.http_status?'HTTP '+d.actions_read.http_status:(d.actions_read?.reason||'未知'))+'；Secrets '+(d.secrets_public_key_read?.http_status?'HTTP '+d.secrets_public_key_read.http_status:(d.secrets_public_key_read?.reason||'未知')))));}catch{if(active())authStatus.textContent='部署连接检测失败。';}finally{if(active())authorization.disabled=false;}});
@@ -1498,7 +1504,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            verifyStatus.style.color=result.state!=='failed'?'#167343':'#a35a12';
            verifyStatus.textContent=result.state==='published'?'Storefront Manager 已发布，Shopify 发布授权已通过。请在主题编辑器开启应用嵌入。':result.state==='read_verified'?'Shopify CLI 应用读取授权已通过；尚未验证实际发布权限。':'Shopify CLI 验证失败，请检查当前应用 Service Account Token 及工作流。';
            if(Number.isSafeInteger(result.run_id)){const link=document.createElement('a');link.href='https://github.com/n327915941-gif/shopify-whop-manager/actions/runs/'+result.run_id;link.target='_blank';link.rel='noopener noreferrer';link.textContent=' 查看验证记录';verifyStatus.append(link);}
-           if(!result.cleanup_confirmed)verifyStatus.append(document.createTextNode('；临时 GitHub Secret 清理未确认，可重新查询。'));else if(result.state==='published'){if(!result.evidence_saved)verifyStatus.append(document.createTextNode('；永久记录尚未确认保存。'));storeTicket({...t,published:true});deployBox.style.display='none';authorization.hidden=true;verifyButton.hidden=true;publishButton.hidden=true;if(!t.published)await runOnboarding(id,kind);}else storeTicket(null);
+           if(!result.cleanup_confirmed)verifyStatus.append(document.createTextNode('；临时 GitHub Secret 清理未确认，可重新查询。'));else if(result.state==='published'){if(!result.evidence_saved)verifyStatus.append(document.createTextNode('；永久记录尚未确认保存。'));storeTicket({...t,published:true});setPublicationExpanded(false);}else storeTicket(null);
            return;
          }
          verifyStatus.textContent=result.state==='running'?'Shopify CLI 授权验证运行中…':'GitHub 工作流等待执行…';
@@ -1506,6 +1512,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        }if(active())verifyStatus.textContent='验证尚未结束，请点击验证按钮继续查询。';};
        const runVerify=async(mode='verify')=>{if(checking||!active())return;checking=true;verifyButton.disabled=true;publishButton.disabled=true;try{
          let t=readTicket();
+         // A completed, cleaned-up publication is history, not a pending request.
+         if(t?.published===true){storeTicket(null);t=null;}
+         setPublicationExpanded(true);
          if(!t){if(!window.confirm(mode==='publish'?'确认向当前店铺对应的 Shopify 应用发布 Storefront Manager？将创建并发布应用版本，不修改原应用或付款设置。':'将当前应用的已保存部署 Token 加密传输至本项目 GitHub Secrets，并运行只读授权验证？不会发布应用或修改付款。'))return;
            verifyStatus.textContent='正在加密写入 GitHub Secrets 并启动验证…';
            const d=await callVerify({action:'start',mode});if(!active())return;
@@ -1515,8 +1524,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          if(t)await poll(t);
        }catch{if(active())verifyStatus.textContent='验证请求结果未知，请重新打开自检查询已有任务。';}finally{checking=false;if(active()){verifyButton.disabled=false;publishButton.disabled=false;}}};
        verifyButton.addEventListener('click',()=>runVerify('verify'));publishButton.addEventListener('click',()=>runVerify('publish'));
-       item.append(authorization,authStatus,deployBox,verifyButton,publishButton,verifyStatus);onboardingReport.append(item);
-       const restorePublication=async()=>{try{const r=await fetch('/admin/shopify-onboarding-evidence'+query,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(10000)});const d=await r.json();if(!active())return;if(r.ok&&d.publication?.verified===true){deployBox.style.display='none';authorization.hidden=true;verifyButton.hidden=true;publishButton.hidden=true;verifyStatus.style.color='#167343';verifyStatus.textContent='Storefront Manager 发布授权已通过（服务端历史验证记录）。';if(Number.isSafeInteger(d.publication.run_id)){const l=document.createElement('a');l.href='https://github.com/n327915941-gif/shopify-whop-manager/actions/runs/'+d.publication.run_id;l.target='_blank';l.rel='noopener noreferrer';l.textContent=' 查看验证记录';verifyStatus.append(l);}}else if(readTicket())void runVerify();}catch{if(active()&&readTicket())void runVerify();}};
+       publicationControls.append(authorization,authStatus,deployBox,verifyButton,publishButton);item.append(publicationToolbar,verifyStatus,publicationControls);onboardingReport.append(item);
+       const restorePublication=async()=>{try{const r=await fetch('/admin/shopify-onboarding-evidence'+query,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal:AbortSignal.timeout(10000)});const d=await r.json();if(!active())return;if(readTicket()&&!readTicket().published){void runVerify();return;}if(r.ok&&d.publication?.verified===true){setPublicationExpanded(false);verifyStatus.style.color='#167343';verifyStatus.textContent='Storefront Manager 发布授权已通过（服务端历史验证记录）。';if(Number.isSafeInteger(d.publication.run_id)){const l=document.createElement('a');l.href='https://github.com/n327915941-gif/shopify-whop-manager/actions/runs/'+d.publication.run_id;l.target='_blank';l.rel='noopener noreferrer';l.textContent=' 查看验证记录';verifyStatus.append(l);}}else if(readTicket()?.published===true){setPublicationExpanded(false);verifyStatus.textContent='上次发布已完成；服务端历史记录暂未确认。可展开重新发布。';}}catch{if(active()&&readTicket()&&!readTicket().published)void runVerify();}};
        void restorePublication();
      }
      if((kind==='whop'||kind==='association')&&report.webhook_url){const hook=document.createElement('p');hook.textContent='Webhook 接收地址：'+report.webhook_url;hook.style.overflowWrap='anywhere';onboardingReport.append(hook);
@@ -1865,7 +1874,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  const releaseHelp=document.createElement('p');releaseHelp.textContent='选择对应店铺管理正式付款和自动建单；不会影响 Checkout 跳转。';
  const releaseReload=document.createElement('button');releaseReload.type='button';releaseReload.textContent='刷新正式付款状态';
  const releaseOutput=document.createElement('div');releaseOutput.setAttribute('aria-live','polite');
- const diagnosticBtn=document.createElement('button');diagnosticBtn.type='button';diagnosticBtn.textContent='检测 Cloudflare 配置权限（只读）';diagnosticBtn.style.marginLeft='8px';
+ const diagnosticBtn=document.createElement('button');diagnosticBtn.type='button';diagnosticBtn.textContent='检测 Cloudflare 配置权限（只读）';diagnosticBtn.style.marginLeft='0';
  const diagnosticOutput=document.createElement('p');diagnosticOutput.setAttribute('role','status');diagnosticOutput.style.cssText='overflow-wrap:anywhere;white-space:pre-wrap';
  diagnosticBtn.addEventListener('click',async()=>{
    const token=getToken();if(!token||$('accounts').hidden)return;
@@ -1877,7 +1886,16 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    }catch{if(getToken()===token&&!$('accounts').hidden)diagnosticOutput.textContent='后台诊断接口请求失败，未收到可解析结果。';}
    finally{diagnosticBtn.disabled=false;}
  });
- releaseSection.append(releaseHeading,releaseHelp,releaseReload,diagnosticBtn,diagnosticOutput,releaseOutput);
+ const releaseToolbar=document.createElement('div');releaseToolbar.style.cssText='display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap';
+ const releaseFold=document.createElement('button');releaseFold.type='button';releaseFold.setAttribute('aria-controls','productionReleaseContent');
+ const releaseContent=document.createElement('div');releaseContent.id='productionReleaseContent';
+ const setReleaseExpanded=expanded=>{releaseContent.hidden=!expanded;releaseFold.textContent=expanded?'收起 ▴':'展开 ▾';releaseFold.setAttribute('aria-expanded',String(expanded));};
+ releaseFold.addEventListener('click',()=>setReleaseExpanded(releaseContent.hidden));
+ releaseToolbar.append(releaseReload,diagnosticBtn);
+ const releaseSpacer=document.createElement('span');releaseSpacer.style.flex='1';releaseToolbar.append(releaseSpacer,releaseFold);
+ releaseContent.append(releaseOutput);
+ releaseSection.append(releaseHeading,releaseHelp,releaseToolbar,diagnosticOutput,releaseContent);
+ setReleaseExpanded(false);
  $('accounts').prepend(releaseSection);
  let releaseGeneration=0;
  async function loadProductionRelease(){
