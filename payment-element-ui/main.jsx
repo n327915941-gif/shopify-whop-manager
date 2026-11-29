@@ -24,8 +24,8 @@ const allowedParentOrigin=(()=>{
   if(productionPreview)return null;
   try{
     const url=new URL(params.get('parent_origin')||'');
-    return url.protocol==='https:'&&
-      /^[a-z0-9-]+\.myshopify\.com$/i.test(url.hostname)&&
+    return url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&
+      /^[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/i.test(url.hostname)&&
       url.pathname==='/'&&url.search===''&&url.hash===''?
       url.origin:null;
   }catch{return null;}

@@ -3543,7 +3543,7 @@ export default {
             'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'
           }});
         }
-        const verified = await v26CartSnapshot(s,cart);
+        const verified = await v26CartSnapshot(s,cart,{readPrimaryOrigin:true});
         // The buyer Checkout must never mount the legacy independent $1
         // Sandbox test Plan. Only a Shopify-verified ci_ may identify its
         // own saved per-cart plan; that flow stays non-payable for now.
@@ -3552,7 +3552,7 @@ export default {
         const productionLive=productionPaymentReleaseReady(s,sandboxProfile,env);
         const firstPaintAccount=release.sandbox_ready||productionLive?sandboxProfile.account_id:null;
         return new Response(v26RenderCartPreview(verified,null,null,{
-          name:s.name,domain:s.domain,paymentPreviewAccount:firstPaintAccount,nativeBody,
+          name:s.name,domain:s.domain,primaryOrigin:verified.primaryOrigin,paymentPreviewAccount:firstPaintAccount,nativeBody,
           paymentComponentOrigin:paymentComponentOrigin(env.WHOP_PAYMENT_COMPONENT_ORIGIN),
           liveCheckoutUnavailable:release.environment!=='sandbox'&&!productionLive,
           productionLive,
@@ -5134,15 +5134,19 @@ body{color:var(--checkout-ink)}
     const url=paymentComponentOrigin(storeBrand?.paymentComponentOrigin)+'/?embed=1'+(storeBrand?.productionLive?'&production_payment=1':'')+'&account='+
       encodeURIComponent(storeBrand.paymentPreviewAccount)+'&amount='+amount+'&card_layout=combined&parent_origin='+
       encodeURIComponent('https://'+storeBrand.domain);
+    const primaryOrigin=storeBrand.primaryOrigin;
+    const canonicalOrigin='https://'+storeBrand.domain;
+    // Only the authenticated Shopify shop lookup can supply an alternate origin.
+    const customOrigin=primaryOrigin&&primaryOrigin!==canonicalOrigin?primaryOrigin:null;
     const frame='<div id="shopify-early-provider-card" data-payment-component-origin="'+v26Escape(paymentComponentOrigin(storeBrand?.paymentComponentOrigin))+'"'+
       (storeBrand?.productionLive?' data-production-token-pay-enabled="true"':storeBrand?.tokenPayEnabled?' data-sandbox-token-pay-enabled="true"':'')+
       ' style="margin:0 0 16px">'+
       '<iframe title="Whop '+(storeBrand?.productionLive?'Production':'Sandbox')+' secure credit-card fields" loading="eager"'+
       ' referrerpolicy="no-referrer" allow="payment *"'+
-      ' src="'+v26Escape(url)+'" style="display:block;width:100%;height:420px;'+
+      ' src="'+v26Escape(url)+'"'+(customOrigin?' data-verified-primary-origin="'+v26Escape(customOrigin)+'"':'')+' style="display:block;width:100%;height:420px;'+
       'border:0;overflow:auto;background:white;border-radius:8px"></iframe>'+
       '<p style="display:none">Whop-hosted Sandbox card fields. Payment is unavailable until the final Shopify total is verified.</p>'+
-      '</div>';
+      '</div>'+(customOrigin?'<script>(()=>{const f=document.querySelector("#shopify-early-provider-card iframe");if(!f||location.origin!==f.dataset.verifiedPrimaryOrigin)return;const u=new URL(f.src);u.searchParams.set("parent_origin",location.origin);f.src=u.href;})();</script>':'');
     rendered=rendered.replace('<div class="payment-slot">',frame+'<div class="payment-slot">');
     // The official token card is already above this legacy placeholder.
     // Keep the DOM for old scripts, but never display a second checkout surface.

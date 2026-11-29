@@ -19,7 +19,7 @@ export function v26ParseCart(raw) {
   const claimedSubtotal=Number(cart.totalCents);
   return {items,claimedSubtotal:Number.isSafeInteger(claimedSubtotal)&&claimedSubtotal>0?claimedSubtotal:null};
 }
-export async function v26CartSnapshot(store,cart) {
+export async function v26CartSnapshot(store,cart,{readPrimaryOrigin=false}={}) {
   const auth=await fetch('https://'+store.domain+'/admin/oauth/access_token',{
     method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{'Content-Type':'application/json'},
@@ -29,7 +29,7 @@ export async function v26CartSnapshot(store,cart) {
   const token=(await auth.json()).access_token;
   if (typeof token!=='string'||!token) throw Error('No access token');
   const ids=cart.items.map(x=>'gid://shopify/ProductVariant/'+x.variantId);
-  const query='query($ids:[ID!]!){shop{currencyCode} nodes(ids:$ids){... on ProductVariant{id title price image{url} product{title status featuredImage{url}}}}}';
+  const query='query($ids:[ID!]!){shop{currencyCode'+(readPrimaryOrigin?' myshopifyDomain primaryDomain { host url }':'')+'} nodes(ids:$ids){... on ProductVariant{id title price image{url} product{title status featuredImage{url}}}}}';
   const response=await fetch('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
     method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
@@ -50,5 +50,17 @@ export async function v26CartSnapshot(store,cart) {
   });
   const total=rows.reduce((sum,x)=>sum+x.cents*x.quantity,0);
   if(!Number.isSafeInteger(total)||total<=0)throw Error('Invalid subtotal');
-  return {items:rows,total,store:store.domain,claimedSubtotal:cart.claimedSubtotal};
+  const snapshot={items:rows,total,store:store.domain,claimedSubtotal:cart.claimedSubtotal};
+  // Use the same authenticated product query; no extra network request.
+  if(readPrimaryOrigin){
+    try{
+      const shop=j.data.shop;
+      if(shop?.myshopifyDomain===store.domain&&shop.primaryDomain?.url){
+        const u=new URL(shop.primaryDomain.url);
+        if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&u.pathname==='/'&&!u.search&&!u.hash&&u.hostname===shop.primaryDomain.host&&/^[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/i.test(u.hostname))
+          snapshot.primaryOrigin=u.origin;
+      }
+    }catch{/* fail closed to canonical origin */}
+  }
+  return snapshot;
 }
