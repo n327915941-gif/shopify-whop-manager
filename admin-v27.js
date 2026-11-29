@@ -1874,7 +1874,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  const releaseHelp=document.createElement('p');releaseHelp.textContent='选择对应店铺管理正式付款和自动建单；不会影响 Checkout 跳转。';
  const releaseReload=document.createElement('button');releaseReload.type='button';releaseReload.textContent='刷新正式付款状态';
  const releaseOutput=document.createElement('div');releaseOutput.setAttribute('aria-live','polite');
- const diagnosticBtn=document.createElement('button');diagnosticBtn.type='button';diagnosticBtn.textContent='检测 Cloudflare 配置权限（只读）';diagnosticBtn.style.marginLeft='8px';
+ const diagnosticBtn=document.createElement('button');diagnosticBtn.type='button';diagnosticBtn.textContent='检测 Cloudflare 配置权限（只读）';diagnosticBtn.style.marginLeft='0';
  const diagnosticOutput=document.createElement('p');diagnosticOutput.setAttribute('role','status');diagnosticOutput.style.cssText='overflow-wrap:anywhere;white-space:pre-wrap';
  diagnosticBtn.addEventListener('click',async()=>{
    const token=getToken();if(!token||$('accounts').hidden)return;
@@ -1886,14 +1886,15 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    }catch{if(getToken()===token&&!$('accounts').hidden)diagnosticOutput.textContent='后台诊断接口请求失败，未收到可解析结果。';}
    finally{diagnosticBtn.disabled=false;}
  });
- const releaseToolbar=document.createElement('div');releaseToolbar.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';
+ const releaseToolbar=document.createElement('div');releaseToolbar.style.cssText='display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap';
  const releaseFold=document.createElement('button');releaseFold.type='button';releaseFold.setAttribute('aria-controls','productionReleaseContent');
  const releaseContent=document.createElement('div');releaseContent.id='productionReleaseContent';
  const setReleaseExpanded=expanded=>{releaseContent.hidden=!expanded;releaseFold.textContent=expanded?'收起 ▴':'展开 ▾';releaseFold.setAttribute('aria-expanded',String(expanded));};
  releaseFold.addEventListener('click',()=>setReleaseExpanded(releaseContent.hidden));
- releaseToolbar.append(releaseHeading,releaseFold);
- releaseContent.append(releaseHelp,releaseReload,diagnosticBtn,diagnosticOutput,releaseOutput);
- releaseSection.append(releaseToolbar,releaseContent);
+ releaseToolbar.append(releaseReload,diagnosticBtn);
+ const releaseSpacer=document.createElement('span');releaseSpacer.style.flex='1';releaseToolbar.append(releaseSpacer,releaseFold);
+ releaseContent.append(releaseOutput);
+ releaseSection.append(releaseHeading,releaseHelp,releaseToolbar,diagnosticOutput,releaseContent);
  setReleaseExpanded(false);
  $('accounts').prepend(releaseSection);
  let releaseGeneration=0;
