@@ -164,3 +164,26 @@ assert.match(banner.children[1].textContent,/not collected/);
 assert.match(V26_CLIENT_SCRIPT,/if\(\s*quoteOnly\s*\|\|\s*paymentAttemptLocked\s*\|\|\s*prepare\.disabled\s*\|\|\s*!lastQuote\?\.payment_reconciliation_ready\s*\)\s*return;/);
 assert.match(V26_CLIENT_SCRIPT,/tokenAttempted\|\|tokenInFlight/);
 console.log('PASS failed-payment form restoration, single accessible outcome and retained payment lock; unknown outcomes restore editable fields but retain payment lock');
+
+
+// Follow-up polling must remain read-only and use the original intent/proof.
+// Simulate time passing without real delays or network calls.
+const pollSource=extract('    const pollSettlement=async plan=>{','    const messageFrame=data=>');
+for(const terminal of [true,false]){
+  let clock=0, reads=0, quotes=0, unlocked=false;
+  const outcomes=[], frames=[];
+  const plan={intent:'ci_fixture',proof:'original-proof',amount:888};
+  const runPoll=new Function('Date','fetch','setTimeout','location','URL','AbortSignal','showPaymentOutcome','messageFrame','sendWhopBilling','invalidateQuote','quote','hideProgress',
+    'const productionToken=true;let tokenAttempted=true,tokenInFlight=false,paymentAttemptLocked=true,verifiedTokenPlan=null,lastAutoPreparedQuoteKey=null;'+pollSource+';return async plan=>{await pollSettlement(plan);return paymentAttemptLocked;};');
+  const locked=await runPoll({now:()=>clock},async(url,opts)=>{
+    reads++;assert.match(url,/production-payment-status/);
+    assert.deepEqual(JSON.parse(opts.body),{intent_id:plan.intent,quote_proof:plan.proof});
+    return {ok:true,json:async()=>({ok:true,intent_id:plan.intent,amount_cents:888,state:terminal&&clock>=150000?'payment_failed':'pending',payment_verified:false,shopify_order_created:false,failure:{terminal_uncollected:terminal}})};
+  },(resolve,delay)=>{clock+=delay;resolve();},{href:'https://example.test/checkout'},URL,AbortSignal,
+  (state,failure,retry)=>outcomes.push({state,retry}),data=>{frames.push(data);if(data.payment_locked===false)unlocked=true;},()=>{},()=>{},()=>{quotes++;},()=>{})(plan);
+  assert.equal(outcomes.filter(x=>x.state==='pending_timeout').length,1);
+  assert.ok(reads>40);
+  assert.equal(locked,!terminal);assert.equal(unlocked,terminal);assert.equal(quotes,terminal?1:0);
+  if(terminal)assert.equal(outcomes.at(-1).retry,true);
+}
+console.log('PASS bounded follow-up: late verified non-collection unlocks; unresolved payment remains locked');
