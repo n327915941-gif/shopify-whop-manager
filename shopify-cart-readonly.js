@@ -29,7 +29,7 @@ export async function v26CartSnapshot(store,cart,{readPrimaryOrigin=false}={}) {
   const token=(await auth.json()).access_token;
   if (typeof token!=='string'||!token) throw Error('No access token');
   const ids=cart.items.map(x=>'gid://shopify/ProductVariant/'+x.variantId);
-  const query='query($ids:[ID!]!){shop{currencyCode} nodes(ids:$ids){... on ProductVariant{id title price image{url} product{title status featuredImage{url}}}}}';
+  const query='query($ids:[ID!]!){shop{currencyCode'+(readPrimaryOrigin?' myshopifyDomain primaryDomain { host url }':'')+'} nodes(ids:$ids){... on ProductVariant{id title price image{url} product{title status featuredImage{url}}}}}';
   const response=await fetch('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
     method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
@@ -51,24 +51,16 @@ export async function v26CartSnapshot(store,cart,{readPrimaryOrigin=false}={}) {
   const total=rows.reduce((sum,x)=>sum+x.cents*x.quantity,0);
   if(!Number.isSafeInteger(total)||total<=0)throw Error('Invalid subtotal');
   const snapshot={items:rows,total,store:store.domain,claimedSubtotal:cart.claimedSubtotal};
-  // Optional authoritative domain lookup for the signed checkout renderer only.
-  // A lookup failure must not disrupt existing myshopify.com checkout.
+  // Use the same authenticated product query; no extra network request.
   if(readPrimaryOrigin){
     try{
-      const domainResponse=await fetch('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
-        method:'POST',redirect:'manual',signal:AbortSignal.timeout(4000),
-        headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
-        body:JSON.stringify({query:'query CheckoutPrimaryDomain { shop { myshopifyDomain primaryDomain { host url } } }'})
-      });
-      if(domainResponse.ok){
-        const result=await domainResponse.json(),shop=result.data?.shop;
-        if(!result.errors?.length&&shop?.myshopifyDomain===store.domain&&shop.primaryDomain?.url){
-          const u=new URL(shop.primaryDomain.url);
-          if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&u.pathname==='/'&&!u.search&&!u.hash&&u.hostname===shop.primaryDomain.host&&/^[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/i.test(u.hostname))
-            snapshot.primaryOrigin=u.origin;
-        }
+      const shop=j.data.shop;
+      if(shop?.myshopifyDomain===store.domain&&shop.primaryDomain?.url){
+        const u=new URL(shop.primaryDomain.url);
+        if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&u.pathname==='/'&&!u.search&&!u.hash&&u.hostname===shop.primaryDomain.host&&/^[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/i.test(u.hostname))
+          snapshot.primaryOrigin=u.origin;
       }
-    }catch{/* fail closed to the canonical Shopify origin */}
+    }catch{/* fail closed to canonical origin */}
   }
   return snapshot;
 }
