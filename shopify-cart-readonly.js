@@ -19,7 +19,7 @@ export function v26ParseCart(raw) {
   const claimedSubtotal=Number(cart.totalCents);
   return {items,claimedSubtotal:Number.isSafeInteger(claimedSubtotal)&&claimedSubtotal>0?claimedSubtotal:null};
 }
-export async function v26CartSnapshot(store,cart) {
+export async function v26CartSnapshot(store,cart,{readPrimaryOrigin=false}={}) {
   const auth=await fetch('https://'+store.domain+'/admin/oauth/access_token',{
     method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
     headers:{'Content-Type':'application/json'},
@@ -50,5 +50,25 @@ export async function v26CartSnapshot(store,cart) {
   });
   const total=rows.reduce((sum,x)=>sum+x.cents*x.quantity,0);
   if(!Number.isSafeInteger(total)||total<=0)throw Error('Invalid subtotal');
-  return {items:rows,total,store:store.domain,claimedSubtotal:cart.claimedSubtotal};
+  const snapshot={items:rows,total,store:store.domain,claimedSubtotal:cart.claimedSubtotal};
+  // Optional authoritative domain lookup for the signed checkout renderer only.
+  // A lookup failure must not disrupt existing myshopify.com checkout.
+  if(readPrimaryOrigin){
+    try{
+      const domainResponse=await fetch('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
+        method:'POST',redirect:'manual',signal:AbortSignal.timeout(4000),
+        headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
+        body:JSON.stringify({query:'query CheckoutPrimaryDomain { shop { myshopifyDomain primaryDomain { host url } } }'})
+      });
+      if(domainResponse.ok){
+        const result=await domainResponse.json(),shop=result.data?.shop;
+        if(!result.errors?.length&&shop?.myshopifyDomain===store.domain&&shop.primaryDomain?.url){
+          const u=new URL(shop.primaryDomain.url);
+          if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&u.pathname==='/'&&!u.search&&!u.hash&&u.hostname===shop.primaryDomain.host&&/^[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}$/i.test(u.hostname))
+            snapshot.primaryOrigin=u.origin;
+        }
+      }
+    }catch{/* fail closed to the canonical Shopify origin */}
+  }
+  return snapshot;
 }
