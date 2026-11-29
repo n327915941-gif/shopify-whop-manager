@@ -615,9 +615,15 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     };
     // Status polling is read-only and never retries a payment POST.
     const pollSettlement=async plan=>{
-      const deadline=Date.now()+120000;
-      let paymentVerified=false;
+      const foregroundDeadline=Date.now()+120000;
+      const deadline=foregroundDeadline+(productionToken?480000:0);
+      let paymentVerified=false, pendingShown=false;
       while(Date.now()<deadline){
+        if(Date.now()>=foregroundDeadline&&!pendingShown&&!paymentVerified){
+          pendingShown=true;
+          showPaymentOutcome('pending_timeout');
+          messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'pending_timeout',parent_outcome_visible:true});
+        }
         try{
           const url=new URL(location.href);
           url.pathname='/a/checkouts/proxy/sandbox-payment-status';
@@ -656,7 +662,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
             if(result.state==='payment_verified'&&result.payment_verified===true&&!paymentVerified){paymentVerified=true;showPaymentOutcome('payment_verified');}
           }else if(response.status===401)break;
         }catch{}
-        await new Promise(resolve=>setTimeout(resolve,3000));
+        await new Promise(resolve=>setTimeout(resolve,Date.now()>=foregroundDeadline?10000:3000));
       }
       if(paymentVerified){
         hideProgress();
@@ -664,8 +670,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'payment_verified'});
         return;
       }
-      showPaymentOutcome('pending_timeout');
-      messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'pending_timeout',parent_outcome_visible:true});
+      if(!pendingShown){
+        showPaymentOutcome('pending_timeout');
+        messageFrame({kind:'shopify-whop-settlement-v1',intent_id:plan.intent,state:'pending_timeout',parent_outcome_visible:true});
+      }
     };
     const messageFrame=data=>whopFrame.contentWindow?.postMessage(data,whopFrameOrigin);
     presentExistingPayment=()=>{
