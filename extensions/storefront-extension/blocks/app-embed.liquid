@@ -1,5 +1,12 @@
 
 {% if block.settings.enabled %}
+  {% if block.settings.hide_custom_direct_purchase %}
+    <style data-custom-direct-purchase-style>
+      [data-product-root] form.uv-purchase [data-direct-checkout]:not([data-add-to-cart]) {
+        display: none !important;
+      }
+    </style>
+  {% endif %}
   {% if block.settings.checkout_preview %}
     {% comment %}
       V26 testing: keep Shopify's cart drawer and primary checkout button,
@@ -130,6 +137,12 @@
       "id": "checkout_preview",
       "label": "Enable sandbox checkout testing (no real payments)",
       "default": false
+    },
+    {
+      "type": "checkbox",
+      "id": "hide_custom_direct_purchase",
+      "label": "Hide custom CHECK OUT NOW button",
+      "default": true
     },
     {
       "type": "checkbox",
