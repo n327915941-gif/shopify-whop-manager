@@ -419,7 +419,9 @@ body[data-v27-logged-in="true"][data-manager-sidebar-collapsed="true"] main{padd
 #productionReleasePanel{background:#fff!important}
 #productionReleasePanel>h2{display:flex;align-items:center;gap:9px}
 #productionReleasePanel>h2:before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:#0865d9;box-shadow:0 0 0 5px #e1eeff;flex:none}
-#productionReleasePanel article{border-color:#dce7f3;padding:14px 0}
+#productionReleasePanel article{border:1px solid #dce7f3;border-radius:10px;padding:14px;min-width:0;overflow-wrap:anywhere}
+#productionReleasePanel .production-release-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:700px){#productionReleasePanel .production-release-grid{grid-template-columns:minmax(0,1fr)}#v108AddAccountPanel label:not([hidden]){grid-template-columns:minmax(0,1fr)}}
 #productionReleasePanel button,#v108Add,#v27save{background:#0865d9;border-color:#0865d9;color:#fff}
 #accounts .v136-copy-actions>button{background:white;color:#245481;border-color:#b7c8da}
 @media(max-width:1200px) and (min-width:901px){#v108AccountRegistry .v110columns{grid-template-columns:repeat(2,minmax(0,1fr))}#v108AccountRegistry .v110column:last-child{grid-column:1/-1}}
@@ -499,9 +501,9 @@ body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="whop"] #
 #v108AddAccountPanel details{margin-top:16px;border:1px solid #e0e6ee;border-radius:10px;padding:16px}
 #v108AddAccountPanel details summary{list-style-position:inside}
 #v108AddAccountPanel .v27row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px;margin:16px 0}
-#v108AddAccountPanel .v27row label{display:flex;flex-direction:column;align-items:stretch;min-width:0;width:100%;gap:7px;font-size:13px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
-#v108AddAccountPanel .v27row input,
-#v108AddAccountPanel .v27row select{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;height:43px;margin:0;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#172333;font:inherit;font-weight:400}
+#v108AddAccountPanel label:not([hidden]){display:grid;grid-template-columns:minmax(120px,30%) minmax(0,1fr);align-items:center;min-width:0;width:100%;gap:7px;font-size:13px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+#v108AddAccountPanel input:not([type=hidden]),
+#v108AddAccountPanel select{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;height:43px;margin:0;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#172333;font:inherit;font-weight:400}
 #v108AddAccountPanel .v27row input:focus,
 #v108AddAccountPanel .v27row select:focus{outline:2px solid #3778b5;outline-offset:1px}
 #v108AddAccountPanel #v108Inputs [hidden]{display:none!important}
@@ -1155,7 +1157,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
   '<div class="v27row"><label>账户类型<select id="v108Kind"><option value="whop">Whop</option><option value="shopify">Shopify</option></select></label>'+
   '</div>'+
   '<div id="v108Inputs" class="v27row"></div>'+
-  '<details id="v108IdentityDetails"><summary>自动生成的名称和内部编号 / 可选备注</summary><div class="v27row"><label>内部编号<input id="v108Id" placeholder="自动生成，可修改" autocomplete="off"></label><label>显示名称<input id="v108Name" placeholder="自动读取，可修改"></label></div><div class="v27row"><label>备注（可选，最多160字）<input id="v108Note" maxlength="160" placeholder="用途 / 所属店铺 / 负责人"></label></div></details>'+
+  '<div id="v108IdentityDetails"><strong>自动生成的名称和内部编号 / 可选备注</strong><div class="v27row"><label>内部编号<input id="v108Id" placeholder="自动生成，可修改" autocomplete="off"></label><label>显示名称<input id="v108Name" placeholder="自动读取，可修改"></label></div><div class="v27row"><label>备注（可选，最多160字）<input id="v108Note" maxlength="160" placeholder="用途 / 所属店铺 / 负责人"></label></div></div>'+
   '<p><button type="button" id="v108Add" disabled>安全新增</button></p>'+
   '<p id="v108Feedback" role="status" aria-live="polite"></p></details>';
  $('accounts').insertBefore(accountsPanel,$('v27secrets'));
@@ -1899,7 +1901,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  const releaseHeading=document.createElement('h2');releaseHeading.textContent='正式付款开关';
  const releaseHelp=document.createElement('p');releaseHelp.textContent='选择对应店铺管理正式付款和自动建单；不会影响 Checkout 跳转。';
  const releaseReload=document.createElement('button');releaseReload.type='button';releaseReload.textContent='刷新正式付款状态';
- const releaseOutput=document.createElement('div');releaseOutput.setAttribute('aria-live','polite');
+ const releaseOutput=document.createElement('div');releaseOutput.className='production-release-grid';releaseOutput.setAttribute('aria-live','polite');
  const diagnosticBtn=document.createElement('button');diagnosticBtn.type='button';diagnosticBtn.textContent='检测 Cloudflare 配置权限（只读）';diagnosticBtn.style.marginLeft='0';
  const diagnosticOutput=document.createElement('p');diagnosticOutput.setAttribute('role','status');diagnosticOutput.style.cssText='overflow-wrap:anywhere;white-space:pre-wrap';
  diagnosticBtn.addEventListener('click',async()=>{
