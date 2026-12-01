@@ -512,7 +512,23 @@ body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="whop"] #
 #v108AddAccountPanel .v27row,#v108AddAccountPanel #v108Inputs{grid-template-columns:minmax(0,1fr)}
 #v108AddAccountPanel>details{background:#f7faff;border-color:#d7e5f4}
 #v108AddAccountPanel>details>summary{color:#175ba7}
-@media(max-width:700px){#v108AddAccountPanel .v27row,#v108AddAccountPanel #v108Inputs{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){#v108AddAccountPanel .v27row,#v108AddAccountPanel #v108Inputs{grid-template-columns:minmax(0,1fr)}} 
+#v108AddAccountPanel>details{background:#fff;padding:18px;border-color:#d7e5f4}
+#v108AddAccountPanel>details>summary{background:#eaf2ff;padding:12px;border-radius:8px;font-size:16px}
+#v108AddAccountPanel .v27row,#v108AddAccountPanel #v108Inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;align-items:start;margin:12px 0}
+#v108AddAccountPanel .v108-field{min-width:0}
+#v108AddAccountPanel label:not([hidden]){display:grid;grid-template-columns:108px minmax(0,1fr);gap:8px;align-items:center;margin:0}
+#v108AddAccountPanel label .v108-caption{min-width:0;overflow-wrap:anywhere}
+#v108AddAccountPanel input:not([type=hidden]),#v108AddAccountPanel select{height:38px}
+#v108AddAccountPanel .v108-field>.v135-help{margin:4px 0 0 116px;padding:0;border:0;background:transparent;text-align:right}
+#v108AddAccountPanel .v108-field>.v135-help[open]{text-align:left}
+#v108AddAccountPanel .v108-field>.v135-help summary{font-size:12px}
+#v108AddAccountPanel #v108IdentityDetails{border-top:1px solid #dce7f4;padding-top:14px;margin-top:16px}
+#v108AddAccountPanel #v108IdentityDetails>.v27row:last-child{grid-template-columns:minmax(0,1fr)}
+#v108AddAccountPanel #v108Inputs>p,#v108AddAccountPanel #v108Inputs>details{grid-column:1/-1}
+#v108AddAccountPanel #v108Inputs>details{margin:0;padding:8px 12px}
+@media(max-width:850px){#v108AddAccountPanel .v27row,#v108AddAccountPanel #v108Inputs{grid-template-columns:minmax(0,1fr)}}
+
 </style>`;
 const EXTRA_JS=String.raw`<script id="v27-admin">
 (() => {
@@ -1191,7 +1207,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        result.cloudflare_error_codes.join(','):'未知')+'。';
  }
  const v108Fields={
-   whop:[['api_key','Sandbox / 正式 API Key'],['webhook_secret','Webhook Signing Secret'],['account_id','Whop 官方 Account ID (自动获取)'],['product_id','Product ID (自动获取)'],
+   whop:[['api_key','Whop API'],['webhook_secret','Webhook API'],['account_id','Whop 官方 Account ID (自动获取)'],['product_id','Product ID (自动获取)'],
      ['embed_test_plan_id','测试 Plan（可选）']],
    shopify:[['domain','myshopify.com 域名'],['client_id','Shopify Client ID'],
      ['client_secret','Client Secret'],['deployment_token','Shopify 部署 Token（Service Account Token，可选）'],['whop_profile','绑定的 Whop 收款账户']]
@@ -1231,7 +1247,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  function v108Required(label,control,required=true){
    if(!label||!control)return;
    let star=label.querySelector('[data-v108-required]');
-   if(!star){star=document.createElement('span');star.dataset.v108Required='true';star.textContent=' *';star.style.cssText='color:#c62828;font-weight:700;margin-left:3px';star.setAttribute('aria-hidden','true');label.insertBefore(star,label.querySelector('input,select'));}
+   if(!star){star=document.createElement('span');star.dataset.v108Required='true';star.textContent=' *';star.style.cssText='color:#c62828;font-weight:700;margin-left:3px';star.setAttribute('aria-hidden','true');const caption=label.querySelector('.v108-caption');if(caption)caption.append(star);else label.insertBefore(star,label.querySelector('input,select'));}
    star.hidden=!required;control.required=required;control.setAttribute('aria-required',String(required));
  }
  function v108Draw(){
@@ -1327,7 +1343,21 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      });
    }
  }
- $('v108Kind').addEventListener('change',()=>{for(const id of ['v108Id','v108Name','v108Note'])$(id).value='';v108Draw();});v108Draw();
+ function v108Polish(){
+   const root=$('v108Inputs'),kind=$('v108Kind'),kindLabel=kind.closest('label');
+   root.prepend(kindLabel.closest('.v108-field')||kindLabel);
+   const wrap=label=>{
+     if(label.parentElement.classList.contains('v108-field'))return;
+     const help=label.nextElementSibling?.classList.contains('v135-help')?label.nextElementSibling:null;
+     const caption=document.createElement('span');caption.className='v108-caption';
+     for(const node of Array.from(label.childNodes))if(node.nodeType===3||node.nodeType===1&&node.hasAttribute('data-v108-required'))caption.append(node);
+     label.prepend(caption);
+     const field=document.createElement('div');field.className='v108-field';label.before(field);field.append(label);if(help)field.append(help);
+   };
+   for(const label of Array.from(root.children).filter(el=>el.tagName==='LABEL'))wrap(label);
+   for(const label of document.querySelectorAll('#v108IdentityDetails label'))wrap(label);
+ }
+ $('v108Kind').addEventListener('change',()=>{const kind=$('v108Kind'),label=kind.closest('label');const field=label.closest('.v108-field');$('v108Inputs').before(field||label);for(const id of ['v108Id','v108Name','v108Note'])$(id).value='';v108Draw();v108Polish();});v108Draw();v108Polish();
  let v108Writable=false;
  // Read-only onboarding summary belongs only to the simple dashboard.
  let onboardingDialog=null,onboardingReport,onboardingRetry,onboardingId='',onboardingKind='shopify',onboardingRevision=0;
