@@ -1,0 +1,39 @@
+name: Checkout theme header isolation
+on:
+  pull_request:
+    paths:
+      - v26-client.js
+      - .github/workflows/checkout-theme-header-isolation.yml
+permissions:
+  contents: read
+jobs:
+  isolation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check header isolation invariants
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const s = fs.readFileSync('v26-client.js','utf8');
+          const start = s.indexOf('const allowedTags=new Set');
+          const end = s.indexOf('setTimeout(()=>{if(frame.style.visibility',start);
+          assert.ok(start>=0 && end>start);
+          const h=s.slice(start,end);
+          assert.ok(h.includes("sandbox','allow-same-origin allow-top-navigation-by-user-activation'"));
+          assert.ok(!h.includes('allow-scripts'));
+          assert.ok(h.includes("default-src 'none'"));
+          assert.ok(h.includes("form-action 'none'"));
+          assert.ok(h.includes('inert.createElement'));
+          assert.ok(h.includes('safeUrl('));
+          assert.ok(h.includes('frame.remove()'));
+          assert.ok(h.includes('ResizeObserver'));
+          assert.ok(h.includes('getComputedStyle'));
+          assert.ok(h.includes("['sticky','fixed']"));
+          assert.ok(h.indexOf('const h=measure()') < h.indexOf('themeHeader.replaceChildren(frame)'));
+          console.log('Static isolation and fallback invariants passed; visual behavior requires browser testing.');
+          NODE
