@@ -408,7 +408,11 @@ body[data-v27-logged-in="true"][data-manager-sidebar-collapsed="true"] main{padd
 #v108AccountRegistry .v110stack>article>strong{display:block;color:#16395d;font-size:13px;font-weight:720;margin-bottom:7px;overflow-wrap:anywhere}
 #v108AccountRegistry .v110stack>article>div{color:#536b86!important}
 #v108AccountRegistry .v110stack article button{font-size:12px;padding:7px 9px;max-width:100%}
-#v108AccountRegistry .v110binding{gap:10px}
+#v108AccountRegistry .v110binding{gap:8px}
+#v108AccountRegistry .v110-save-wrap{position:relative;display:block;min-width:0}
+#v108AccountRegistry .v110-save-wrap button{white-space:nowrap;padding:8px 10px}
+#v108AccountRegistry .v110-save-tooltip{display:none;position:absolute;right:0;bottom:calc(100% + 6px);width:min(260px,65vw);padding:9px;background:#223b56;color:white;border-radius:6px;z-index:20;font-size:12px;line-height:1.5;pointer-events:none}
+#v108AccountRegistry .v110-save-wrap:hover .v110-save-tooltip,#v108AccountRegistry .v110-save-wrap:focus-within .v110-save-tooltip{display:block}
 #v108AccountRegistry .v110binding button{width:100%;margin:0}
 #v108AccountRegistry>details{background:#f7faff;border-color:#d7e5f4}
 #v108AccountRegistry>details>summary{color:#175ba7}
@@ -1633,7 +1637,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        }
        if(whops.some(w=>w.id===current))select.value=current;
        const notice=document.createElement('span');notice.className='v110muted';
-       notice.textContent='保存时自动同步所选 Whop 的 Plan ID；不会删除旧账户，也不会自动开启订单同步。Plan 仍须通过 Sandbox API 验证。';
+       const bindingHelp='保存时自动同步所选 Whop 的 Plan ID；不会删除旧账户，也不会自动开启订单同步。Plan 仍须通过 Sandbox API 验证。';
+       notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');notice.style.cssText='display:none';
+       const showNotice=message=>{notice.textContent=message;notice.style.display=message?'block':'none';};
        const save=document.createElement('button');
        save.type='button';save.textContent='保存关联';
        const planOf=whop=>String(whop?.fields?.embed_test_plan_id?.value||'');
@@ -1656,7 +1662,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
            (sandbox?'（Sandbox）':'（正式）')+
            '\\n将同步目标账户已保存的 Plan ID，仍须通过 Whop API 验证。不会删除旧 Whop 或自动启用订单同步。'))return;
          credentialSyncActive=true;save.disabled=true;
-         notice.textContent='正在提交到 Cloudflare…';
+         showNotice('正在提交到 Cloudflare…');
          try{
            const res=await fetch('/admin/credentials/upsert',{
              method:'POST',cache:'no-store',
@@ -1665,15 +1671,20 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
                patch:{whop_profile:next}})
            });
            const body=await res.json();
-           if(res.ok&&body.success===true)await syncCredentialViews('shopify',store.id,body,message=>{notice.textContent=message;$('v108Feedback').textContent=message;});
-           else{notice.textContent=v111CloudflareError(body);v114Toast(notice.textContent,'error');}
-         }catch{notice.textContent='保存状态未知，请刷新核对后再操作。';v114Toast(notice.textContent,'warning');}
+           if(res.ok&&body.success===true)await syncCredentialViews('shopify',store.id,body,message=>{showNotice(message);$('v108Feedback').textContent=message;});
+           else{showNotice(v111CloudflareError(body));v114Toast(notice.textContent,'error');}
+         }catch{showNotice('保存状态未知，请刷新核对后再操作。');v114Toast(notice.textContent,'warning');}
          finally{credentialSyncActive=false;updateSave();}
        });
        const associationCheck=document.createElement('button');associationCheck.type='button';associationCheck.textContent='关联账户检查';associationCheck.className='v108-onboarding-check';
        associationCheck.addEventListener('click',()=>runOnboarding(store.id,'association'));
        const routingHeader=document.createElement('div');routingHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';if(document.body.dataset.v27Mode==='simple'){routingHeader.append(associationCheck);const complete=document.createElement('button');complete.type='button';complete.className='v108-onboarding-check';complete.textContent='完整接入自检';complete.addEventListener('click',()=>runCompleteOnboarding(store.id));routingHeader.append(complete);}
-       label.append(select);row.append(heading,currentText,label,save,notice,routingHeader);
+       const top=document.createElement('div');top.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';top.append(heading,currentText);
+       const controls=document.createElement('div');controls.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px';
+       const saveWrap=document.createElement('span');saveWrap.className='v110-save-wrap';saveWrap.tabIndex=0;saveWrap.setAttribute('aria-label',bindingHelp);
+       const tooltip=document.createElement('span');tooltip.className='v110-save-tooltip';tooltip.setAttribute('role','tooltip');tooltip.textContent=bindingHelp;saveWrap.append(save,tooltip);controls.append(select,saveWrap);
+       routingHeader.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px';
+       label.htmlFor=select.id='v110-select-'+store.id;row.append(top,label,controls,notice,routingHeader);
        linksOutput.append(row);
      }
      if(!linksOutput.children.length)linksOutput.textContent='暂无可关联的 Shopify 店铺';
