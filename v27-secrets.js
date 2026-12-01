@@ -1,3 +1,4 @@
+import {persistCredentialInventory} from './credential-storage.js';
 // Optional, strictly scoped credential management. No secret reads or plaintext responses.
 // Cloudflare token is never sent to the browser or persisted in GitHub.
 const SAFE_KIND = {shopify:'SHOPIFY_STORES',whop:'WHOP_ACCOUNTS'};
@@ -37,6 +38,7 @@ function safeCloudflareFailure(response,payload) {
 // The Secrets PUT endpoint cannot replace an existing plain_text binding (10053).
 // Read the deployed binding descriptors first, and inherit every untouched binding.
 async function writeShopifyPlainText(env,expectedText,newText,requestFetch) {
+  if(env.MANAGER_STORAGE_MODE==='d1') return persistCredentialInventory(env,'shopify',JSON.parse(newText));
   const url='https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+
     '/workers/scripts/whop-to-shopify/settings';
   const headers={Authorization:'Bearer '+env.CLOUDFLARE_MANAGEMENT_TOKEN};
@@ -120,6 +122,10 @@ export async function deleteCredentialProfile(env,body,requestFetch=fetch) {
   const next={...profiles};
   delete next[id];
   const secret=SAFE_KIND[kind];
+  if(env.MANAGER_STORAGE_MODE==='d1') {
+    const saved=await persistCredentialInventory(env,kind,next);
+    return {status:saved.status,result:{...saved.result,...(saved.ok?{deleted:true,id,kind}:{})}};
+  }
   if(kind==='shopify'){
     const updated=await writeShopifyPlainText(env,env.SHOPIFY_STORES,
       JSON.stringify(next),requestFetch);
@@ -244,6 +250,10 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   }
   const name=SAFE_KIND[kind];
   const expected_revision=await credentialRecordRevision(env,kind,id,next[id]);
+  if(env.MANAGER_STORAGE_MODE==='d1') {
+    const saved=await persistCredentialInventory(env,kind,next);
+    return saved.ok?{...saved,result:{...saved.result,id,fields_updated:Object.keys(patch),expected_revision}}:saved;
+  }
   if(kind==='shopify'){
     const updated=await writeShopifyPlainText(env,env.SHOPIFY_STORES,JSON.stringify(next),requestFetch);
     if(!updated.ok)return updated;
