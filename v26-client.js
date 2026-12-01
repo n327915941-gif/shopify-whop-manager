@@ -163,6 +163,14 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         }
         isolated.body.className=doc.querySelector('body')?.className||'';
         isolated.body.append(inherited);
+        const fallbackNodes=[...themeHeader.childNodes];
+        const fallbackStyle=themeHeader.style.cssText;
+        let observer, activated=false;
+        const restore=()=>{
+          observer?.disconnect();
+          frame.remove();
+          if(activated){themeHeader.replaceChildren(...fallbackNodes);themeHeader.style.cssText=fallbackStyle;activated=false;}
+        };
         frame.addEventListener('load',()=>{
           try{
             const fd=frame.contentDocument, root=fd.body.firstElementChild;
@@ -170,11 +178,11 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
             const h=measure();if(!root.getBoundingClientRect().width||h<24||h>Math.min(500,window.innerHeight*0.6)||!root.querySelector('a[href]')){frame.remove();return;}
             const sticky=[root,...root.querySelectorAll('header,nav,div,section')].slice(0,100).some(n=>['sticky','fixed'].includes(fd.defaultView.getComputedStyle(n).position));
             frame.style.cssText='display:block;width:100%;border:0;height:'+h+'px';
-            themeHeader.replaceChildren(frame);themeHeader.style.cssText='height:auto;min-height:0;padding:0;display:block';
+            activated=true;themeHeader.replaceChildren(frame);themeHeader.style.cssText='height:auto;min-height:0;padding:0;display:block';
             if(sticky){themeHeader.style.position='sticky';themeHeader.style.top='0';themeHeader.style.zIndex='10';}
-            const observer=new ResizeObserver(()=>{const next=measure();if(next>=24&&next<=Math.min(500,window.innerHeight*0.6))frame.style.height=next+'px';});
+            observer=new ResizeObserver(()=>{try{const next=measure();if(next>=24&&next<=Math.min(500,window.innerHeight*0.6))frame.style.height=next+'px';else restore();}catch{restore();}});
             observer.observe(root);
-          }catch{frame.remove();}
+          }catch{restore();}
         },{once:true});
         frame.srcdoc='<!doctype html>'+isolated.documentElement.outerHTML;
         themeHeader.append(frame);
