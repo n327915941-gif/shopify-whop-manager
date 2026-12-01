@@ -1345,7 +1345,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  }
  function v108Polish(){
    const root=$('v108Inputs'),kind=$('v108Kind'),kindLabel=kind.closest('label');
-   root.prepend(kindLabel);
+   root.prepend(kindLabel.closest('.v108-field')||kindLabel);
    const wrap=label=>{
      if(label.parentElement.classList.contains('v108-field'))return;
      const help=label.nextElementSibling?.classList.contains('v135-help')?label.nextElementSibling:null;
@@ -1357,7 +1357,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    for(const label of Array.from(root.children).filter(el=>el.tagName==='LABEL'))wrap(label);
    for(const label of document.querySelectorAll('#v108IdentityDetails label'))wrap(label);
  }
- $('v108Kind').addEventListener('change',()=>{const kind=$('v108Kind'),label=kind.closest('label');$('v108Inputs').before(label);for(const id of ['v108Id','v108Name','v108Note'])$(id).value='';v108Draw();v108Polish();});v108Draw();v108Polish();
+ $('v108Kind').addEventListener('change',()=>{const kind=$('v108Kind'),label=kind.closest('label');const field=label.closest('.v108-field');$('v108Inputs').before(field||label);for(const id of ['v108Id','v108Name','v108Note'])$(id).value='';v108Draw();v108Polish();});v108Draw();v108Polish();
  let v108Writable=false;
  // Read-only onboarding summary belongs only to the simple dashboard.
  let onboardingDialog=null,onboardingReport,onboardingRetry,onboardingId='',onboardingKind='shopify',onboardingRevision=0;
