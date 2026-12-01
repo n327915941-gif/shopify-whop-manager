@@ -517,10 +517,10 @@ body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="whop"] #
 #v108AddAccountPanel>details>summary{background:#eaf2ff;padding:12px;border-radius:8px;font-size:16px}
 #v108AddAccountPanel .v27row,#v108AddAccountPanel #v108Inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;align-items:start;margin:12px 0}
 #v108AddAccountPanel .v108-field{min-width:0}
-#v108AddAccountPanel label:not([hidden]){display:grid;grid-template-columns:108px minmax(0,1fr);gap:8px;align-items:center;margin:0}
-#v108AddAccountPanel label .v108-caption{min-width:0;overflow-wrap:anywhere}
+#v108AddAccountPanel label:not([hidden]){display:grid;grid-template-columns:minmax(88px,max-content) minmax(0,1fr);gap:8px;align-items:center;margin:0}
+#v108AddAccountPanel label .v108-caption{min-width:0;white-space:nowrap;letter-spacing:normal}
 #v108AddAccountPanel input:not([type=hidden]),#v108AddAccountPanel select{height:38px}
-#v108AddAccountPanel .v108-field>.v135-help{margin:4px 0 0 116px;padding:0;border:0;background:transparent;text-align:right}
+#v108AddAccountPanel .v108-field>.v135-help{margin:4px 0 0 96px;padding:0;border:0;background:transparent;text-align:right}
 #v108AddAccountPanel .v108-field>.v135-help[open]{text-align:left}
 #v108AddAccountPanel .v108-field>.v135-help summary{font-size:12px}
 #v108AddAccountPanel #v108IdentityDetails{border-top:1px solid #dce7f4;padding-top:14px;margin-top:16px}
@@ -1173,7 +1173,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
   '<div class="v27row"><label>账户类型<select id="v108Kind"><option value="whop">Whop</option><option value="shopify">Shopify</option></select></label>'+
   '</div>'+
   '<div id="v108Inputs" class="v27row"></div>'+
-  '<div id="v108IdentityDetails"><strong>自动生成的名称和内部编号 / 可选备注</strong><div class="v27row"><label>内部编号<input id="v108Id" placeholder="自动生成，可修改" autocomplete="off"></label><label>显示名称<input id="v108Name" placeholder="自动读取，可修改"></label></div><div class="v27row"><label>备注（可选，最多160字）<input id="v108Note" maxlength="160" placeholder="用途 / 所属店铺 / 负责人"></label></div></div>'+
+  '<div id="v108IdentityDetails"><strong>自动生成的名称和内部编号 / 可选备注</strong><div class="v27row"><label>内部编号<input id="v108Id" placeholder="自动生成，可修改" autocomplete="off"></label><label>显示名称<input id="v108Name" placeholder="自动读取，可修改"></label></div><div class="v27row"><label>备注（可选）<input id="v108Note" maxlength="160" placeholder="用途 / 所属店铺 / 负责人"></label></div></div>'+
   '<p><button type="button" id="v108Add" disabled>安全新增</button></p>'+
   '<p id="v108Feedback" role="status" aria-live="polite"></p></details>';
  $('accounts').insertBefore(accountsPanel,$('v27secrets'));
@@ -1209,8 +1209,8 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  const v108Fields={
    whop:[['api_key','Whop API'],['webhook_secret','Webhook API'],['account_id','Whop 官方 Account ID (自动获取)'],['product_id','Product ID (自动获取)'],
      ['embed_test_plan_id','测试 Plan（可选）']],
-   shopify:[['domain','myshopify.com 域名'],['client_id','Shopify Client ID'],
-     ['client_secret','Client Secret'],['deployment_token','Shopify 部署 Token（Service Account Token，可选）'],['whop_profile','绑定的 Whop 收款账户']]
+   shopify:[['domain','临时域名'],['client_id','Client ID'],
+     ['client_secret','Client Secret'],['deployment_token','Access Token'],['whop_profile','绑定 Whop']]
  };
  const whopPermissionGroups=[['Checkout configurations',['Read checkout configurations','Create checkout configurations']],['Company',['Read company balance','Read business information']],['Members',['Read members']],['Payments',['Read payments','Charge payments','Read changes to payments']],['Plans',['Read plans','Create plans']],['Products',['Read products','Create products','Update products']]];
  function whopPermissionGuide(){
@@ -1271,7 +1271,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const tokenHelp=tokenLabel.nextElementSibling;
      const tokenNote=document.createElement('p');tokenNote.id='v108StorefrontStatus';tokenNote.style.gridColumn='1/-1';tokenNote.textContent='Storefront API 令牌由程序自动获取或创建，无需手动填写。';tokenLabel.before(tokenNote);tokenLabel.hidden=false;storefront.placeholder='可选：填写 Service Account Access Token';v108Required(tokenLabel,storefront,false);
      const pick=document.createElement('select');pick.id='v108WhopBinding';pick.setAttribute('aria-label','选择已有 Whop 账户');
-     const populate=()=>{const selected=bound.value;pick.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='暂不绑定（可稍后关联）';pick.append(blank);for(const entry of inventory?.whops||[]){const o=document.createElement('option');o.value=entry.id;o.textContent=(entry.name||entry.id)+' · '+entry.id;pick.append(o);}pick.value=selected;bound.value=pick.value;};
+     const populate=()=>{const selected=bound.value;pick.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='暂不绑定（可稍后关联）';pick.append(blank);const used=new Set((inventory?.stores||[]).map(store=>store.fields?.whop_profile?.value||store.whop_profile).filter(Boolean));for(const entry of inventory?.whops||[]){if(used.has(entry.id))continue;const o=document.createElement('option');o.value=entry.id;o.textContent=(entry.name||entry.id)+' · '+entry.id;pick.append(o);}pick.value=selected;bound.value=pick.value;};
      populate();bound.type='hidden';bound.before(pick);v108Required(bound.closest('label'),pick,false);pick.addEventListener('change',()=>{bound.value=pick.value;});
      const area=document.createElement('div');area.style.gridColumn='1/-1';const button=document.createElement('button');button.type='button';button.id='v108ShopifyDiscover';button.textContent='自动读取店铺资料';const status=document.createElement('p');status.setAttribute('role','status');area.append(button,status);root.append(area);
      let rev=0,autoName='',autoId='';for(const input of [domain,client,secret])input.addEventListener('input',()=>{rev++;button.disabled=false;status.textContent='';tokenLabel.hidden=false;v108Required(tokenLabel,storefront,false);tokenNote.textContent='Storefront API 令牌由程序自动获取或创建，无需手动填写。';root.dataset.storefrontAuto='';if($('v108Name').value===autoName)$('v108Name').value='';if($('v108Id').value===autoId)$('v108Id').value='';autoName='';autoId='';});
