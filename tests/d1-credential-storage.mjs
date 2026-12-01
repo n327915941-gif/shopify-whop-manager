@@ -1,3 +1,4 @@
+import {updateCredential,deleteCredentialProfile} from '../v27-secrets.js';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {initializeCredentialSnapshot,readCredentialSnapshot,credentialEnvironment,persistCredentialInventory} from '../credential-storage.js';
@@ -26,5 +27,13 @@ assert.equal(repeated.snapshot.revision,3);
 assert.deepEqual(JSON.parse((await credentialEnvironment({...staleLegacy,MANAGER_STORAGE_MODE:'d1'})).SHOPIFY_STORES),initial.shopify);
 
 await assert.rejects(readCredentialSnapshot({...env,MANAGER_CREDENTIAL_KEY:'cd'.repeat(32)}));
+const forbidCloudflare=async()=>{throw new Error('Unexpected Cloudflare configuration write')};
+const fresh=()=>credentialEnvironment(active);
+const shop={name:'Capacity regression',domain:'capacity-test.myshopify.com',client_id:'synthetic-id',client_secret:'synthetic-secret',whop_profile:'whop_a',enabled:false};
+assert.equal((await updateCredential(await fresh(),{kind:'shopify',id:'store_capacity',confirm:'store_capacity',create:true,patch:shop},forbidCloudflare)).ok,true);
+assert.equal((await updateCredential(await fresh(),{kind:'shopify',id:'store_capacity',confirm:'store_capacity',patch:{name:'Updated'}},forbidCloudflare)).ok,true);
+assert.equal((await readCredentialSnapshot(env)).value.shopify.store_capacity.name,'Updated');
+assert.equal((await deleteCredentialProfile(await fresh(),{kind:'shopify',id:'store_capacity',confirm:'store_capacity',acknowledge:'DELETE store_capacity'},forbidCloudflare)).status,200);
+assert.deepEqual((await readCredentialSnapshot(env)).value,initial);
 db.close();
 console.log('D1 credential storage regression passed');
