@@ -41,5 +41,16 @@ assert.equal((await updateCredential(await fresh(),{kind:'whop',id:'whop_capacit
 assert.equal((await readCredentialSnapshot(env)).value.whop.whop_capacity.name,'Updated Whop');
 assert.equal((await deleteCredentialProfile(await fresh(),{kind:'whop',id:'whop_capacity',confirm:'whop_capacity',acknowledge:'DELETE whop_capacity'},forbidCloudflare)).status,200);
 assert.deepEqual((await readCredentialSnapshot(env)).value,initial);
+db.exec('DROP TABLE manager_credentials');
+const {MANAGER_CREDENTIAL_KEY:unused,...keyless}=env;
+const keylessActive={...keyless,MANAGER_STORAGE_MODE:'d1'};
+assert.deepEqual((await initializeCredentialSnapshot(keyless)).snapshot.value,initial);
+const keylessFresh=()=>credentialEnvironment(keylessActive);
+assert.equal((await updateCredential(await keylessFresh(),{kind:'shopify',id:'store_capacity',confirm:'store_capacity',create:true,patch:shop},forbidCloudflare)).ok,true);
+assert.equal((await updateCredential(await keylessFresh(),{kind:'whop',id:'whop_capacity',confirm:'whop_capacity',create:true,patch:whop},forbidCloudflare)).ok,true);
+assert.equal((await readCredentialSnapshot(keyless)).value.whop.whop_capacity.name,whop.name);
+assert.equal((await deleteCredentialProfile(await keylessFresh(),{kind:'shopify',id:'store_capacity',confirm:'store_capacity',acknowledge:'DELETE store_capacity'},forbidCloudflare)).status,200);
+assert.equal((await deleteCredentialProfile(await keylessFresh(),{kind:'whop',id:'whop_capacity',confirm:'whop_capacity',acknowledge:'DELETE whop_capacity'},forbidCloudflare)).status,200);
+assert.deepEqual((await readCredentialSnapshot(keyless)).value,initial);
 db.close();
 console.log('D1 credential storage regression passed');
