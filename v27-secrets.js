@@ -1,3 +1,4 @@
+import {persistCredentialInventory} from './credential-storage.js';
 // Optional, strictly scoped credential management. No secret reads or plaintext responses.
 // Cloudflare token is never sent to the browser or persisted in GitHub.
 const SAFE_KIND = {shopify:'SHOPIFY_STORES',whop:'WHOP_ACCOUNTS'};
@@ -37,6 +38,7 @@ function safeCloudflareFailure(response,payload) {
 // The Secrets PUT endpoint cannot replace an existing plain_text binding (10053).
 // Read the deployed binding descriptors first, and inherit every untouched binding.
 async function writeShopifyPlainText(env,expectedText,newText,requestFetch) {
+  if(env.MANAGER_STORAGE_MODE==='d1') return persistCredentialInventory(env,'shopify',JSON.parse(newText));
   const url='https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID+
     '/workers/scripts/whop-to-shopify/settings';
   const headers={Authorization:'Bearer '+env.CLOUDFLARE_MANAGEMENT_TOKEN};
@@ -86,7 +88,7 @@ async function writeShopifyPlainText(env,expectedText,newText,requestFetch) {
 
 // Store theme attestations separately from general credential patches.
 export async function saveThemeConfirmation(env,id,theme,requestFetch=fetch){
-  if(!credentialWriteReady(env))return {status:503,result:{error:'Secure configuration writing unavailable'}};
+  if(!inventoryWriteReady(env))return {status:503,result:{error:'Secure configuration writing unavailable'}};
   if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)||!/^gid:\/\/shopify\/OnlineStoreTheme\/\d+$/.test(theme?.id||'')||!Number.isFinite(Date.parse(theme.updated_at)))return {status:400,result:{error:'Verified theme identity required'}};
   let stores;try{stores=JSON.parse(env.SHOPIFY_STORES);}catch{return {status:503,result:{error:'Stored configuration unavailable'}};}
   if(!objectValue(stores)||!Object.hasOwn(stores,id))return {status:404,result:{error:'Store not found'}};
@@ -95,13 +97,18 @@ export async function saveThemeConfirmation(env,id,theme,requestFetch=fetch){
   const saved=await writeShopifyPlainText(env,env.SHOPIFY_STORES,JSON.stringify(next),requestFetch);
   return saved.ok?{status:200,result:{success:true,theme_id:confirmation.theme_id,confirmed_at:confirmation.confirmed_at,verification:'merchant_attestation'}}:{status:saved.status,result:saved.result};
 }
+function inventoryWriteReady(env) {
+  if(env.MANAGER_STORAGE_MODE==='migrate') return false;
+  if(env.MANAGER_STORAGE_MODE==='d1') return !!env.MANAGER_DB && Number.isSafeInteger(env.MANAGER_CREDENTIAL_REVISION) && env.MANAGER_CREDENTIAL_REVISION>0;
+  return credentialWriteReady(env);
+}
 export function credentialWriteReady(env) {
   return typeof env.CLOUDFLARE_MANAGEMENT_TOKEN==='string' && env.CLOUDFLARE_MANAGEMENT_TOKEN.length>30 &&
     /^[0-9a-f]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID||'');
 }
 // Single-environment account deletion. Never cascade into a Shopify binding.
 export async function deleteCredentialProfile(env,body,requestFetch=fetch) {
-  if(!credentialWriteReady(env))return {status:503,result:{error:'Secure credential editing not configured'}};
+  if(!inventoryWriteReady(env))return {status:503,result:{error:'Secure credential editing not configured'}};
   const kind=String(body?.kind||''),id=String(body?.id||'');
   if(!Object.hasOwn(SAFE_KIND,kind)||!/^[A-Za-z0-9_-]{1,64}$/.test(id)||
      body?.confirm!==id||body?.acknowledge!=='DELETE '+id)
@@ -120,6 +127,10 @@ export async function deleteCredentialProfile(env,body,requestFetch=fetch) {
   const next={...profiles};
   delete next[id];
   const secret=SAFE_KIND[kind];
+  if(env.MANAGER_STORAGE_MODE==='d1') {
+    const saved=await persistCredentialInventory(env,kind,next);
+    return {status:saved.status,result:{...saved.result,...(saved.ok?{deleted:true,id,kind}:{})}};
+  }
   if(kind==='shopify'){
     const updated=await writeShopifyPlainText(env,env.SHOPIFY_STORES,
       JSON.stringify(next),requestFetch);
@@ -145,7 +156,7 @@ export async function deleteCredentialProfile(env,body,requestFetch=fetch) {
 }
 
 export async function updateCredential(env,body,requestFetch=fetch) {
-  if(!credentialWriteReady(env)) return {ok:false,status:503,result:{error:'Secure credential editing not configured; use Cloudflare Secrets'}};
+  if(!inventoryWriteReady(env)) return {ok:false,status:503,result:{error:'Secure credential editing not configured; use Cloudflare Secrets'}};
   const kind=String(body?.kind||'');
   const id=String(body?.id||'');
   const patch=body?.patch;
@@ -244,6 +255,10 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   }
   const name=SAFE_KIND[kind];
   const expected_revision=await credentialRecordRevision(env,kind,id,next[id]);
+  if(env.MANAGER_STORAGE_MODE==='d1') {
+    const saved=await persistCredentialInventory(env,kind,next);
+    return saved.ok?{...saved,result:{...saved.result,id,fields_updated:Object.keys(patch),expected_revision}}:saved;
+  }
   if(kind==='shopify'){
     const updated=await writeShopifyPlainText(env,env.SHOPIFY_STORES,JSON.stringify(next),requestFetch);
     if(!updated.ok)return updated;
