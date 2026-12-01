@@ -507,7 +507,6 @@ body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="whop"] #
 #v108AddAccountPanel #v108Inputs [hidden]{display:none!important}
 #v108AddAccountPanel #v108Inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 #v108AddAccountPanel #v108Inputs label{min-width:0!important}
-#v108AddAccountPanel .v27row,#v108AddAccountPanel #v108Inputs{grid-template-columns:minmax(0,1fr)}
 #v108AddAccountPanel>details{background:#f7faff;border-color:#d7e5f4}
 #v108AddAccountPanel>details>summary{color:#175ba7}
 @media(max-width:700px){#v108AddAccountPanel .v27row,#v108AddAccountPanel #v108Inputs{grid-template-columns:minmax(0,1fr)}}
