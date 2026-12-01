@@ -34,12 +34,15 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     q('.v27-steps')?.remove();
     const originalShop=document.title.replace(/^Checkout · /,'').trim().toLowerCase();
     const shopAlias=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(originalShop)?originalShop:'';
-    const fallback=document.createElement('a');
-    fallback.href='/';fallback.className='brand';fallback.textContent=originalShop||location.hostname;
-    fallback.style.cssText='color:inherit;text-decoration:none;font-size:18px';
-    themeHeader.replaceChildren(fallback);
-    themeHeader.style.cssText='height:auto;min-height:48px;visibility:visible';
-    themeHeader.removeAttribute('aria-hidden');themeHeader.hidden=false;
+    const row=document.createElement('div');row.className='checkout-theme-header-row';
+    const home=document.createElement('a');home.href='/';home.className='checkout-theme-brand';home.textContent=originalShop||location.hostname;
+    const cart=document.createElement('a');cart.href='/cart';cart.className='checkout-theme-icon checkout-theme-cart';cart.setAttribute('aria-label','Cart');
+    cart.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5h14l1.3 13H3.7L5 7.5Z"/><path d="M8.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg>';
+    row.append(home,cart);
+    const style=document.createElement('style');
+    style.textContent='header.top.checkout-theme-header{height:auto!important;min-height:0;display:block!important;padding:0;background:#fff;color:#222;border-bottom:1px solid #e5e5e5}.checkout-theme-header-row{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:1040px;margin:auto;padding:12px 32px;min-height:64px}.checkout-theme-brand{color:inherit;text-decoration:none;font:700 20px system-ui,sans-serif;min-width:0;overflow-wrap:anywhere}.checkout-theme-brand img{display:block;max-width:180px;max-height:42px;width:auto;height:auto;object-fit:contain}.checkout-theme-cart{display:flex;align-items:center;justify-content:center;color:#155a91;width:32px;height:36px;flex:none}.checkout-theme-cart svg{width:22px;height:22px}@media(max-width:900px){.checkout-theme-header-row{max-width:640px;padding:10px 20px;min-height:58px}.checkout-theme-brand img{max-width:140px;max-height:38px}}';
+    document.head.append(style);
+    themeHeader.classList.remove('checkout-theme-pending');themeHeader.classList.add('checkout-theme-header');themeHeader.removeAttribute('aria-hidden');themeHeader.hidden=false;themeHeader.style.cssText='';themeHeader.replaceChildren(row);
     const enhanceHeader=async()=>{
       try{
         const response=await fetch('/',{credentials:'same-origin',redirect:'error',cache:'no-cache',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(6000)});
@@ -64,80 +67,11 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         const logo=header.querySelector('img.header__heading-logo,img.site-header__logo-image,img[class*="logo"],a[href="/"] img,.header-logo img,a[class*="logo"] img');
         const logoSrc=logo&&safeUrl(logo.getAttribute('src'),true);
         const shopName=(doc.querySelector('meta[property="og:site_name"]')?.content||logo?.alt||header.querySelector('a[href="/"]')?.textContent||'').trim().slice(0,100);
-        const links=[];
-        const seen=new Set();
-        const menuSelector='nav a[href],[role="navigation"] a[href],header-menu a[href],.header__inline-menu a[href],.site-nav a[href],.header-menu a[href],.header__menu a[href],.menu-list a[href],.navigation a[href],.main-menu a[href],.mega-menu a[href]';
-        const roots=[...new Set([header,...doc.querySelectorAll('#header-group,.shopify-section-group-header-group,header-component,#shopify-section-header,.header-wrapper')])];
-        const candidates=[...new Set(roots.flatMap(root=>[...root.querySelectorAll(menuSelector)]))];
-        for(const a of candidates){
-          const href=safeUrl(a.getAttribute('href')),label=(a.textContent||'').trim().replace(/\s+/g,' ').slice(0,70);
-          if(a.closest('main,footer,aside,dialog,[hidden]')||!href||!label||seen.has(href))continue;
-          seen.add(href);links.push({href,label});if(links.length>=30)break;
-        }
-        if(!logoSrc&&!shopName&&!links.length)return;
-        if(shopName)publishShopName(shopName);
-        const create=(tag,text,parent)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(parent)parent.append(el);return el;};
-        const row=create('div',null);row.className='checkout-theme-header-row';
-        const icons={
-          search:'<circle cx="10.8" cy="10.8" r="6.2"/><path d="m15.5 15.5 4.3 4.3"/>',
-          account:'<circle cx="12" cy="7.4" r="3.2"/><path d="M4.7 21v-1.6a7.3 7.3 0 0 1 14.6 0V21Z"/>',
-          cart:'<path d="M5 7.5h14l1.3 13H3.7L5 7.5Z"/><path d="M8.5 8V5a3.5 3.5 0 0 1 7 0v3"/>'
-        };
-        const iconLink=(name,href,key,parent)=>{
-          const link=create('a',null,parent);link.href=href;link.className='checkout-theme-icon checkout-theme-'+key;
-          link.setAttribute('aria-label',name);
-          const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-          svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');
-          svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.45');
-          svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');
-          svg.innerHTML=icons[key];link.append(svg);return link;
-        };
-        iconLink('Search','/search','search',row);
-        const home=create('a',null,row);home.href='/';home.className='checkout-theme-brand';
-        home.setAttribute('aria-label',shopName||'Store home');
-        if(logoSrc){const img=create('img',null,home);img.src=logoSrc;img.alt=shopName||'Store logo';}
-        else home.textContent=shopName||themeHeader.querySelector('.brand')?.textContent?.split('·')[0]?.trim()||'Store';
-        const actions=create('div',null,row);actions.className='checkout-theme-actions';
-        iconLink('Account','/account','account',actions);
-        const cart=iconLink('Cart','/cart','cart',actions);
-        // Counts come from the server-verified checkout line quantities, not a fixed value.
-        const liveCount=document.documentElement.dataset.checkoutCartCount;
-        const count=liveCount!==undefined?Number(liveCount):[...document.querySelectorAll('.shell .items .qty')].reduce((sum,node)=>{
-          const n=Number(node.textContent.trim());return sum+(Number.isSafeInteger(n)&&n>0?n:0);
-        },0);
-        if(count>0){const badge=create('span',String(count),cart);badge.className='checkout-theme-cart-count';badge.setAttribute('aria-hidden','true');cart.setAttribute('aria-label','Cart, '+count+' items');}
-        if(links.length){const nav=create('nav',null,row);nav.setAttribute('aria-label','Store navigation');
-        for(const item of links){const link=create('a',item.label,nav);link.href=item.href;}}else row.style.gridTemplateRows='minmax(58px,auto)';
-        // Preserve the active announcement text without importing theme scripts.
-        const announcement=doc.querySelector('.shopify-section-group-header-group .announcement-bar__message,.announcement-bar__message,.announcement-bar__announcement,#header-group [class$="-announcement"]');
-        const announcementText=(announcement?.textContent||'').trim().replace(/\s+/g,' ').slice(0,300);
-        const banner=announcementText?create('div',announcementText):null;
-        if(banner)banner.className='checkout-theme-announcement';
-        const style=create('style',null,document.head);
-        style.textContent='header.top.checkout-theme-header{height:auto!important;min-height:0;display:block!important;padding:0;background:white;color:#292929;border-bottom:1px solid #e3e1df}.checkout-theme-header-row{display:grid;grid-template-columns:1fr minmax(0,auto) 1fr;grid-template-rows:minmax(58px,auto) minmax(36px,auto);align-items:center;margin:auto;padding:0;max-width:none;column-gap:16px}.checkout-theme-header-row a{color:inherit;text-decoration:none}.checkout-theme-header-row a:hover{text-decoration:underline}.checkout-theme-brand{grid-column:2;grid-row:1;text-align:center;font-family:Georgia,serif;font-size:16px!important;font-weight:700;letter-spacing:0}.checkout-theme-brand img{display:block;max-width:180px;max-height:48px;width:auto;height:auto;object-fit:contain}.checkout-theme-search{grid-column:1;grid-row:1;justify-self:start;margin-left:24px}.checkout-theme-actions{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:18px;margin-right:34px}.checkout-theme-icon{display:inline-flex;position:relative;align-items:center;justify-content:center;width:28px;height:36px}.checkout-theme-icon svg{width:19px;height:19px;display:block}.checkout-theme-cart-count{position:absolute;right:-5px;top:1px;min-width:17px;height:17px;border-radius:50%;padding:0 3px;display:grid;place-items:center;background:#444;color:#fff;font:10px/1 system-ui,sans-serif}.checkout-theme-header-row nav{grid-column:1/-1;grid-row:2;border-top:1px solid #e3e1df;display:flex;align-items:center;justify-content:center;gap:22px;min-height:36px;padding:7px 18px;overflow-x:auto;white-space:nowrap;font:14px/1.4 system-ui,sans-serif}.checkout-theme-announcement{text-align:center;padding:8px 12px;background:#f2f2f2;color:#242424;font-size:12px}@media(max-width:700px){.checkout-theme-header-row{column-gap:6px;grid-template-rows:minmax(54px,auto) minmax(36px,auto)}.checkout-theme-search{margin-left:12px}.checkout-theme-actions{margin-right:14px;gap:8px}.checkout-theme-brand img{max-width:140px;max-height:42px}.checkout-theme-header-row nav{gap:18px;justify-content:safe center}}';
-        // Accept only literal hex colors from the header, never arbitrary theme CSS.
-        const bg=[...header.style].filter(k=>/header.*(?:bg|background)$/.test(k)).map(k=>header.style.getPropertyValue(k).trim()).find(v=>/^#[0-9a-f]{6}$/i.test(v));
-        themeHeader.style.cssText='';
-        if(bg){const rgb=[1,3,5].map(i=>parseInt(bg.slice(i,i+2),16));themeHeader.style.backgroundColor=bg;themeHeader.style.color=(rgb[0]*299+rgb[1]*587+rgb[2]*114)/1000<145?'#fff':'#242424';}
-        if(!links.length)row.style.gridTemplateRows='minmax(48px,auto)';
-        themeHeader.classList.remove('checkout-theme-pending');
-        themeHeader.removeAttribute('aria-hidden');
-        themeHeader.classList.add('checkout-theme-header');
-        themeHeader.replaceChildren(...(banner?[banner,row]:[row]));
-      }catch{/* The standalone checkout remains available if theme reading fails. */}
+        if(shopName){publishShopName(shopName);home.textContent=shopName;}
+        if(logoSrc){const img=document.createElement('img');img.alt=shopName||'Store logo';img.onload=()=>home.replaceChildren(img);img.src=logoSrc;}
+      }catch{/* Keep the store name and cart available if theme reading fails. */}
     };
-    void enhanceHeader().finally(()=>{
-      if(!themeHeader.classList.contains('checkout-theme-pending'))return;
-      const name=document.title.replace(/^Checkout · /,'').trim()||location.hostname;
-      const home=document.createElement('a');
-      home.href='/';home.className='brand';home.textContent=name;
-      home.style.cssText='color:inherit;text-decoration:none';
-      themeHeader.replaceChildren(home);
-      themeHeader.classList.remove('checkout-theme-pending');
-      themeHeader.removeAttribute('aria-hidden');
-      themeHeader.hidden=false;
-      themeHeader.style.cssText='height:auto;min-height:48px;visibility:visible';
-    });
+    void enhanceHeader();
   }
   // A visual US dialing prefix belongs outside the input value. Phone data
   // stays in the existing form field; no payment data is ever collected here.
