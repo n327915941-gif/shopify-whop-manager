@@ -140,6 +140,12 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           if(node.hasAttribute('style')){for(const k of node.style){const v=node.style.getPropertyValue(k).trim();if((/^--[a-z0-9-]+$/i.test(k)||/^(color|background-color|font-size|font-weight|width|height|max-width|min-height|padding|margin|gap|display|align-items|justify-content)$/.test(k))&&/^[a-z0-9#.,%()\s-]+$/i.test(v)&&!/(url|image|expression|attr)\s*\(/i.test(v))out.style.setProperty(k,v);}}
           if(tag==='a'){const href=node.hasAttribute('href')&&safeUrl(node.getAttribute('href'));if(href){out.href=new URL(href,location.origin).href;out.target='_top';}}
           if(tag==='img'){const src=node.hasAttribute('src')&&safeUrl(node.getAttribute('src'),true);if(src)out.src=src;}
+          if(tag==='img'||tag==='source'){
+            const raw=node.getAttribute('srcset')||'';
+            const candidates=raw.split(',').map(part=>{const m=part.trim().match(/^(\S+)(?:\s+(\d+w|\d+(?:\.\d+)?x))?$/);if(!m)return '';const url=safeUrl(m[1],true);return url?url+(m[2]?' '+m[2]:''):'';}).filter(Boolean);
+            if(candidates.length)out.setAttribute('srcset',candidates.join(', '));
+            for(const key of ['sizes','media','type']){const value=node.getAttribute(key);if(value&&value.length<=500&&!/[<>]/.test(value))out.setAttribute(key,value);}
+          }
           if(tag==='button')out.type='button';
           for(const child of node.childNodes){const c=clean(child);if(c)out.append(c);}
           return out;
