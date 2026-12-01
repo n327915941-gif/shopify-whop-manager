@@ -32,6 +32,14 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
   })();
   if(themeHeader){
     q('.v27-steps')?.remove();
+    const originalShop=document.title.replace(/^Checkout · /,'').trim().toLowerCase();
+    const shopAlias=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(originalShop)?originalShop:'';
+    const fallback=document.createElement('a');
+    fallback.href='/';fallback.className='brand';fallback.textContent=originalShop||location.hostname;
+    fallback.style.cssText='color:inherit;text-decoration:none;font-size:18px';
+    themeHeader.replaceChildren(fallback);
+    themeHeader.style.cssText='height:auto;min-height:48px;visibility:visible';
+    themeHeader.removeAttribute('aria-hidden');themeHeader.hidden=false;
     const enhanceHeader=async()=>{
       try{
         const response=await fetch('/',{credentials:'same-origin',redirect:'error',cache:'no-cache',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(6000)});
@@ -41,7 +49,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         const template=document.createElement('template');
         template.innerHTML=markup;
         const doc=template.content;
-        const header=doc.querySelector('.shopify-section-group-header-group header,header.header,header.site-header,#shopify-section-header header,header[role="banner"],header')||doc.querySelector('header-component,.shopify-section-group-header-group,.header-wrapper');
+        const header=doc.querySelector('#header-group [class$="-header"],#header-group [class*="-header--"]')||doc.querySelector('.shopify-section-group-header-group header,header.header,header.site-header,#shopify-section-header header,header[role="banner"],header')||doc.querySelector('header-component,#header-group,.shopify-section-group-header-group,.header-wrapper');
         publishShopName(doc.querySelector('meta[property="og:site_name"]')?.content);
         if(!header||header.closest('main'))return;
         const safeUrl=(value,asset=false)=>{
@@ -49,21 +57,21 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
             const u=new URL(value,location.origin);
             if(u.protocol!=='https:'||u.username||u.password)return null;
             if(asset)return u.origin===location.origin||u.hostname==='cdn.shopify.com'?u.href:null;
-            if(u.origin!==location.origin||!/^\/(?:$|collections(?:\/|$)|products(?:\/|$)|pages(?:\/|$)|blogs(?:\/|$)|search(?:\/|$)|account(?:\/|$)|cart(?:\/|$))/.test(u.pathname))return null;
-            return u.pathname+u.search;
+            if((u.origin!==location.origin&&!(shopAlias&&u.hostname===shopAlias&&u.port===''))||!/^\/(?:$|collections(?:\/|$)|products(?:\/|$)|pages(?:\/|$)|blogs(?:\/|$)|search(?:\/|$)|account(?:\/|$)|cart(?:\/|$))/.test(u.pathname))return null;
+            return u.pathname+u.search+u.hash;
           }catch{return null;}
         };
-        const logo=header.querySelector('img.header__heading-logo,img.site-header__logo-image,img[class*="logo"],a[href="/"] img,.header-logo img');
+        const logo=header.querySelector('img.header__heading-logo,img.site-header__logo-image,img[class*="logo"],a[href="/"] img,.header-logo img,a[class*="logo"] img');
         const logoSrc=logo&&safeUrl(logo.getAttribute('src'),true);
         const shopName=(doc.querySelector('meta[property="og:site_name"]')?.content||logo?.alt||header.querySelector('a[href="/"]')?.textContent||'').trim().slice(0,100);
         const links=[];
         const seen=new Set();
         const menuSelector='nav a[href],[role="navigation"] a[href],header-menu a[href],.header__inline-menu a[href],.site-nav a[href],.header-menu a[href],.header__menu a[href],.menu-list a[href],.navigation a[href],.main-menu a[href],.mega-menu a[href]';
-        const roots=[...new Set([header,...doc.querySelectorAll('.shopify-section-group-header-group,header-component,#shopify-section-header,.header-wrapper')])];
+        const roots=[...new Set([header,...doc.querySelectorAll('#header-group,.shopify-section-group-header-group,header-component,#shopify-section-header,.header-wrapper')])];
         const candidates=[...new Set(roots.flatMap(root=>[...root.querySelectorAll(menuSelector)]))];
         for(const a of candidates){
           const href=safeUrl(a.getAttribute('href')),label=(a.textContent||'').trim().replace(/\s+/g,' ').slice(0,70);
-          if(!href||!label||seen.has(href))continue;
+          if(a.closest('main,footer,aside,dialog,[hidden]')||!href||!label||seen.has(href))continue;
           seen.add(href);links.push({href,label});if(links.length>=30)break;
         }
         if(!logoSrc&&!shopName&&!links.length)return;
@@ -101,12 +109,17 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         if(links.length){const nav=create('nav',null,row);nav.setAttribute('aria-label','Store navigation');
         for(const item of links){const link=create('a',item.label,nav);link.href=item.href;}}else row.style.gridTemplateRows='minmax(58px,auto)';
         // Preserve the active announcement text without importing theme scripts.
-        const announcement=doc.querySelector('.shopify-section-group-header-group .announcement-bar__message,.announcement-bar__message,.announcement-bar__announcement');
+        const announcement=doc.querySelector('.shopify-section-group-header-group .announcement-bar__message,.announcement-bar__message,.announcement-bar__announcement,#header-group [class$="-announcement"]');
         const announcementText=(announcement?.textContent||'').trim().replace(/\s+/g,' ').slice(0,300);
         const banner=announcementText?create('div',announcementText):null;
         if(banner)banner.className='checkout-theme-announcement';
         const style=create('style',null,document.head);
-        style.textContent='header.top.checkout-theme-header{height:auto!important;min-height:0;display:block!important;padding:0;background:white;color:#292929;border-bottom:1px solid #e3e1df}.checkout-theme-header-row{display:grid;grid-template-columns:1fr minmax(0,auto) 1fr;grid-template-rows:minmax(58px,auto) minmax(36px,auto);align-items:center;margin:auto;padding:0;max-width:none;column-gap:16px}.checkout-theme-header-row a{color:inherit;text-decoration:none}.checkout-theme-header-row a:hover{text-decoration:underline}.checkout-theme-brand{grid-column:2;grid-row:1;text-align:center;font-family:Georgia,serif;font-size:16px!important;font-weight:700;letter-spacing:0}.checkout-theme-brand img{display:block;max-width:180px;max-height:48px;width:auto;height:auto;object-fit:contain}.checkout-theme-search{grid-column:1;grid-row:1;justify-self:start;margin-left:24px}.checkout-theme-actions{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:18px;margin-right:34px}.checkout-theme-icon{display:inline-flex;position:relative;align-items:center;justify-content:center;width:28px;height:36px}.checkout-theme-icon svg{width:19px;height:19px;display:block}.checkout-theme-cart-count{position:absolute;right:-5px;top:1px;min-width:17px;height:17px;border-radius:50%;padding:0 3px;display:grid;place-items:center;background:#444;color:#fff;font:10px/1 system-ui,sans-serif}.checkout-theme-header-row nav{grid-column:1/-1;grid-row:2;border-top:1px solid #e3e1df;display:flex;align-items:center;justify-content:center;gap:22px;min-height:36px;padding:7px 18px;overflow-x:auto;white-space:nowrap;font:14px/1.4 Georgia,serif}.checkout-theme-announcement{text-align:center;padding:8px 12px;background:#f2f2f2;color:#242424;font-size:12px}@media(max-width:700px){.checkout-theme-header-row{column-gap:6px;grid-template-rows:minmax(54px,auto) minmax(36px,auto)}.checkout-theme-search{margin-left:12px}.checkout-theme-actions{margin-right:14px;gap:8px}.checkout-theme-brand img{max-width:140px;max-height:42px}.checkout-theme-header-row nav{gap:18px;justify-content:safe center}}';
+        style.textContent='header.top.checkout-theme-header{height:auto!important;min-height:0;display:block!important;padding:0;background:white;color:#292929;border-bottom:1px solid #e3e1df}.checkout-theme-header-row{display:grid;grid-template-columns:1fr minmax(0,auto) 1fr;grid-template-rows:minmax(58px,auto) minmax(36px,auto);align-items:center;margin:auto;padding:0;max-width:none;column-gap:16px}.checkout-theme-header-row a{color:inherit;text-decoration:none}.checkout-theme-header-row a:hover{text-decoration:underline}.checkout-theme-brand{grid-column:2;grid-row:1;text-align:center;font-family:Georgia,serif;font-size:16px!important;font-weight:700;letter-spacing:0}.checkout-theme-brand img{display:block;max-width:180px;max-height:48px;width:auto;height:auto;object-fit:contain}.checkout-theme-search{grid-column:1;grid-row:1;justify-self:start;margin-left:24px}.checkout-theme-actions{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:18px;margin-right:34px}.checkout-theme-icon{display:inline-flex;position:relative;align-items:center;justify-content:center;width:28px;height:36px}.checkout-theme-icon svg{width:19px;height:19px;display:block}.checkout-theme-cart-count{position:absolute;right:-5px;top:1px;min-width:17px;height:17px;border-radius:50%;padding:0 3px;display:grid;place-items:center;background:#444;color:#fff;font:10px/1 system-ui,sans-serif}.checkout-theme-header-row nav{grid-column:1/-1;grid-row:2;border-top:1px solid #e3e1df;display:flex;align-items:center;justify-content:center;gap:22px;min-height:36px;padding:7px 18px;overflow-x:auto;white-space:nowrap;font:14px/1.4 system-ui,sans-serif}.checkout-theme-announcement{text-align:center;padding:8px 12px;background:#f2f2f2;color:#242424;font-size:12px}@media(max-width:700px){.checkout-theme-header-row{column-gap:6px;grid-template-rows:minmax(54px,auto) minmax(36px,auto)}.checkout-theme-search{margin-left:12px}.checkout-theme-actions{margin-right:14px;gap:8px}.checkout-theme-brand img{max-width:140px;max-height:42px}.checkout-theme-header-row nav{gap:18px;justify-content:safe center}}';
+        // Accept only literal hex colors from the header, never arbitrary theme CSS.
+        const bg=[...header.style].filter(k=>/header.*(?:bg|background)$/.test(k)).map(k=>header.style.getPropertyValue(k).trim()).find(v=>/^#[0-9a-f]{6}$/i.test(v));
+        themeHeader.style.cssText='';
+        if(bg){const rgb=[1,3,5].map(i=>parseInt(bg.slice(i,i+2),16));themeHeader.style.backgroundColor=bg;themeHeader.style.color=(rgb[0]*299+rgb[1]*587+rgb[2]*114)/1000<145?'#fff':'#242424';}
+        if(!links.length)row.style.gridTemplateRows='minmax(48px,auto)';
         themeHeader.classList.remove('checkout-theme-pending');
         themeHeader.removeAttribute('aria-hidden');
         themeHeader.classList.add('checkout-theme-header');
@@ -123,6 +136,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       themeHeader.classList.remove('checkout-theme-pending');
       themeHeader.removeAttribute('aria-hidden');
       themeHeader.hidden=false;
+      themeHeader.style.cssText='height:auto;min-height:48px;visibility:visible';
     });
   }
   // A visual US dialing prefix belongs outside the input value. Phone data
