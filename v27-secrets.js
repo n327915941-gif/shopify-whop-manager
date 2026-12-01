@@ -98,6 +98,7 @@ export async function saveThemeConfirmation(env,id,theme,requestFetch=fetch){
   return saved.ok?{status:200,result:{success:true,theme_id:confirmation.theme_id,confirmed_at:confirmation.confirmed_at,verification:'merchant_attestation'}}:{status:saved.status,result:saved.result};
 }
 function inventoryWriteReady(env) {
+  if(env.MANAGER_STORAGE_MODE==='migrate') return false;
   if(env.MANAGER_STORAGE_MODE==='d1') return !!env.MANAGER_DB && Number.isSafeInteger(env.MANAGER_CREDENTIAL_REVISION) && env.MANAGER_CREDENTIAL_REVISION>0;
   return credentialWriteReady(env);
 }
