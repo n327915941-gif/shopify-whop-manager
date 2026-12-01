@@ -85,6 +85,9 @@ body[data-v27-mode="simple"] #accounts > #stores,
 body[data-v27-mode="simple"] #accounts > #whops{display:none!important}
 /* Explicit exception to legacy simple-mode section hiding. */
 body[data-v27-mode="simple"] #accounts>section#productionReleasePanel{display:block!important}
+.production-release-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.production-release-grid>article{min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){.production-release-grid{grid-template-columns:minmax(0,1fr)}}
 #productionReleasePanel input[type="checkbox"]{width:auto!important;min-width:18px;flex:0 0 auto;accent-color:#1e4774}
 #productionReleasePanel input[type="text"]{box-sizing:border-box;width:100%;max-width:560px}
 
@@ -1898,7 +1901,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  const releaseHeading=document.createElement('h2');releaseHeading.textContent='正式付款开关';
  const releaseHelp=document.createElement('p');releaseHelp.textContent='选择对应店铺管理正式付款和自动建单；不会影响 Checkout 跳转。';
  const releaseReload=document.createElement('button');releaseReload.type='button';releaseReload.textContent='刷新正式付款状态';
- const releaseOutput=document.createElement('div');releaseOutput.setAttribute('aria-live','polite');
+ const releaseOutput=document.createElement('div');releaseOutput.className='production-release-grid';releaseOutput.setAttribute('aria-live','polite');
  const diagnosticBtn=document.createElement('button');diagnosticBtn.type='button';diagnosticBtn.textContent='检测 Cloudflare 配置权限（只读）';diagnosticBtn.style.marginLeft='0';
  const diagnosticOutput=document.createElement('p');diagnosticOutput.setAttribute('role','status');diagnosticOutput.style.cssText='overflow-wrap:anywhere;white-space:pre-wrap';
  diagnosticBtn.addEventListener('click',async()=>{
