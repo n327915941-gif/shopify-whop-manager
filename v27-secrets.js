@@ -1,4 +1,4 @@
-import {persistCredentialInventory} from './credential-storage.js';
+import {persistCredentialInventory, writeCredentialSnapshot} from './credential-storage.js';
 // Optional, strictly scoped credential management. No secret reads or plaintext responses.
 // Cloudflare token is never sent to the browser or persisted in GitHub.
 const SAFE_KIND = {shopify:'SHOPIFY_STORES',whop:'WHOP_ACCOUNTS'};
@@ -211,6 +211,7 @@ export async function updateCredential(env,body,requestFetch=fetch) {
     // The plan ID is copied as configuration only; the checkout still verifies
     // remote ownership, product, one-time billing and final payable amount.
     patch.whop_embed_test_plan_id=boundPlan;
+    patch.enabled=true;
     const changing=existing[id]?.whop_profile!==patch.whop_profile;
     if(changing){
       // Never carry an existing merchant's order-sync authorization forward.
@@ -256,7 +257,12 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   const name=SAFE_KIND[kind];
   const expected_revision=await credentialRecordRevision(env,kind,id,next[id]);
   if(env.MANAGER_STORAGE_MODE==='d1') {
-    const saved=await persistCredentialInventory(env,kind,next);
+    let saved;
+    if(kind==='shopify' && Object.hasOwn(patch,'whop_profile') && patch.whop_profile){
+      const whop={...other,[patch.whop_profile]:{...other[patch.whop_profile],enabled:true}};
+      const result=await writeCredentialSnapshot(env,env.MANAGER_CREDENTIAL_REVISION,{shopify:next,whop});
+      saved=result.ok?{ok:true,status:200,result:{success:true,storage:'d1',revision:result.revision}}:{ok:false,status:409,result:{error:'Account configuration changed; refresh and retry'}};
+    }else saved=await persistCredentialInventory(env,kind,next);
     return saved.ok?{...saved,result:{...saved.result,id,fields_updated:Object.keys(patch),expected_revision}}:saved;
   }
   if(kind==='shopify'){
