@@ -58,10 +58,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         const shopName=(doc.querySelector('meta[property="og:site_name"]')?.content||logo?.alt||header.querySelector('a[href="/"]')?.textContent||'').trim().slice(0,100);
         const links=[];
         const seen=new Set();
-        for(const a of header.querySelectorAll('nav a[href],.header__inline-menu a[href],.site-nav a[href]')){
+        const menuSelector='nav a[href],[role="navigation"] a[href],header-menu a[href],.header__inline-menu a[href],.site-nav a[href],.header-menu a[href],.header__menu a[href],.menu-list a[href],.navigation a[href],.main-menu a[href],.mega-menu a[href]';
+        const roots=[...new Set([header,...doc.querySelectorAll('.shopify-section-group-header-group,header-component,#shopify-section-header,.header-wrapper')])];
+        const candidates=[...new Set(roots.flatMap(root=>[...root.querySelectorAll(menuSelector)]))];
+        for(const a of candidates){
           const href=safeUrl(a.getAttribute('href')),label=(a.textContent||'').trim().replace(/\s+/g,' ').slice(0,70);
           if(!href||!label||seen.has(href))continue;
-          seen.add(href);links.push({href,label});if(links.length>=10)break;
+          seen.add(href);links.push({href,label});if(links.length>=30)break;
         }
         if(!logoSrc&&!shopName&&!links.length)return;
         if(shopName)publishShopName(shopName);
@@ -95,8 +98,8 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           const n=Number(node.textContent.trim());return sum+(Number.isSafeInteger(n)&&n>0?n:0);
         },0);
         if(count>0){const badge=create('span',String(count),cart);badge.className='checkout-theme-cart-count';badge.setAttribute('aria-hidden','true');cart.setAttribute('aria-label','Cart, '+count+' items');}
-        const nav=create('nav',null,row);nav.setAttribute('aria-label','Store navigation');
-        for(const item of links){const link=create('a',item.label,nav);link.href=item.href;}
+        if(links.length){const nav=create('nav',null,row);nav.setAttribute('aria-label','Store navigation');
+        for(const item of links){const link=create('a',item.label,nav);link.href=item.href;}}else row.style.gridTemplateRows='minmax(58px,auto)';
         // Preserve the active announcement text without importing theme scripts.
         const announcement=doc.querySelector('.shopify-section-group-header-group .announcement-bar__message,.announcement-bar__message,.announcement-bar__announcement');
         const announcementText=(announcement?.textContent||'').trim().replace(/\s+/g,' ').slice(0,300);
