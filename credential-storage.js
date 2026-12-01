@@ -58,3 +58,24 @@ export async function writeCredentialSnapshot(env,expectedRevision,value) {
   const result=await env.MANAGER_DB.prepare('UPDATE manager_credentials SET revision=?,nonce=?,ciphertext=? WHERE id=1 AND revision=?').bind(revision,nonce,ciphertext,expectedRevision).run();
   return {ok:result.meta.changes===1,revision};
 }
+
+// Activation is explicit. Before activation the legacy environment remains authoritative.
+export async function credentialEnvironment(env) {
+  if(env.MANAGER_STORAGE_MODE!=='d1') return env;
+  const snapshot=await readCredentialSnapshot(env);
+  if(!snapshot) throw new Error('Manager migration not initialized');
+  return Object.assign(Object.create(env),{
+    SHOPIFY_STORES:JSON.stringify(snapshot.value.shopify),
+    WHOP_ACCOUNTS:JSON.stringify(snapshot.value.whop),
+    MANAGER_CREDENTIAL_REVISION:snapshot.revision
+  });
+}
+export async function persistCredentialInventory(env,kind,next) {
+  if(!['shopify','whop'].includes(kind)) throw new Error('Invalid inventory kind');
+  const revision=env.MANAGER_CREDENTIAL_REVISION;
+  const value={shopify:JSON.parse(env.SHOPIFY_STORES),whop:JSON.parse(env.WHOP_ACCOUNTS)};
+  value[kind]=next;
+  const saved=await writeCredentialSnapshot(env,revision,value);
+  return saved.ok?{ok:true,status:200,result:{success:true,storage:'d1',revision:saved.revision}}:
+    {ok:false,status:409,result:{error:'Account configuration changed; refresh and retry'}};
+}
