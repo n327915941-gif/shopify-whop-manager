@@ -496,6 +496,21 @@ body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="whop"] #
 #managerSetupGuide .setup-guide-done{background:#0865d9;border-color:#0865d9;color:white}
 @media(max-width:580px){#managerSetupGuide .setup-guide-head,#managerSetupGuide .setup-guide-body,#managerSetupGuide .setup-guide-footer{padding:12px 14px}#managerSetupGuide h2{font-size:18px}#managerSetupGuideButton{font-size:12px}}
 
+#v108AddAccountPanel details{margin-top:16px;border:1px solid #e0e6ee;border-radius:10px;padding:16px}
+#v108AddAccountPanel details summary{list-style-position:inside}
+#v108AddAccountPanel .v27row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px;margin:16px 0}
+#v108AddAccountPanel .v27row label{display:flex;flex-direction:column;align-items:stretch;min-width:0;width:100%;gap:7px;font-size:13px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+#v108AddAccountPanel .v27row input,
+#v108AddAccountPanel .v27row select{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;height:43px;margin:0;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#172333;font:inherit;font-weight:400}
+#v108AddAccountPanel .v27row input:focus,
+#v108AddAccountPanel .v27row select:focus{outline:2px solid #3778b5;outline-offset:1px}
+#v108AddAccountPanel #v108Inputs [hidden]{display:none!important}
+#v108AddAccountPanel #v108Inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#v108AddAccountPanel #v108Inputs label{min-width:0!important}
+#v108AddAccountPanel .v27row,#v108AddAccountPanel #v108Inputs{grid-template-columns:minmax(0,1fr)}
+#v108AddAccountPanel>details{background:#f7faff;border-color:#d7e5f4}
+#v108AddAccountPanel>details>summary{color:#175ba7}
+@media(max-width:700px){#v108AddAccountPanel .v27row,#v108AddAccountPanel #v108Inputs{grid-template-columns:minmax(0,1fr)}}
 </style>`;
 const EXTRA_JS=String.raw`<script id="v27-admin">
 (() => {
@@ -2973,15 +2988,19 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  credentialWorkspace.style.cssText='padding:12px;margin:12px 0;border:1px solid #dce3ed;background:#fff;border-radius:12px';
  const credentialNav=document.createElement('div');
  credentialNav.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px';
+ const addDetails=accountsPanel.querySelector('details:has(#v108Kind)');
+ const addPanel=document.createElement('section');addPanel.id='v108AddAccountPanel';addPanel.append(addDetails);addDetails.open=true;
  const tabViews={
    accounts:accountsPanel,
    keys:container,
-   binding:associations
+   binding:associations,
+   add:addPanel
  };
  const tabTitles={
    accounts:'账户管理 · 创建/删除',
    keys:'密钥与备注 · 更新',
-   binding:'店铺与 Whop · 关联'
+   binding:'店铺与 Whop · 关联',
+   add:'添加店铺 / Whop'
  };
  const tabButtons={};
  function openCredentialTab(name) {
@@ -3003,7 +3022,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  }
  credentialNav.setAttribute('role','tablist');
  $('accounts').insertBefore(credentialWorkspace,associations);
- credentialWorkspace.append(credentialNav,accountsPanel,container,associations);
+ credentialWorkspace.append(credentialNav,accountsPanel,container,associations,addPanel);
  openCredentialTab('accounts');
 
  // v130 professional workspace: organize EVERY inherited diagnostic, not only
@@ -3338,7 +3357,6 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
 
  // Visually distinct account column headers and direct shortcuts to the
  // original shared add form. Do not discard a partially entered draft.
- const addDetails=accountsPanel.querySelector('details:has(#v108Kind)');
  for(const [id,kind,icon,label] of [['v110Shopify','shopify','store','+ 添加店铺'],['v110Whop','whop','whop','+ 添加 Whop'],['v110Associations',null,'link',null]]){
    const col=$(id)?.closest('.v110column'),heading=col?.querySelector('h3');
    if(!col||!heading)continue;
@@ -3348,7 +3366,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    const button=document.createElement('button');button.type='button';button.className='manager-ui-add';button.textContent=label;
    button.addEventListener('click',()=>{
      if($('accounts').hidden)return;
-     addDetails.open=true;
+     openCredentialTab('add');addDetails.open=true;
      const select=$('v108Kind');
      if(select.value!==kind){
        const draft=[...addDetails.querySelectorAll('input:not([type="hidden"])')].some(el=>String(el.value||'').trim());
