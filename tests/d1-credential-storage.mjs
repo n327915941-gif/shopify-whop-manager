@@ -35,5 +35,11 @@ assert.equal((await updateCredential(await fresh(),{kind:'shopify',id:'store_cap
 assert.equal((await readCredentialSnapshot(env)).value.shopify.store_capacity.name,'Updated');
 assert.equal((await deleteCredentialProfile(await fresh(),{kind:'shopify',id:'store_capacity',confirm:'store_capacity',acknowledge:'DELETE store_capacity'},forbidCloudflare)).status,200);
 assert.deepEqual((await readCredentialSnapshot(env)).value,initial);
+const whop={name:'Capacity regression',account_id:'biz_test',product_id:'prod_test',api_key:'synthetic-api',webhook_secret:'synthetic-webhook',sandbox:false,enabled:false};
+assert.equal((await updateCredential(await fresh(),{kind:'whop',id:'whop_capacity',confirm:'whop_capacity',create:true,patch:whop},forbidCloudflare)).ok,true);
+assert.equal((await updateCredential(await fresh(),{kind:'whop',id:'whop_capacity',confirm:'whop_capacity',patch:{name:'Updated Whop'}},forbidCloudflare)).ok,true);
+assert.equal((await readCredentialSnapshot(env)).value.whop.whop_capacity.name,'Updated Whop');
+assert.equal((await deleteCredentialProfile(await fresh(),{kind:'whop',id:'whop_capacity',confirm:'whop_capacity',acknowledge:'DELETE whop_capacity'},forbidCloudflare)).status,200);
+assert.deepEqual((await readCredentialSnapshot(env)).value,initial);
 db.close();
 console.log('D1 credential storage regression passed');
