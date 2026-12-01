@@ -28,6 +28,10 @@ assert.match(script,/if \(!complete\(f\)\) \{\s*const missing=[^\n]+;\s*setStatu
 assert.match(script,/Complete delivery details: /);
 assert.match(script,/sendWhopBilling\(\);\s*invalidateQuote\(\);shippingHandles=\[\];methods\.clear\(\);scheduleAutoQuote\(\);/);
 assert.match(script,/native-checkout-shop-name-v1/);
+assert.match(script,/header-component/);
+assert.match(script,/themeHeader\.replaceChildren\(home\)/);
+assert.match(script,/themeHeader\.hidden=false/);
+assert.doesNotMatch(script,/themeHeader\.hidden=true/);
 assert.doesNotMatch(workerSource,/<title>Secure Shopify × Whop Checkout<\/title>/);
 assert.match(script,/data\.payment_reconciliation_ready/);
 assert.match(script,/data\.whop_test_environment!=='sandbox'/);

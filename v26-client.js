@@ -41,7 +41,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         const template=document.createElement('template');
         template.innerHTML=markup;
         const doc=template.content;
-        const header=doc.querySelector('.shopify-section-group-header-group header,header.header,header.site-header,#shopify-section-header header,header[role="banner"],header');
+        const header=doc.querySelector('.shopify-section-group-header-group header,header.header,header.site-header,#shopify-section-header header,header[role="banner"],header')||doc.querySelector('header-component,.shopify-section-group-header-group,.header-wrapper');
         publishShopName(doc.querySelector('meta[property="og:site_name"]')?.content);
         if(!header||header.closest('main'))return;
         const safeUrl=(value,asset=false)=>{
@@ -53,7 +53,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
             return u.pathname+u.search;
           }catch{return null;}
         };
-        const logo=header.querySelector('img.header__heading-logo,img.site-header__logo-image,img[class*="logo"],a[href="/"] img');
+        const logo=header.querySelector('img.header__heading-logo,img.site-header__logo-image,img[class*="logo"],a[href="/"] img,.header-logo img');
         const logoSrc=logo&&safeUrl(logo.getAttribute('src'),true);
         const shopName=(doc.querySelector('meta[property="og:site_name"]')?.content||logo?.alt||header.querySelector('a[href="/"]')?.textContent||'').trim().slice(0,100);
         const links=[];
@@ -110,7 +110,17 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         themeHeader.replaceChildren(...(banner?[banner,row]:[row]));
       }catch{/* The standalone checkout remains available if theme reading fails. */}
     };
-    void enhanceHeader().finally(()=>{if(themeHeader.classList.contains('checkout-theme-pending'))themeHeader.hidden=true;});
+    void enhanceHeader().finally(()=>{
+      if(!themeHeader.classList.contains('checkout-theme-pending'))return;
+      const name=document.title.replace(/^Checkout · /,'').trim()||location.hostname;
+      const home=document.createElement('a');
+      home.href='/';home.className='brand';home.textContent=name;
+      home.style.cssText='color:inherit;text-decoration:none';
+      themeHeader.replaceChildren(home);
+      themeHeader.classList.remove('checkout-theme-pending');
+      themeHeader.removeAttribute('aria-hidden');
+      themeHeader.hidden=false;
+    });
   }
   // A visual US dialing prefix belongs outside the input value. Phone data
   // stays in the existing form field; no payment data is ever collected here.
