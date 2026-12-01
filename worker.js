@@ -1,4 +1,4 @@
-import {credentialEnvironment} from './credential-storage.js';
+import {credentialEnvironment,initializeCredentialSnapshot} from './credential-storage.js';
 import {shopifyVerification} from './shopify-deployment-verification.js';
 import {enhanceAdminHtml} from './admin-v27.js';
 import {discoverWhopAccount} from './whop-account-discovery.js';
@@ -2240,6 +2240,16 @@ export default {
       const op=u.pathname.slice('/admin/auth/'.length);
       if(!['login','change','recover'].includes(op))return reply({error:'Unknown operation'},404);
       return managerAuth(req,env,op);
+    }
+    if(u.pathname==='/admin/credential-migration' && req.method==='POST') {
+      if(!await authorized(req,env)) return reply({error:'Unauthorized'},401);
+      if(env.MANAGER_STORAGE_MODE!=='migrate') return reply({error:'Migration mode required'},409);
+      try {
+        const result=await initializeCredentialSnapshot(env);
+        return reply({ok:true,created:result.created,revision:result.snapshot.revision,
+          shopify_count:Object.keys(result.snapshot.value.shopify).length,
+          whop_count:Object.keys(result.snapshot.value.whop).length});
+      } catch { return reply({error:'Credential migration unavailable'},503); }
     }
     if(env.MANAGER_STORAGE_MODE==='d1') {
       try { env=await credentialEnvironment(env); } catch { return reply({error:'Account storage unavailable'},503); }
