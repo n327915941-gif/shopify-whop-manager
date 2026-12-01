@@ -18,6 +18,13 @@ assert.equal((await persistCredentialInventory(b,'whop',{})).status,409);
 const c=await credentialEnvironment(active);
 assert.equal((await persistCredentialInventory(c,'shopify',initial.shopify)).ok,true);
 assert.deepEqual((await readCredentialSnapshot(env)).value,initial);
+const staleLegacy={...env,SHOPIFY_STORES:'{}',WHOP_ACCOUNTS:'{}'};
+const repeated=await initializeCredentialSnapshot(staleLegacy);
+assert.equal(repeated.created,false);
+assert.deepEqual(repeated.snapshot.value,initial);
+assert.equal(repeated.snapshot.revision,3);
+assert.deepEqual(JSON.parse((await credentialEnvironment({...staleLegacy,MANAGER_STORAGE_MODE:'d1'})).SHOPIFY_STORES),initial.shopify);
+
 await assert.rejects(readCredentialSnapshot({...env,MANAGER_CREDENTIAL_KEY:'cd'.repeat(32)}));
 db.close();
 console.log('D1 credential storage regression passed');
