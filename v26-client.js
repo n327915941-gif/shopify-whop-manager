@@ -124,6 +124,76 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         themeHeader.removeAttribute('aria-hidden');
         themeHeader.classList.add('checkout-theme-header');
         themeHeader.replaceChildren(...(banner?[banner,row]:[row]));
+        // Render the published header in a separate, script-disabled document.
+        // The reconstructed header remains visible until the isolated preview is measured.
+        const group=header.closest('#header-group,.shopify-section-group-header-group,#shopify-section-header')||header;
+        const allowedTags=new Set('div header nav section aside ul ol li a span p strong b em i small img picture source svg g path circle rect line polyline polygon ellipse title details summary button h1 h2 h3'.split(' '));
+        const allowedAttrs=new Set('class id role title alt width height viewbox d fill stroke stroke-width stroke-linecap stroke-linejoin x y x1 x2 y1 y2 cx cy r rx ry points transform aria-label aria-hidden open'.split(' '));
+        const inert=document.implementation.createHTMLDocument('');
+        const clean=node=>{
+          if(node.nodeType===3)return inert.createTextNode(node.textContent);
+          if(node.nodeType!==1)return null;
+          const tag=node.localName.toLowerCase();
+          if(!allowedTags.has(tag)&&!(/^[a-z][a-z0-9]*-[a-z0-9-]+$/.test(tag)&&node.namespaceURI==='http://www.w3.org/1999/xhtml'))return null;
+          const out=node.namespaceURI==='http://www.w3.org/2000/svg'?inert.createElementNS(node.namespaceURI,node.localName):inert.createElement(tag);
+          for(const a of node.attributes)if(allowedAttrs.has(a.name.toLowerCase()))out.setAttribute(a.name,a.value);
+          if(node.hasAttribute('style')){for(const k of node.style){const v=node.style.getPropertyValue(k).trim();if((/^--[a-z0-9-]+$/i.test(k)||/^(color|background-color|font-size|font-weight|width|height|max-width|min-height|padding|margin|gap|display|align-items|justify-content)$/.test(k))&&/^[a-z0-9#.,%()\s-]+$/i.test(v)&&!/(url|image|expression|attr)\s*\(/i.test(v))out.style.setProperty(k,v);}}
+          if(tag==='a'){const href=node.hasAttribute('href')&&safeUrl(node.getAttribute('href'));if(href){out.href=new URL(href,location.origin).href;out.target='_top';}}
+          if(tag==='img'){const src=node.hasAttribute('src')&&safeUrl(node.getAttribute('src'),true);if(src)out.src=src;}
+          if(tag==='img'||tag==='source'){
+            const raw=node.getAttribute('srcset')||'';
+            const candidates=raw.split(',').map(part=>{const m=part.trim().match(/^(\S+)(?:\s+(\d+w|\d+(?:\.\d+)?x))?$/);if(!m)return '';const url=safeUrl(m[1],true);return url?url+(m[2]?' '+m[2]:''):'';}).filter(Boolean);
+            if(candidates.length)out.setAttribute('srcset',candidates.join(', '));
+            for(const key of ['sizes','media','type']){const value=node.getAttribute(key);if(value&&value.length<=500&&!/[<>]/.test(value))out.setAttribute(key,value);}
+          }
+          if(tag==='button')out.type='button';
+          for(const child of node.childNodes){const c=clean(child);if(c)out.append(c);}
+          return out;
+        };
+        const inherited=clean(group);
+        if(!inherited||!inherited.querySelector('a[href]'))return;
+        const frame=document.createElement('iframe');
+        frame.title='Store header';frame.setAttribute('sandbox','allow-same-origin allow-top-navigation-by-user-activation');
+        frame.referrerPolicy='no-referrer';frame.style.cssText='display:block;width:100%;height:1px;border:0;visibility:hidden;position:absolute;pointer-events:none';
+        const isolated=document.implementation.createHTMLDocument('');
+        const policy=isolated.createElement('meta');policy.httpEquiv='Content-Security-Policy';
+        policy.content="default-src 'none'; style-src 'unsafe-inline' "+location.origin+" https://cdn.shopify.com; img-src "+location.origin+" https://cdn.shopify.com; font-src "+location.origin+" https://cdn.shopify.com; base-uri 'none'; form-action 'none'";
+        isolated.head.append(policy);
+        const baseStyle=isolated.createElement('style');baseStyle.textContent='html,body{margin:0;padding:0}';isolated.head.append(baseStyle);
+        for(const link of [...doc.querySelectorAll('link[rel="stylesheet"]')].slice(0,30)){
+          const href=safeUrl(link.getAttribute('href'),true);if(!href)continue;
+          const css=isolated.createElement('link');css.rel='stylesheet';css.href=href;isolated.head.append(css);
+        }
+        for(const original of [...doc.querySelectorAll('style')].slice(0,40)){
+          const css=isolated.createElement('style');css.textContent=original.textContent.slice(0,150000).replace(/<\/style/gi,'');isolated.head.append(css);
+        }
+        isolated.body.className=doc.querySelector('body')?.className||'';
+        isolated.body.append(inherited);
+        const fallbackNodes=[...themeHeader.childNodes];
+        const fallbackStyle=themeHeader.style.cssText;
+        let observer, activated=false;
+        const restore=()=>{
+          observer?.disconnect();
+          frame.remove();
+          if(activated){themeHeader.replaceChildren(...fallbackNodes);themeHeader.style.cssText=fallbackStyle;activated=false;}
+        };
+        frame.addEventListener('load',()=>{
+          try{
+            const fd=frame.contentDocument, root=fd.body.firstElementChild;
+            const measure=()=>Math.ceil(Math.max(root.getBoundingClientRect().height,fd.body.scrollHeight));
+            const h=measure();if(!root.getBoundingClientRect().width||h<24||h>Math.min(500,window.innerHeight*0.6)||!root.querySelector('a[href]')){frame.remove();return;}
+            const sticky=[root,...root.querySelectorAll('header,nav,div,section')].slice(0,100).some(n=>['sticky','fixed'].includes(fd.defaultView.getComputedStyle(n).position));
+            frame.style.cssText='display:block;width:100%;border:0;height:'+h+'px';
+            activated=true;themeHeader.replaceChildren(frame);themeHeader.style.cssText='height:auto;min-height:0;padding:0;display:block';
+            if(sticky){themeHeader.style.position='sticky';themeHeader.style.top='0';themeHeader.style.zIndex='10';}
+            observer=new ResizeObserver(()=>{try{const next=measure();if(next>=24&&next<=Math.min(500,window.innerHeight*0.6))frame.style.height=next+'px';else restore();}catch{restore();}});
+            observer.observe(root);
+          }catch{restore();}
+        },{once:true});
+        frame.srcdoc='<!doctype html>'+isolated.documentElement.outerHTML;
+        themeHeader.append(frame);
+        setTimeout(()=>{if(frame.style.visibility==='hidden')frame.remove();},8000);
+
       }catch{/* The standalone checkout remains available if theme reading fails. */}
     };
     void enhanceHeader().finally(()=>{
