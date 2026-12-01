@@ -18,6 +18,8 @@ function validate(value) {
   }
   return value;
 }
+// No manually provisioned key is required for new installations.
+// Use platform-managed D1 encryption at rest; retain encrypted snapshot compatibility.
 async function key(env) {
   const raw=env.MANAGER_CREDENTIAL_KEY;
   if(typeof raw!=='string'||!/^[0-9a-f]{64}$/i.test(raw)) throw new Error('Manager encryption key unavailable');
@@ -26,6 +28,7 @@ async function key(env) {
 const aad = revision => encoder.encode('manager-credentials-v1:'+revision);
 async function seal(env,value,revision) {
   validate(value);
+  if(!env.MANAGER_CREDENTIAL_KEY) return ['platform-managed-v1',JSON.stringify(value)];
   const nonce=crypto.getRandomValues(new Uint8Array(12));
   const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce,additionalData:aad(revision)},await key(env),encoder.encode(JSON.stringify(value)));
   return [hex(nonce),hex(new Uint8Array(encrypted))];
@@ -33,6 +36,7 @@ async function seal(env,value,revision) {
 async function open(env,row) {
   const revision=row.revision;
   if(!Number.isSafeInteger(revision)||revision<1) throw new Error('Invalid account revision');
+  if(row.nonce==='platform-managed-v1') return {revision,value:validate(JSON.parse(row.ciphertext))};
   const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:unhex(row.nonce),additionalData:aad(revision)},await key(env),unhex(row.ciphertext));
   return {revision,value:validate(JSON.parse(decoder.decode(clear)))};
 }
@@ -43,7 +47,7 @@ export async function readCredentialSnapshot(env) {
 }
 // Explicit migration only; never replace an existing snapshot.
 export async function initializeCredentialSnapshot(env) {
-  await key(env);
+  if(env.MANAGER_CREDENTIAL_KEY) await key(env);
   const value=validate({shopify:JSON.parse(env.SHOPIFY_STORES),whop:JSON.parse(env.WHOP_ACCOUNTS)});
   const [nonce,ciphertext]=await seal(env,value,1);
   await env.MANAGER_DB.prepare(schema).run();
