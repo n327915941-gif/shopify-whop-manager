@@ -141,7 +141,11 @@ try{
  // Clear synthetic draft before switching account types; the UI protects unsaved credentials.
  await optionalToken.fill('');
  await page.locator('#v108Inputs input[data-field="domain"]').fill('');
+ await page.getByRole('tab',{name:/账户管理/}).click();
+ assert.equal(await page.locator('#v108AccountRegistry #v108Kind').count(),0);
  await page.getByRole('button',{name:'+ 添加 Whop',exact:true}).click();
+ assert.equal(await page.locator('#v109credentialWorkspace').getAttribute('data-active-tab'),'add');
+ assert.equal(await page.locator('#v108AddAccountPanel #v108Kind').count(),1);
  assert.equal(await page.locator('#v108Kind').inputValue(),'whop');
  assert.equal(await page.locator('#v108Inputs input[data-field="account_id"]').isVisible(),false);
  assert.equal(await page.locator('#v108WhopManual').isVisible(),true);
