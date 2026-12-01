@@ -1,3 +1,4 @@
+import {credentialEnvironment} from './credential-storage.js';
 import {shopifyVerification} from './shopify-deployment-verification.js';
 import {enhanceAdminHtml} from './admin-v27.js';
 import {discoverWhopAccount} from './whop-account-discovery.js';
@@ -2122,6 +2123,12 @@ async function v25Import(req,c,env) {
 
 export default {
   async queue(batch,env) {
+    if(env.MANAGER_STORAGE_MODE==='d1') {
+      try { env=await credentialEnvironment(env); } catch {
+        for(const message of batch.messages) message.retry();
+        return;
+      }
+    }
     let cfg;
     try{cfg=config(env);}catch{
       for(const message of batch.messages)message.ack();
@@ -2233,6 +2240,9 @@ export default {
       const op=u.pathname.slice('/admin/auth/'.length);
       if(!['login','change','recover'].includes(op))return reply({error:'Unknown operation'},404);
       return managerAuth(req,env,op);
+    }
+    if(env.MANAGER_STORAGE_MODE==='d1') {
+      try { env=await credentialEnvironment(env); } catch { return reply({error:'Account storage unavailable'},503); }
     }
     // Purpose-bound merchant server signature; not a Shopify proxy signature.
     if(u.pathname==='/internal/sandbox-payment-audit'&&req.method==='POST'){
