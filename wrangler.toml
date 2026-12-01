@@ -23,3 +23,9 @@ max_retries = 4
 name = "ADDRESS_LOOKUP_LIMITER"
 namespace_id = "135027"
 simple = { limit = 12, period = 60 }
+
+# Dedicated manager credential storage; existing order queue remains unchanged.
+[[d1_databases]]
+binding = "MANAGER_DB"
+database_name = "shopify-whop-manager-db"
+database_id = "fb74926c-ecf7-4d3e-aa6c-49b65eb8b00f"
