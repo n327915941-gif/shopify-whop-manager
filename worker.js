@@ -1,4 +1,4 @@
-import {credentialEnvironment,initializeCredentialSnapshot} from './credential-storage.js';
+import {credentialEnvironment,initializeCredentialSnapshot,readCredentialSnapshot} from './credential-storage.js';
 import {shopifyVerification} from './shopify-deployment-verification.js';
 import {enhanceAdminHtml} from './admin-v27.js';
 import {discoverWhopAccount} from './whop-account-discovery.js';
@@ -2241,6 +2241,18 @@ export default {
       if(!['login','change','recover'].includes(op))return reply({error:'Unknown operation'},404);
       return managerAuth(req,env,op);
     }
+    if(u.pathname==='/admin/credential-migration/verify' && req.method==='GET') {
+      if(!await authorized(req,env)) return reply({error:'Unauthorized'},401);
+      if(env.MANAGER_STORAGE_MODE!=='migrate') return reply({error:'Migration mode required'},409);
+      try {
+        const snapshot=await readCredentialSnapshot(env);
+        const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+        const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+        const shopify=!!snapshot&&equal(snapshot.value.shopify,JSON.parse(env.SHOPIFY_STORES));
+        const whop=!!snapshot&&equal(snapshot.value.whop,JSON.parse(env.WHOP_ACCOUNTS));
+        return reply({ok:shopify&&whop,shopify_verified:shopify,whop_verified:whop,revision:snapshot?.revision??null},shopify&&whop?200:409);
+      } catch {return reply({error:'Verification unavailable'},503);}
+    }
     if(u.pathname==='/admin/credential-migration' && req.method==='POST') {
       if(!await authorized(req,env)) return reply({error:'Unauthorized'},401);
       if(env.MANAGER_STORAGE_MODE!=='migrate') return reply({error:'Migration mode required'},409);
@@ -3668,7 +3680,7 @@ export default {
       u.pathname === '/dashboard'
     ) {
       return new Response(
-        enhanceAdminHtml(u.pathname === '/dashboard' ? DASHBOARD : PAGE).replace('</body>',()=> (env.MANAGER_STORAGE_MODE==='migrate'?"<script>\n(function(){\n const accounts=document.getElementById('accounts');\n if(!accounts)return;\n const panel=document.createElement('section');panel.hidden=true;\n const button=document.createElement('button');button.type='button';button.textContent='一键迁移旧账户至 D1';\n const status=document.createElement('p');status.setAttribute('role','status');\n panel.append(button,status);accounts.prepend(panel);\n const token=()=>sessionStorage.getItem('shopify-whop-admin-session')||'';\n let generation=0;\n async function refresh(){\n   const g=++generation,t=token();panel.hidden=true;\n   if(!t||accounts.hidden)return;\n   try{const r=await fetch('/admin/credentials/inventory',{headers:{Authorization:'Bearer '+t},cache:'no-store',redirect:'error'});\n   if(g===generation&&t===token()&&!accounts.hidden&&r.ok)panel.hidden=false;}catch{}\n }\n new MutationObserver(refresh).observe(accounts,{attributes:true,attributeFilter:['hidden']});\n refresh();\n button.onclick=async()=>{\n   const t=token();if(!t||accounts.hidden||!confirm('确认迁移旧账户？原配置将保留。'))return;\n   button.disabled=true;status.textContent='正在迁移…';\n   try{const r=await fetch('/admin/credential-migration',{method:'POST',headers:{Authorization:'Bearer '+t},cache:'no-store',redirect:'error'});const d=await r.json();\n   if(t!==token()||accounts.hidden)return;\n   if(r.ok&&d.ok===true){status.textContent='迁移成功：Shopify '+d.shopify_count+'，Whop '+d.whop_count+'，版本 '+d.revision+'。等待正式启用及完整性验证。';button.hidden=true;}\n   else status.textContent='迁移未确认 HTTP '+r.status+'，请保留原配置。';\n   }catch{status.textContent='迁移结果未确认，请勿切换存储模式。';}finally{button.disabled=false;}\n };\n})();\n</script>":'')+'</body>'),
+        enhanceAdminHtml(u.pathname === '/dashboard' ? DASHBOARD : PAGE).replace('</body>',()=> (env.MANAGER_STORAGE_MODE==='migrate'?"<script>\n(function(){\n const accounts=document.getElementById('accounts');\n if(!accounts)return;\n const panel=document.createElement('section');panel.hidden=true;\n const button=document.createElement('button');button.type='button';button.textContent='一键迁移旧账户至 D1';\n const status=document.createElement('p');status.setAttribute('role','status');\n const verify=document.createElement('button');verify.type='button';verify.textContent='验证 D1 账户完整性';panel.append(button,verify,status);accounts.prepend(panel);verify.onclick=async()=>{const t=token();if(!t||accounts.hidden)return;verify.disabled=true;try{const r=await fetch('/admin/credential-migration/verify',{headers:{Authorization:'Bearer '+t},cache:'no-store',redirect:'error'});const d=await r.json();if(t===token()&&!accounts.hidden)status.textContent=r.ok&&d.ok===true?'完整性验证通过：全部 Shopify、Whop 字段及关联一致，版本 '+d.revision:'完整性验证未通过 HTTP '+r.status;}catch{status.textContent='验证请求失败';}finally{verify.disabled=false;}};\n const token=()=>sessionStorage.getItem('shopify-whop-admin-session')||'';\n let generation=0;\n async function refresh(){\n   const g=++generation,t=token();panel.hidden=true;\n   if(!t||accounts.hidden)return;\n   try{const r=await fetch('/admin/credentials/inventory',{headers:{Authorization:'Bearer '+t},cache:'no-store',redirect:'error'});\n   if(g===generation&&t===token()&&!accounts.hidden&&r.ok)panel.hidden=false;}catch{}\n }\n new MutationObserver(refresh).observe(accounts,{attributes:true,attributeFilter:['hidden']});\n refresh();\n button.onclick=async()=>{\n   const t=token();if(!t||accounts.hidden||!confirm('确认迁移旧账户？原配置将保留。'))return;\n   button.disabled=true;status.textContent='正在迁移…';\n   try{const r=await fetch('/admin/credential-migration',{method:'POST',headers:{Authorization:'Bearer '+t},cache:'no-store',redirect:'error'});const d=await r.json();\n   if(t!==token()||accounts.hidden)return;\n   if(r.ok&&d.ok===true){status.textContent='迁移成功：Shopify '+d.shopify_count+'，Whop '+d.whop_count+'，版本 '+d.revision+'。等待正式启用及完整性验证。';button.hidden=true;}\n   else status.textContent='迁移未确认 HTTP '+r.status+'，请保留原配置。';\n   }catch{status.textContent='迁移结果未确认，请勿切换存储模式。';}finally{button.disabled=false;}\n };\n})();\n</script>":'')+'</body>'),
         {
           headers: {
             'Content-Type':
