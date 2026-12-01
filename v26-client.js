@@ -129,15 +129,17 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         const group=header.closest('#header-group,.shopify-section-group-header-group,#shopify-section-header')||header;
         const allowedTags=new Set('div header nav section aside ul ol li a span p strong b em i small img picture source svg g path circle rect line polyline polygon ellipse title details summary button h1 h2 h3'.split(' '));
         const allowedAttrs=new Set('class id role title alt width height viewbox d fill stroke stroke-width stroke-linecap stroke-linejoin x y x1 x2 y1 y2 cx cy r rx ry points transform aria-label aria-hidden open'.split(' '));
+        const inert=document.implementation.createHTMLDocument('');
         const clean=node=>{
-          if(node.nodeType===3)return document.createTextNode(node.textContent);
+          if(node.nodeType===3)return inert.createTextNode(node.textContent);
           if(node.nodeType!==1)return null;
           const tag=node.localName.toLowerCase();
-          if(!allowedTags.has(tag))return null;
-          const out=node.namespaceURI==='http://www.w3.org/2000/svg'?document.createElementNS(node.namespaceURI,node.localName):document.createElement(tag);
+          if(!allowedTags.has(tag)&&!(/^[a-z][a-z0-9]*-[a-z0-9-]+$/.test(tag)&&node.namespaceURI==='http://www.w3.org/1999/xhtml'))return null;
+          const out=node.namespaceURI==='http://www.w3.org/2000/svg'?inert.createElementNS(node.namespaceURI,node.localName):inert.createElement(tag);
           for(const a of node.attributes)if(allowedAttrs.has(a.name.toLowerCase()))out.setAttribute(a.name,a.value);
-          if(tag==='a'){const href=safeUrl(node.getAttribute('href'));if(href){out.href=new URL(href,location.origin).href;out.target='_top';}}
-          if(tag==='img'){const src=safeUrl(node.getAttribute('src'),true);if(src)out.src=src;}
+          if(node.hasAttribute('style')){for(const k of node.style){const v=node.style.getPropertyValue(k).trim();if((/^--[a-z0-9-]+$/i.test(k)||/^(color|background-color|font-size|font-weight|width|height|max-width|min-height|padding|margin|gap|display|align-items|justify-content)$/.test(k))&&/^[a-z0-9#.,%()\s-]+$/i.test(v)&&!/(url|image|expression|attr)\s*\(/i.test(v))out.style.setProperty(k,v);}}
+          if(tag==='a'){const href=node.hasAttribute('href')&&safeUrl(node.getAttribute('href'));if(href){out.href=new URL(href,location.origin).href;out.target='_top';}}
+          if(tag==='img'){const src=node.hasAttribute('src')&&safeUrl(node.getAttribute('src'),true);if(src)out.src=src;}
           if(tag==='button')out.type='button';
           for(const child of node.childNodes){const c=clean(child);if(c)out.append(c);}
           return out;
@@ -157,7 +159,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           const css=isolated.createElement('link');css.rel='stylesheet';css.href=href;isolated.head.append(css);
         }
         for(const original of [...doc.querySelectorAll('style')].slice(0,40)){
-          const css=isolated.createElement('style');css.textContent=original.textContent.slice(0,150000);isolated.head.append(css);
+          const css=isolated.createElement('style');css.textContent=original.textContent.slice(0,150000).replace(/<\/style/gi,'');isolated.head.append(css);
         }
         isolated.body.className=doc.querySelector('body')?.className||'';
         isolated.body.append(inherited);
@@ -165,7 +167,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           try{
             const fd=frame.contentDocument, root=fd.body.firstElementChild;
             const measure=()=>Math.ceil(Math.max(root.getBoundingClientRect().height,fd.body.scrollHeight));
-            const h=measure();if(h<24||h>Math.min(500,window.innerHeight*0.6)||!root.querySelector('a[href]')){frame.remove();return;}
+            const h=measure();if(!root.getBoundingClientRect().width||h<24||h>Math.min(500,window.innerHeight*0.6)||!root.querySelector('a[href]')){frame.remove();return;}
             const sticky=[root,...root.querySelectorAll('header,nav,div,section')].slice(0,100).some(n=>['sticky','fixed'].includes(fd.defaultView.getComputedStyle(n).position));
             frame.style.cssText='display:block;width:100%;border:0;height:'+h+'px';
             themeHeader.replaceChildren(frame);themeHeader.style.cssText='height:auto;min-height:0;padding:0;display:block';
