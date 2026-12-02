@@ -30,7 +30,7 @@ export async function shopifyVerification({env,store,id,body,requestFetch=fetch}
   const credential=env[appSecret],github=env.GITHUB_DEPLOY_TOKEN;
   if(typeof credential!=='string'||!credential||typeof github!=='string'||!github||typeof env.ADMIN_TOKEN!=='string'||!env.ADMIN_TOKEN)return {status:409,result:{ok:false,reason:'DEPLOYMENT_CREDENTIALS_MISSING'}};
   const headers={Authorization:'Bearer '+github.trim(),Accept:'application/vnd.github+json','Content-Type':'application/json','User-Agent':'Shopify-Whop-Manager','X-GitHub-Api-Version':'2022-11-28'};
-  const call=async(path,method='GET',payload)=>{try{const r=await requestFetch(BASE+path,{method,headers,redirect:'manual',signal:AbortSignal.timeout(18000),...(payload===undefined?{}:{body:JSON.stringify(payload)})});let data=null;if(r.status!==204)try{data=await r.json();}catch{}return {ok:r.ok,http:r.status,data};}catch(e){return {ok:false,http:null,reason:['TimeoutError','AbortError'].includes(e?.name)?'REQUEST_TIMEOUT':'NETWORK_ERROR'};}};
+  const call=async(path,method='GET',payload)=>{try{const r=await requestFetch(BASE+path,{method,headers,cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(18000),...(payload===undefined?{}:{body:JSON.stringify(payload)})});let data=null;if(r.status!==204)try{data=await r.json();}catch{}return {ok:r.ok,http:r.status,data};}catch(e){return {ok:false,http:null,reason:['TimeoutError','AbortError'].includes(e?.name)?'REQUEST_TIMEOUT':'NETWORK_ERROR'};}};
   const mode=body.mode==='publish'?'publish':'verify';
   const request=body.action==='start'?crypto.randomUUID():body.request_id;
   if(typeof request!=='string'||!uuid.test(request))return {status:400,result:{ok:false,reason:'INVALID_REQUEST_ID'}};
@@ -40,12 +40,12 @@ export async function shopifyVerification({env,store,id,body,requestFetch=fetch}
   const ticket=hex(new Uint8Array(await crypto.subtle.sign('HMAC',signKey,message)));
   if(body.action==='status'){
     if(typeof body.ticket!=='string'||!/^[a-f0-9]{64}$/.test(body.ticket)||!await crypto.subtle.verify('HMAC',signKey,Uint8Array.from(body.ticket.match(/../g),x=>parseInt(x,16)),message))return {status:403,result:{ok:false,reason:'VERIFICATION_REQUEST_INVALIDATED'}};
-    const list=await call(WF+'/runs?event=workflow_dispatch&branch=main&per_page=100');
+    const list=await call(WF+'/runs?per_page=100');
     if(!list.ok)return fail(list.reason||'GITHUB_RUN_LOOKUP_FAILED','status',list.http);
     const runs=Array.isArray(list.data?.workflow_runs)?list.data.workflow_runs:[];
     const run=runs.find(x=>x.display_title==='Shopify '+mode+' '+request&&x.event==='workflow_dispatch'&&x.head_branch==='main');
-    if(!run)return {status:200,result:{ok:true,state:'pending',authorization_verified:false,publication_verified:false}};
-    if(run.status!=='completed')return {status:200,result:{ok:true,state:'running',authorization_verified:false,publication_verified:false}};
+    if(!run)return {status:200,result:{ok:true,state:'pending',request_id:request,lookup_count:runs.length,authorization_verified:false,publication_verified:false}};
+    if(run.status!=='completed')return {status:200,result:{ok:true,state:'running',run_id:run.id,request_id:request,authorization_verified:false,publication_verified:false}};
     // The unique temporary repository secret is no longer needed by this completed run.
     const removed=await call('/actions/secrets/'+secretName,'DELETE');
     const passed=run.conclusion==='success';
