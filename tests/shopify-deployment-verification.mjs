@@ -13,11 +13,13 @@ let request,secretName,mode='verify',deleted=false,conclusion='success';
 const requestFetch=async(url,opts)=>{
   assert.match(url,/^https:\/\/api\.github\.com\/repos\/n327915941-gif\/shopify-whop-manager\//);
   assert.equal(opts.redirect,'manual');
+  assert.equal(opts.cache,'no-store');
   assert.equal(opts.headers.Authorization,'Bearer '+env.GITHUB_DEPLOY_TOKEN);
   if(url.endsWith('/shopify-isolated-verify.yml'))return Response.json({state:'active'});
   if(url.endsWith('/public-key'))return Response.json({key:pk,key_id:'fixture-key'});
   if(opts.method==='PUT'){const data=JSON.parse(opts.body);assert.equal(data.key_id,'fixture-key');assert.ok(!opts.body.includes(credential));assert.ok(Buffer.from(data.encrypted_value,'base64').length>48);secretName=url.split('/').pop();return new Response(null,{status:201});}
   if(url.endsWith('/dispatches')){const payload=JSON.parse(opts.body);assert.equal(payload.ref,'main');assert.equal(payload.inputs.client_id,app);request=payload.inputs.request_id;mode=payload.inputs.mode;assert.equal(secretName,'SHOPIFY_VERIFY_'+hash(app+':'+request));assert.ok(!opts.body.includes(credential));return new Response(null,{status:204});}
+  if(url.includes('/runs?'))assert.ok(url.endsWith('/runs?per_page=100'));
   if(url.includes('/runs?'))return Response.json({workflow_runs:[{display_title:'Shopify '+mode+' '+request,event:'workflow_dispatch',head_branch:'main',status:'completed',conclusion,id:123}]});
   if(opts.method==='DELETE'){assert.ok(url.endsWith('/'+secretName));deleted=true;return new Response(null,{status:204});}
   throw Error('Unexpected provider request');
