@@ -1,6 +1,8 @@
 name = "whop-payment-element-preview"
 compatibility_date = "2026-11-25"
-workers_dev = true
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "pay.583358.xyz", custom_domain = true }]
 
 [assets]
 directory = "./dist"

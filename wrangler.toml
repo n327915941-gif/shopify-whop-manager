@@ -1,10 +1,18 @@
 name = "whop-to-shopify"
 main = "worker.js"
 compatibility_date = "2026-11-25"
-workers_dev = true
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "583358.xyz", custom_domain = true }]
 keep_vars = true
 
 [vars]
+WORKER_BASE_URL = "https://583358.xyz"
+WHOP_PAYMENT_COMPONENT_ORIGIN = "https://pay.583358.xyz"
+GITHUB_REPOSITORY = "n327915941-gif/shopify-whop-manager"
+WHOP_AUTO_ORDER_SYNC_ENABLED = "false"
+WHOP_PRODUCTION_ORDER_WRITE_ENABLED = "false"
+WHOP_PRODUCTION_EXPRESS_ENABLED = "false"
 MANAGER_TOTP_STORAGE_REQUIRED = "true"
 
 [observability]
@@ -13,10 +21,10 @@ enabled = true
 # Dedicated signed payment receipt queue; payment/order gates remain opt-in.
 [[queues.producers]]
 binding = "WHOP_ORDER_QUEUE"
-queue = "whop-to-shopify-orders"
+queue = "whop-to-shopify-backup-orders"
 
 [[queues.consumers]]
-queue = "whop-to-shopify-orders"
+queue = "whop-to-shopify-backup-orders"
 max_batch_size = 1
 max_batch_timeout = 1
 max_retries = 4
@@ -34,8 +42,8 @@ simple = { limit = 5, period = 60 }
 
 [[d1_databases]]
 binding = "MANAGER_DB"
-database_name = "whop-to-shopify-manager-db"
-database_id = "7c80c66f-6bfb-4484-b2a1-9b9ab8a4ab30"
+database_name = "whop-to-shopify-backup-db"
+database_id = "REPLACE_WITH_BACKUP_D1_DATABASE_ID"
 
 # Read-only component health checks; customer checkout retains its public origin.
 [[services]]
