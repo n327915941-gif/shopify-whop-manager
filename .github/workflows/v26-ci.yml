@@ -8,6 +8,8 @@ on:
       - 'worker.js'
       - 'v26-client.js'
       - 'tests/v26-smoke.mjs'
+      - 'payment-element-ui/**'
+      - 'tests/production-wallet-browser.mjs'
       - 'extensions/storefront-extension/assets/storefront.js'
       - 'extensions/storefront-extension/blocks/app-embed.liquid'
       - '.github/workflows/v26-ci.yml'
@@ -41,3 +43,9 @@ jobs:
         run: node tests/v26-quote-browser.mjs
       - name: Test admin login and dual modes in Chromium
         run: node tests/v27-admin-browser.mjs
+
+      - name: Install isolated wallet frame build dependencies
+        working-directory: payment-element-ui
+        run: npm install --no-audit --no-fund
+      - name: Test official wallet frame with offline SDK in Chromium
+        run: node tests/production-wallet-browser.mjs

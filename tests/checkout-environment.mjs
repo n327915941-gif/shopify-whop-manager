@@ -57,7 +57,7 @@ console.log('PASS Production synthetic QA: exact cents, authorization, environme
 const manager=await worker.fetch(new Request('https://worker.test/manager'),qaEnv);
 assert.equal(manager.status,200);
 const csp=manager.headers.get('Content-Security-Policy');
-assert.match(csp,/frame-src https:\/\/whop-payment-element-preview\.n327915941\.workers\.dev;/);
+assert.match(csp,/frame-src 'none';/);
 assert.match(csp,/frame-ancestors 'none';/);
 assert.match(csp,/form-action 'none'/);
 console.log('PASS manager CSP permits the isolated component host only');
@@ -65,7 +65,8 @@ console.log('PASS manager CSP permits the isolated component host only');
 // Password setup/reset must never write the plaintext or replace ADMIN_TOKEN.
 const {managerAuth,verifyManagerSession}=await import('../manager-auth.js');
 const authEnv={...qaEnv,CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),CLOUDFLARE_MANAGEMENT_TOKEN:'t'.repeat(40),
- ADDRESS_LOOKUP_LIMITER:{limit:async()=>({success:true})}};
+ ADDRESS_LOOKUP_LIMITER:{limit:async()=>{throw Error('address limiter must not be used for authentication');}},
+ ADMIN_LOGIN_LIMITER:{limit:async()=>({success:true})}};
 const authReq=(op,body,token)=>new Request('https://worker.test/admin/auth/'+op,{method:'POST',
  headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
 let savedVerifier,writes=0;
@@ -86,9 +87,9 @@ assert.equal((await managerAuth(authReq('recover',{proof:qaAdmin,new_password:pw
 assert.equal(writes,1);assert.ok(!savedVerifier.includes(pwd));
 const setEnv={...authEnv,ADMIN_PASSWORD_VERIFIER:savedVerifier};
 assert.equal((await managerAuth(authReq('login',{password:'incorrect-password'}),setEnv,'login',fakeSave)).status,401);
-const missingLimiter=await managerAuth(authReq('login',{password:pwd}),{...setEnv,ADDRESS_LOOKUP_LIMITER:undefined},'login',fakeSave);
+const missingLimiter=await managerAuth(authReq('login',{password:pwd}),{...setEnv,ADMIN_LOGIN_LIMITER:undefined},'login',fakeSave);
 assert.equal(missingLimiter.status,503);assert.equal((await missingLimiter.json()).reason,'AUTH_RATE_LIMIT_BINDING_MISSING');
-const exceeded=await managerAuth(authReq('login',{password:pwd}),{...setEnv,ADDRESS_LOOKUP_LIMITER:{limit:async()=>({success:false})}},'login',fakeSave);
+const exceeded=await managerAuth(authReq('login',{password:pwd}),{...setEnv,ADMIN_LOGIN_LIMITER:{limit:async()=>({success:false})}},'login',fakeSave);
 assert.equal(exceeded.status,429);assert.equal((await exceeded.json()).reason,'AUTH_RATE_LIMIT_EXCEEDED');
 const login=await managerAuth(authReq('login',{password:pwd}),setEnv,'login',fakeSave);
 assert.equal(login.status,200);const {session_token}=await login.json();

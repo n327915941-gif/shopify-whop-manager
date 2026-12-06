@@ -33,3 +33,24 @@ export function OfficialCardTilePreview({accountId,amount}){
     <p className="status">Official card artwork preview — no payment will be submitted.</p>
   </div>;
 }
+
+// Production wallet rendering QA only. Let Whop decide device and merchant
+// availability. No checkout session, confirmation token, or charge callback.
+export function OfficialWalletPreview({accountId,amount}){
+  const [state,setState]=useState('loading');
+  if(!/^biz_[A-Za-z0-9]+$/.test(accountId||'')||
+     !Number.isSafeInteger(amount)||amount<100)return null;
+  return <div data-official-wallet-preview-state={state} className="official-card-tile">
+    <div inert="" style={{pointerEvents:'none'}}>
+      <WhopElements elements={elements} environment="production">
+        <Payments accountId={accountId} currency="usd" amount={amount} appearance={appearance}>
+          <PaymentElement layout="accordion" fields={{billingDetails:'never',phone:'never'}}
+            onReady={()=>setState('ready')} onError={()=>setState('error')}/>
+          <BrandingElement/>
+        </Payments>
+      </WhopElements>
+    </div>
+    <button type="button" className="pay" disabled>Pay now</button>
+    <p role="status">Whop payment method display only. No payment will be submitted.</p>
+  </div>;
+}

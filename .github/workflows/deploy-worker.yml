@@ -11,6 +11,8 @@ on:
       - 'tests/checkout-shared-payloads.mjs'
       - 'shopify-cart-readonly.js'
       - 'manager-auth.js'
+      - 'manager-totp*.js'
+      - 'tests/manager-totp*.mjs'
       - 'tests/checkout-environment.mjs'
       - 'wrangler.toml'
       - 'tests/checkout-financial-reconciliation.mjs'
@@ -90,6 +92,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main' && vars.PORTABLE_DEPLOY_READY == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -110,31 +113,108 @@ jobs:
       - name: Validate Worker, manager UI and Sandbox checkout code
         run: npm run check
 
-      - name: Deploy Cloudflare Worker
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: '4.169.0'
-          command: deploy --keep-vars
+      - name: Validate isolated deployment origins
+        env:
+          WORKER_BASE_URL: ${{ vars.WORKER_BASE_URL }}
+          WHOP_PAYMENT_COMPONENT_ORIGIN: ${{ vars.WHOP_PAYMENT_COMPONENT_ORIGIN }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+          hosts = []
+          for key in ("WORKER_BASE_URL", "WHOP_PAYMENT_COMPONENT_ORIGIN"):
+              u = urlsplit(os.environ.get(key, ""))
+              if u.scheme != "https" or not u.hostname or u.username or u.password or u.port or u.path not in ("", "/") or u.query or u.fragment or u.hostname.endswith(".n327915941.workers.dev"):
+                  raise SystemExit("Invalid or original deployment origin: " + key)
+              hosts.append(u.hostname)
+          if hosts[0] == hosts[1]:
+              raise SystemExit("Worker origins must be distinct")
+          # Write only public, validated runtime configuration into the ephemeral runner copy.
+          import json, re, pathlib, tomllib
+          repo = os.environ["GITHUB_REPOSITORY"]
+          if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or repo.lower() == "n327915941-gif/shopify-whop-manager":
+              raise SystemExit("Invalid or original repository")
+          path = pathlib.Path("wrangler.toml")
+          source = path.read_text()
+          existing = tomllib.loads(source).get("vars", {})
+          if existing != {"MANAGER_TOTP_STORAGE_REQUIRED": "true"}:
+              raise SystemExit("Unexpected security vars; review configuration")
+          values = {"WORKER_BASE_URL": os.environ["WORKER_BASE_URL"].rstrip("/"),
+                    "WHOP_PAYMENT_COMPONENT_ORIGIN": os.environ["WHOP_PAYMENT_COMPONENT_ORIGIN"].rstrip("/"),
+                    "GITHUB_REPOSITORY": repo}
+          updated = source.replace("[vars]", "[vars]\n" + "".join(k + " = " + json.dumps(v) + "\n" for k,v in values.items()), 1)
+          assert tomllib.loads(updated)["vars"] == {**existing, **values}
+          path.write_text(updated)
+          PY
 
-      - name: Verify deployed password rate-limit binding
+      - name: Deploy Cloudflare Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         shell: bash
         run: |
-          # Invalid empty password: verify runtime limiter without using secrets
-          # or modifying the manager password.
+          set -eu
+          umask 077
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          if npx --yes wrangler@4.169.0 deploy --keep-vars >"$log" 2>&1; then
+            echo "Wrangler deployment command succeeded"
+          else
+            echo "::error::Wrangler deployment failed; raw output withheld to protect runtime configuration"
+            exit 1
+          fi
+
+      - name: Verify deployed origin DNS
+        env:
+          WORKER_BASE_URL: ${{ vars.WORKER_BASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          host=$(python3 -c 'import os; from urllib.parse import urlsplit; print(urlsplit(os.environ["WORKER_BASE_URL"]).hostname)')
+          for attempt in 1 2 3 4 5 6; do
+            if getent ahosts "$host" >/dev/null; then
+              echo "PASS system DNS"
+              exit 0
+            fi
+            for resolver in 1.1.1.1 8.8.8.8; do
+              ip=$(dig @"$resolver" "$host" A +short +time=3 +tries=1 |
+                grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$' |
+                head -n 1 || true)
+              if [ -n "$ip" ] && python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(sys.argv[1]).is_global' "$ip"; then
+                echo "DEPLOY_RESOLVE=$host:443:$ip" >> "$GITHUB_ENV"
+                echo "PASS fallback DNS"
+                exit 0
+              fi
+            done
+            echo "DNS retry $attempt"
+            sleep 10
+          done
+          echo "::error::Deployment origin DNS unavailable"
+          exit 1
+
+      - name: Verify deployed login rejects invalid password
+        env:
+          WORKER_BASE_URL: ${{ vars.WORKER_BASE_URL }}
+        shell: bash
+        run: |
+          : "${WORKER_BASE_URL:?Configure WORKER_BASE_URL first}"
+          umask 077
+          probe=$(mktemp)
+          trap 'rm -f "$probe"' EXIT
+          args=()
+          if [ -n "${DEPLOY_RESOLVE:-}" ]; then
+            args+=(--resolve "$DEPLOY_RESOLVE")
+          fi
           for attempt in 1 2 3; do
-            code=$(curl --silent --show-error --max-time 20 \
-              -o "$RUNNER_TEMP/manager-auth-probe.json" -w '%{http_code}' \
-              -H 'Content-Type: application/json' \
-              --data '{"password":""}' \
-              'https://whop-to-shopify.n327915941.workers.dev/admin/auth/login') || code=000
-            if [ "$code" = "401" ] && jq -e '.error != null and .session_token == null' "$RUNNER_TEMP/manager-auth-probe.json" >/dev/null; then
-              echo "PASS deployed login rejects invalid password after rate-limit check"
+            code=$(curl "${args[@]}" --silent --show-error --connect-timeout 10 --max-time 20 -o "$probe" -w '%{http_code}' \
+              -H 'Content-Type: application/json' --data '{"password":""}' \
+              "${WORKER_BASE_URL%/}/admin/auth/login") || code=000
+            if [ "$code" = "401" ] && jq -e '.error != null and .session_token == null' "$probe" >/dev/null; then
+              echo "PASS invalid login rejected; limiter enforcement requires separate verification"
               exit 0
             fi
             echo "Runtime login probe HTTP $code"
-            sleep 5
+            sleep 10
           done
-          echo "Runtime password rate-limit check failed"
+          echo "::error::Deployed login probe failed"
           exit 1

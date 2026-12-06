@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {managerAuth,verifyManagerSession} from '../manager-auth.js';
+const root='synthetic-recovery-key-for-testing-only'.repeat(2);
+const env={ADMIN_TOKEN:root,CLOUDFLARE_ACCOUNT_ID:'0'.repeat(32),CLOUDFLARE_MANAGEMENT_TOKEN:'mock-not-a-real-token'.repeat(3),ADDRESS_LOOKUP_LIMITER:{limit:async()=>({success:true})}};
+const request=(body)=>new Request('https://test.invalid/admin/auth/recover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+const proof={proof:root,new_password:'synthetic-new-password'};
+const denied=async()=>{assert.fail('Unexpected write request');};
+for(const [name,e,b,status] of [
+ ['incorrect recovery proof',env,{...proof,proof:'incorrect'},401],
+ ['missing management permission',{...env,CLOUDFLARE_MANAGEMENT_TOKEN:undefined},proof,503],
+ ['short password',env,{...proof,new_password:'abc'},400],
+ ['recovery key as password',env,{...proof,new_password:root},400],
+ ['rate limit refused',{...env,ADDRESS_LOOKUP_LIMITER:{limit:async()=>({success:false})}},proof,429],
+])test(name,async()=>{const r=await managerAuth(request(b),e,'recover',denied);assert.equal(r.status,status);});
+test('mock successful recovery stores verifier, not plaintext',async()=>{let calls=0;let saved;const r=await managerAuth(request(proof),env,'recover',async(_url,opts)=>{calls++;const payload=JSON.parse(opts.body);assert.equal(payload.name,'ADMIN_PASSWORD_VERIFIER');assert.equal(payload.type,'secret_text');assert.match(payload.text,/^v2:[0-9a-f]{32}:[0-9a-f]{64}$/);assert.ok(!opts.body.includes(proof.new_password));saved=payload.text;return Response.json({success:true});});assert.equal(calls,1);assert.equal(r.status,200);assert.equal((await r.json()).propagation_verified,false);const next={...env,ADMIN_PASSWORD_VERIFIER:saved};const login=await managerAuth(request({password:proof.new_password}),next,'login',denied);assert.equal(login.status,200);const {session_token}=await login.json();assert.equal(await verifyManagerSession(next,session_token),true);assert.equal(await verifyManagerSession(env,session_token),false);});
+for(const [name,mock] of [['network error',async()=>{throw Error('mock failure');}],['redirect',async()=>new Response(null,{status:302})],['provider rejection',async()=>Response.json({success:false},{status:403})]])test(name,async()=>{let calls=0;const r=await managerAuth(request(proof),env,'recover',async(...a)=>{calls++;return mock(...a);});assert.equal(r.status,502);assert.equal(calls,1);});
+test('authenticated password change invalidates the previous session',async()=>{let verifier;const mock=async(_url,opts)=>{verifier=JSON.parse(opts.body).text;return Response.json({success:true});};assert.equal((await managerAuth(request(proof),env,'recover',mock)).status,200);const before={...env,ADMIN_PASSWORD_VERIFIER:verifier};const login=await managerAuth(request({password:proof.new_password}),before,'login',denied);const {session_token}=await login.json();const req=new Request('https://test.invalid/admin/auth/change',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session_token},body:JSON.stringify({proof:proof.new_password,new_password:'another-synthetic-password'})});assert.equal((await managerAuth(req,before,'change',mock)).status,200);const after={...env,ADMIN_PASSWORD_VERIFIER:verifier};assert.equal(await verifyManagerSession(after,session_token),false);assert.equal((await managerAuth(request({password:proof.new_password}),after,'login',denied)).status,401);assert.equal((await managerAuth(request({password:'another-synthetic-password'}),after,'login',denied)).status,200);});

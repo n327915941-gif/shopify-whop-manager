@@ -1,10 +1,12 @@
-import {persistCredentialInventory, writeCredentialSnapshot} from './credential-storage.js';
+import {checkoutReleaseState} from './checkout-environment.js';
+import {discoverProductionTemplates} from './whop-account-discovery.js';
+import {persistCredentialInventory,writeCredentialSnapshot} from './credential-storage.js';
 // Optional, strictly scoped credential management. No secret reads or plaintext responses.
 // Cloudflare token is never sent to the browser or persisted in GitHub.
 const SAFE_KIND = {shopify:'SHOPIFY_STORES',whop:'WHOP_ACCOUNTS'};
 const FIELDS = {
-  shopify:['name','note','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync','variant_mapping'],
-  whop:['name','note','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id','sandbox']
+  shopify:['production_express_enabled','checkout_logo','name','note','domain','client_id','client_secret','whop_profile','enabled','use_billing_as_shipping','whop_embed_test_enabled','whop_embed_test_plan_id','storefront_access_token','enable_order_import','enable_webhook_order_sync','variant_mapping'],
+  whop:['name','note','account_id','product_id','api_key','webhook_secret','enabled','embed_test_plan_id','sandbox','template_product_id','template_plan_id','official_payment_element']
 };
 const SENSITIVE=new Set(['client_secret','api_key','webhook_secret','client_id','storefront_access_token']);
 // Opaque authenticated revision of the entire record, including sensitive fields.
@@ -56,6 +58,8 @@ async function writeShopifyPlainText(env,expectedText,newText,requestFetch) {
        !/^[A-Za-z_][A-Za-z0-9_]*$/.test(b.name)))
     return {ok:false,status:409,result:{error:'Cloudflare bindings are unavailable; no changes made'}};
   const target=bindings.filter(b=>b.name==='SHOPIFY_STORES');
+  if(target.length===1&&target[0].type==='secret_text')
+    return {ok:false,status:409,result:{error:'SHOPIFY_STORES 已使用加密密钥；当前版本尚不支持安全更新此绑定，请保留密钥类型，未修改任何配置。',reason:'ENCRYPTED_SHOPIFY_REGISTRY_UPDATE_UNAVAILABLE'}};
   if(target.length!==1||target[0].type!=='plain_text'||typeof target[0].text!=='string')
     return {ok:false,status:409,result:{error:'SHOPIFY_STORES is not the expected plain_text binding; no changes made'}};
   const seen=new Set(bindings.map(b=>b.name));
@@ -88,7 +92,7 @@ async function writeShopifyPlainText(env,expectedText,newText,requestFetch) {
 
 // Store theme attestations separately from general credential patches.
 export async function saveThemeConfirmation(env,id,theme,requestFetch=fetch){
-  if(!inventoryWriteReady(env))return {status:503,result:{error:'Secure configuration writing unavailable'}};
+  if(!credentialWriteReady(env))return {status:503,result:{error:'Secure configuration writing unavailable'}};
   if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)||!/^gid:\/\/shopify\/OnlineStoreTheme\/\d+$/.test(theme?.id||'')||!Number.isFinite(Date.parse(theme.updated_at)))return {status:400,result:{error:'Verified theme identity required'}};
   let stores;try{stores=JSON.parse(env.SHOPIFY_STORES);}catch{return {status:503,result:{error:'Stored configuration unavailable'}};}
   if(!objectValue(stores)||!Object.hasOwn(stores,id))return {status:404,result:{error:'Store not found'}};
@@ -97,18 +101,14 @@ export async function saveThemeConfirmation(env,id,theme,requestFetch=fetch){
   const saved=await writeShopifyPlainText(env,env.SHOPIFY_STORES,JSON.stringify(next),requestFetch);
   return saved.ok?{status:200,result:{success:true,theme_id:confirmation.theme_id,confirmed_at:confirmation.confirmed_at,verification:'merchant_attestation'}}:{status:saved.status,result:saved.result};
 }
-function inventoryWriteReady(env) {
-  if(env.MANAGER_STORAGE_MODE==='migrate') return false;
-  if(env.MANAGER_STORAGE_MODE==='d1') return !!env.MANAGER_DB && Number.isSafeInteger(env.MANAGER_CREDENTIAL_REVISION) && env.MANAGER_CREDENTIAL_REVISION>0;
-  return credentialWriteReady(env);
-}
 export function credentialWriteReady(env) {
+  if(env.MANAGER_STORAGE_MODE==='d1') return !!env.MANAGER_DB && Number.isSafeInteger(env.MANAGER_CREDENTIAL_REVISION) && (!env.MANAGER_CREDENTIAL_KEY || /^[0-9a-f]{64}$/i.test(env.MANAGER_CREDENTIAL_KEY));
   return typeof env.CLOUDFLARE_MANAGEMENT_TOKEN==='string' && env.CLOUDFLARE_MANAGEMENT_TOKEN.length>30 &&
     /^[0-9a-f]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID||'');
 }
 // Single-environment account deletion. Never cascade into a Shopify binding.
 export async function deleteCredentialProfile(env,body,requestFetch=fetch) {
-  if(!inventoryWriteReady(env))return {status:503,result:{error:'Secure credential editing not configured'}};
+  if(!credentialWriteReady(env))return {status:503,result:{error:'Secure credential editing not configured'}};
   const kind=String(body?.kind||''),id=String(body?.id||'');
   if(!Object.hasOwn(SAFE_KIND,kind)||!/^[A-Za-z0-9_-]{1,64}$/.test(id)||
      body?.confirm!==id||body?.acknowledge!=='DELETE '+id)
@@ -120,16 +120,16 @@ export async function deleteCredentialProfile(env,body,requestFetch=fetch) {
   }catch{return {status:503,result:{error:'Stored configuration unavailable'}};}
   if(!objectValue(profiles)||!Object.hasOwn(profiles,id))
     return {status:404,result:{error:'Account not found'}};
-  if(profiles[id]?.enabled!==false)
+  if(kind==='shopify'&&profiles[id]?.enabled!==false)
     return {status:409,result:{error:'Disable this profile before deleting it'}};
-  if(kind==='whop' && Object.values(stores).some(s=>s?.whop_profile===id))
+  if(kind==='whop' && (!objectValue(stores)||Object.values(stores).some(s=>s?.whop_profile===id)))
     return {status:409,result:{error:'A Shopify store still references this Whop account; rebind it first'}};
   const next={...profiles};
   delete next[id];
   const secret=SAFE_KIND[kind];
   if(env.MANAGER_STORAGE_MODE==='d1') {
     const saved=await persistCredentialInventory(env,kind,next);
-    return {status:saved.status,result:{...saved.result,...(saved.ok?{deleted:true,id,kind}:{})}};
+    return {status:saved.status,result:saved.ok?{...saved.result,deleted:true,id,kind}:saved.result};
   }
   if(kind==='shopify'){
     const updated=await writeShopifyPlainText(env,env.SHOPIFY_STORES,
@@ -156,7 +156,7 @@ export async function deleteCredentialProfile(env,body,requestFetch=fetch) {
 }
 
 export async function updateCredential(env,body,requestFetch=fetch) {
-  if(!inventoryWriteReady(env)) return {ok:false,status:503,result:{error:'Secure credential editing not configured; use Cloudflare Secrets'}};
+  if(!credentialWriteReady(env)) return {ok:false,status:503,result:{error:'Secure credential editing not configured; use Cloudflare Secrets'}};
   const kind=String(body?.kind||'');
   const id=String(body?.id||'');
   const patch=body?.patch;
@@ -175,8 +175,37 @@ export async function updateCredential(env,body,requestFetch=fetch) {
        typeof patch.enabled!=='boolean' || (kind==='whop' && typeof patch.sandbox!=='boolean'))
       return {ok:false,status:400,result:{error:'请完整填写账户必填信息及启用状态'}};
   }
+  if(Object.hasOwn(patch,'official_payment_element')&&typeof patch.official_payment_element!=='boolean')return {ok:false,status:400,result:{error:'Invalid payment component preference'}};
   const other=JSON.parse(env[SAFE_KIND[kind==='shopify'?'whop':'shopify']]);
   if(!objectValue(existing)||!objectValue(other))return {ok:false,status:503,result:{error:'Stored configuration unavailable'}};
+  if(Object.hasOwn(patch,'production_express_enabled')){
+    if(kind!=='shopify'||env.MANAGER_STORAGE_MODE!=='d1'||Object.keys(patch).length!==1||!Object.hasOwn(existing,id)||typeof patch.production_express_enabled!=='boolean')
+      return {ok:false,status:400,result:{error:'Express setting requires an existing D1 store and boolean value'}};
+    const revision=await credentialRecordRevision(env,kind,id,existing[id]);
+    if(!revision||body.expected_revision!==revision)return {ok:false,status:409,result:{error:'Account configuration changed; refresh before saving'}};
+    const record={...existing[id],production_express_enabled:patch.production_express_enabled};
+    const saved=await persistCredentialInventory(env,kind,{...existing,[id]:record});
+    return saved.ok?{...saved,result:{...saved.result,id,expected_revision:await credentialRecordRevision(env,kind,id,record),fields_updated:['production_express_enabled']}}:saved;
+  }
+  if(Object.hasOwn(patch,'checkout_logo')){
+    const logo=patch.checkout_logo;
+    if(kind!=='shopify'||env.MANAGER_STORAGE_MODE!=='d1'||Object.keys(patch).length!==1||!Object.hasOwn(existing,id))
+      return {ok:false,status:400,result:{error:'Logo requires an existing D1 store'}};
+    const isRemote=typeof logo==='string'&&logo.startsWith('https://');
+    let remoteValid=false;
+    if(isRemote){try{const u=new URL(logo);remoteValid=logo.length<=2048&&u.protocol==='https:'&&!u.username&&!u.password&&!u.hash&&!/[\s<>"']/.test(logo)&&u.hostname.includes('.')&&!/^(?:localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(u.hostname)&&!u.hostname.endsWith('.local');}catch{}}
+    if(typeof logo!=='string'||logo.length>100000|| (logo!==''&&!remoteValid&&!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(logo)))
+      return {ok:false,status:400,result:{error:'Invalid logo image'}};
+    if(logo&&!remoteValid){
+      try{const raw=atob(logo.split(',')[1]);if(raw.slice(0,8)!=='\x89PNG\r\n\x1a\n'||raw.slice(12,16)!=='IHDR'||raw.length<33)throw Error('PNG');const dim=i=>((raw.charCodeAt(i)*16777216)+(raw.charCodeAt(i+1)<<16)+(raw.charCodeAt(i+2)<<8)+raw.charCodeAt(i+3));if(dim(16)<1||dim(20)<1||dim(16)>512||dim(20)>512)throw Error('dimensions');}catch{return {ok:false,status:400,result:{error:'Invalid PNG logo'}};}
+    }
+    const revision=await credentialRecordRevision(env,kind,id,existing[id]);
+    if(!revision||body.expected_revision!==revision)return {ok:false,status:409,result:{error:'Account configuration changed; refresh before saving'}};
+    const record={...existing[id]};
+    if(logo)record.checkout_logo=logo;else delete record.checkout_logo;
+    const saved=await persistCredentialInventory(env,kind,{...existing,[id]:record});
+    return saved.ok?{...saved,result:{...saved.result,id,expected_revision:await credentialRecordRevision(env,kind,id,record),fields_updated:['checkout_logo']}}:saved;
+  }
   const mapping=patch.variant_mapping;
   if(Object.hasOwn(patch,'variant_mapping')){
     if(kind!=='shopify'||!objectValue(mapping) ||
@@ -191,6 +220,7 @@ export async function updateCredential(env,body,requestFetch=fetch) {
     return {ok:false,status:400,result:{error:'Unsupported value'}};
   if(Object.hasOwn(patch,'note') && (typeof patch.note!=='string'||patch.note.length>160))
     return {ok:false,status:400,result:{error:'Account note must be 160 characters or fewer'}};
+  let enableWhopId=null;
   // A Shopify/Whop relationship is a compound configuration, not just an ID.
   // Resolve the selected Whop plan server-side so a previous merchant's Plan
   // can never take precedence over the newly bound merchant.
@@ -211,15 +241,34 @@ export async function updateCredential(env,body,requestFetch=fetch) {
     // The plan ID is copied as configuration only; the checkout still verifies
     // remote ownership, product, one-time billing and final payable amount.
     patch.whop_embed_test_plan_id=boundPlan;
-    patch.enabled=true;
     const changing=existing[id]?.whop_profile!==patch.whop_profile;
     if(changing){
+      // New associations activate both accounts, without releasing payment
+      // or carrying forward order-sync authorization.
+      patch.enabled=true;
+      if(target.enabled!==true){
+        if(env.MANAGER_STORAGE_MODE!=='d1')return {ok:false,status:409,result:{error:'需要先启用 D1 账户存储，才能原子保存并启用双方账户。',reason:'ATOMIC_BINDING_REQUIRES_D1'}};
+        enableWhopId=patch.whop_profile;
+      }
       // Never carry an existing merchant's order-sync authorization forward.
       patch.enable_webhook_order_sync=false;
       patch.enable_order_import=false;
       if(target.sandbox!==true)patch.whop_embed_test_enabled=false;
     }
     }
+  }
+  if(kind==='whop'&&['template_product_id','template_plan_id'].some(k=>Object.hasOwn(patch,k))){
+    const current=existing[id];
+    if(!current||Object.keys(patch).sort().join(',')!=='template_plan_id,template_product_id'||
+       !/^prod_[A-Za-z0-9]{1,100}$/.test(patch.template_product_id||'')||
+       !/^plan_[A-Za-z0-9]{1,100}$/.test(patch.template_plan_id||''))
+      return {ok:false,status:400,result:{error:'Invalid template selection'}};
+    const revision=await credentialRecordRevision(env,kind,id,current);
+    if(!revision||body.expected_revision!==revision)
+      return {ok:false,status:409,result:{error:'Account configuration changed; refresh before saving'}};
+    const verified=await discoverProductionTemplates(current,patch.template_product_id,requestFetch);
+    if(verified.status!==200||!verified.result.plans?.some(p=>p.id===patch.template_plan_id))
+      return {ok:false,status:409,result:{error:'Template ownership or availability verification failed'}};
   }
   const next={...existing,[id]:{...(existing[id]||{}),...patch}};
   // Preserve all other accounts and secrets, and validate all associations.
@@ -233,11 +282,19 @@ export async function updateCredential(env,body,requestFetch=fetch) {
     for(const flag of ['enable_order_import','enable_webhook_order_sync'])
       if(Object.hasOwn(s,flag)&&typeof s[flag]!=='boolean')
         return {ok:false,status:400,result:{error:'Order sync flags must be boolean'}};
-    if(s.enable_webhook_order_sync===true &&
+    // A released production checkout uses per-cart Plan/intent receipts.
+    // Do not require a legacy fixed test Plan merely to save the store opt-in.
+    // Unreleased and legacy import paths retain the fixed-Plan requirement.
+    // This configuration write never grants release or starts order execution.
+    const profile=other[s.whop_profile];
+    const dynamicProductionReady=checkoutReleaseState(profile,s,env).production_checkout_enabled===true &&
+      typeof profile?.webhook_secret==='string' && profile.webhook_secret.length>0 &&
+      typeof env.WHOP_ORDER_QUEUE?.send==='function';
+    if(s.enable_webhook_order_sync===true && !dynamicProductionReady &&
        !/^plan_[A-Za-z0-9]+$/.test(String(
-         s.whop_embed_test_plan_id||other[s.whop_profile]?.embed_test_plan_id||'')))
+         s.whop_embed_test_plan_id||profile?.embed_test_plan_id||'')))
       return {ok:false,status:400,
-        result:{error:'Bind a Whop checkout plan before enabling webhook order sync'}};
+        result:{error:'Bind a Whop checkout plan before enabling webhook order sync',reason:'SYNC_PLAN_OR_PRODUCTION_RELEASE_REQUIRED'}};
     for(const [k,v] of Object.entries(next)) if(k!==id&&v.domain===s.domain)
       return {ok:false,status:400,result:{error:'Shopify domain already in use'}};
   } else {
@@ -257,12 +314,13 @@ export async function updateCredential(env,body,requestFetch=fetch) {
   const name=SAFE_KIND[kind];
   const expected_revision=await credentialRecordRevision(env,kind,id,next[id]);
   if(env.MANAGER_STORAGE_MODE==='d1') {
-    let saved;
-    if(kind==='shopify' && Object.hasOwn(patch,'whop_profile') && patch.whop_profile){
-      const whop={...other,[patch.whop_profile]:{...other[patch.whop_profile],enabled:true}};
-      const result=await writeCredentialSnapshot(env,env.MANAGER_CREDENTIAL_REVISION,{shopify:next,whop});
-      saved=result.ok?{ok:true,status:200,result:{success:true,storage:'d1',revision:result.revision}}:{ok:false,status:409,result:{error:'Account configuration changed; refresh and retry'}};
-    }else saved=await persistCredentialInventory(env,kind,next);
+    if(enableWhopId){
+      const whop={...other,[enableWhopId]:{...other[enableWhopId],enabled:true}};
+      const saved=await writeCredentialSnapshot(env,env.MANAGER_CREDENTIAL_REVISION,{shopify:next,whop});
+      if(!saved.ok)return {ok:false,status:409,result:{error:'Account configuration changed; refresh and retry'}};
+      return {ok:true,status:200,result:{success:true,storage:'d1',revision:saved.revision,id,fields_updated:Object.keys(patch),expected_revision,enabled_whop_id:enableWhopId,enabled_whop_revision:await credentialRecordRevision(env,'whop',enableWhopId,whop[enableWhopId])}};
+    }
+    const saved=await persistCredentialInventory(env,kind,next);
     return saved.ok?{...saved,result:{...saved.result,id,fields_updated:Object.keys(patch),expected_revision}}:saved;
   }
   if(kind==='shopify'){

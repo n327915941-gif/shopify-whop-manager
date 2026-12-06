@@ -8,6 +8,8 @@ permissions:
   contents: read
 jobs:
   verify:
+    # Historical original-instance diagnostic; disabled in the migration repository.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     steps:
       - name: Read existing Shopify test order and compare immutable financial ledger

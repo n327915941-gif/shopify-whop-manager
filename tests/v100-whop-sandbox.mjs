@@ -10,12 +10,18 @@ assert.match(worker,/whop_test_plan_id:null,whop_test_profile:null,\s*whop_test_
 assert.match(client,/data-whop-checkout-environment','sandbox'/);
 assert.match(client,/data\.whop_test_environment!=='sandbox'/);
 assert.match(client,/Whop SDK script loaded\. Waiting for the provider checkout to become available; payment readiness is not yet confirmed\./);
-assert.match(admin,/embed_test_plan_id','sandbox'/);
-assert.match(admin,/v100sandboxLab/);
-assert.match(admin,/#accounts>section#v100sandboxLab\{display:block!important\}/);
-assert.match(admin,/创建 Shopify 测试订单/);
-assert.match(admin,/\/admin\/external-import/);
-assert.match(admin,/data\.sandbox_payment===true/);
+// Legacy sandbox runtime remains covered; production manager no longer exposes sandbox controls.
+assert.match(admin,/whop:\['name','note','account_id','product_id','api_key','webhook_secret'\]/);
+assert.match(admin,/if\(kind==='whop'&&\['sandbox','embed_test_plan_id','template_product_id','template_plan_id'\]\.includes\(field\)\)continue;/);
+assert.match(admin,/patch\.sandbox=false;/);
+assert.match(admin,/accountBooleanFields=new Set\(\['enabled','use_billing_as_shipping','enable_order_import','enable_webhook_order_sync','sandbox','official_payment_element'\]\)/);
+assert.match(admin,/accountBooleanFields\.has\(field\)\?accountBooleanSwitch/);
+// Offline provider/runtime regressions remain, but the merchant-facing test lab is retired.
+assert.doesNotMatch(admin,/v100sandboxLab|创建 Shopify 测试订单|loadSandboxStores/);
+assert.doesNotMatch(admin,/id="v100create"|id="v118intent"/);
+assert.match(admin,/v165productionRecovery/);
+assert.match(admin,/\/admin\/production-order-recovery/);
+assert.match(admin,/loadProductionRecoveryStores/);
 assert.match(worker,/test:w\.sandbox===true,transactions/);
 assert.match(worker,/shopify_test_order:w\.sandbox===true/);
 const account={account_id:'biz_Test123',product_id:'prod_Test123',

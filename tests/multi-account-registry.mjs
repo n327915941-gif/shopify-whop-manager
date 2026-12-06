@@ -123,6 +123,14 @@ const deleted=await deleteCredentialProfile({
 assert.equal(deleted.status,200);
 assert.equal(saved.whop_test,undefined);
 assert.ok(saved.whop_01);
+const enabledUnbound=await deleteCredentialProfile({
+ ...env,WHOP_ACCOUNTS:JSON.stringify({...JSON.parse(env.WHOP_ACCOUNTS),
+  whop_test:{name:'Disposable',enabled:true,account_id:'biz_Disposable',
+   product_id:'prod_Disposable',api_key:'test',webhook_secret:'test'}})
+},{kind:'whop',id:'whop_test',confirm:'whop_test',acknowledge:'DELETE whop_test'},mock);
+assert.equal(enabledUnbound.status,200);
+assert.equal(saved.whop_test,undefined);
+assert.ok(saved.whop_01);
 const liveRemoval=await deleteCredentialProfile(env,
  {kind:'whop',id:'whop_01',confirm:'whop_01',acknowledge:'DELETE whop_01'},mock);
 assert.equal(liveRemoval.status,409);

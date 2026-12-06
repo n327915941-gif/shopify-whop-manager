@@ -19,6 +19,10 @@
     if(!el||el.closest(EXCLUDED))return null;
     const direct=el.form||el.closest('form');
     if(validForm(direct))return direct;
+    // Accelerated checkout may wrap a button associated with an external form.
+    const associated=[...new Set(Array.from(el.querySelectorAll?.('button[form],input[form]')||[],control=>control.form).filter(validForm))];
+    if(associated.length===1)return associated[0];
+    if(associated.length>1)return null;
     for(let scope=el.closest(SCOPE);scope;scope=scope.parentElement?.closest(SCOPE)){
       const forms=[...scope.querySelectorAll('form')].filter(validForm);
       if(forms.length===1)return forms[0];
@@ -35,6 +39,14 @@
     let outer=native;
     for(let parent=outer.parentElement?.closest(NATIVE);parent;parent=parent.parentElement?.closest(NATIVE))outer=parent;
     return outer;
+  }
+  function purchaseFor(event){
+    const path=typeof event.composedPath==='function'?event.composedPath():[event.target];
+    for(const node of path){
+      const source=nativeControl(node);
+      if(source)return {source,form:formFor(node)||formFor(source)};
+    }
+    return null;
   }
   function selection(form){
     if(!validForm(form))throw Error('Select a product first.');
@@ -113,9 +125,11 @@
   function init(){
     if(!document.querySelector(MANAGER)||observer)return;
     document.addEventListener('click',event=>{
-      const source=nativeControl(event.target),form=formFor(source);
-      if(!form)return;
-      event.preventDefault();event.stopImmediatePropagation();void go(form,null);
+      const purchase=purchaseFor(event);
+      if(!purchase)return;
+      event.preventDefault();event.stopImmediatePropagation();
+      if(!purchase.form){notice('Select an available product option before checking out.');return;}
+      void go(purchase.form,null);
     },true);
     document.addEventListener('submit',event=>{
       if(!nativeControl(event.submitter)||!validForm(event.target))return;

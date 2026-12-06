@@ -1,0 +1,67 @@
+name: Production payment component public health
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/production-component-public-health.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/production-component-public-health.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-health:
+    if: github.repository == 'propensityvchristie6027-ux/shopify-whop-manager'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      COMPONENT_ORIGIN: ${{ vars.WHOP_PAYMENT_COMPONENT_ORIGIN }}
+      MANAGER_ORIGIN: ${{ vars.WORKER_BASE_URL }}
+      DEPLOY_READY: ${{ vars.PORTABLE_DEPLOY_READY }}
+    steps:
+      - name: Check deployed HTML and JavaScript without payment or credentials
+        run: |
+          node --input-type=module <<'JS'
+          const validOrigin=value=>{
+            const u=new URL(value);
+            if(u.protocol!=='https:'||u.username||u.password||u.port||u.pathname!=='/'||u.search||u.hash)throw Error('INVALID_ORIGIN');
+            return u;
+          };
+          const component=validOrigin(process.env.COMPONENT_ORIGIN);
+          const manager=validOrigin(process.env.MANAGER_ORIGIN);
+          if(!/^whop-payment-element-preview\.[a-z0-9-]+\.workers\.dev$/.test(component.hostname)||
+             manager.hostname.replace(/^whop-to-shopify\./,'whop-payment-element-preview.')!==component.hostname)
+            throw Error('COMPONENT_ORIGIN_MISMATCH');
+          console.log('Deployment readiness configured: '+(process.env.DEPLOY_READY==='true'));
+          const read=async(path,label)=>{
+            const res=await fetch(new URL(path,component),{redirect:'manual',signal:AbortSignal.timeout(15000)});
+            console.log(label+' HTTP '+res.status);
+            return res;
+          };
+          const root=await read('/','Public root');
+          let page=root;
+          if(root.status===404){
+            await root.body?.cancel();
+            page=await read('/index.html','Explicit index');
+            if([301,308].includes(page.status)){
+              const dest=new URL(page.headers.get('location')||'/index.html',component);
+              if(dest.origin!==component.origin||dest.pathname!=='/'||dest.search||dest.hash)throw Error('UNEXPECTED_INDEX_REDIRECT');
+              await page.body?.cancel();
+              page=await read('/','Canonical root');
+            }
+          }
+          let htmlOk=false;
+          if(page.ok&&/text\/html/i.test(page.headers.get('content-type')||'')){
+            const html=await page.text();
+            htmlOk=/<div\b[^>]*\bid=["']root["']/i.test(html)&&/<script\b[^>]*\bsrc=["']\/main\.js["']/i.test(html)&&!/Hello World!/i.test(html);
+          }else await page.body?.cancel();
+          const js=await read('/main.js','JavaScript asset');
+          const assetOk=js.ok&&/javascript|ecmascript/i.test(js.headers.get('content-type')||'');
+          const bytes=assetOk?(await js.arrayBuffer()).byteLength:0;
+          if(!assetOk)await js.body?.cancel();
+          console.log(JSON.stringify({root_http_status:root.status,html_http_status:page.status,html_verified:htmlOk,javascript_http_status:js.status,javascript_verified:assetOk&&bytes>0}));
+          if(!htmlOk||!assetOk||bytes===0)throw Error('PUBLIC_COMPONENT_HEALTH_FAILED');
+          console.log('PASS public static component resources; SDK loading and payment remain unverified');
+          JS

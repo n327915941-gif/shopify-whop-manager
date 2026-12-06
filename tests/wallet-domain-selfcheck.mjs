@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {walletDomainChecks} from '../wallet-domain-selfcheck.js';
+const profile={account_id:'biz_A',sandbox:false},origin='https://component.example.com',calls=[];
+const fetcher=async(url,opts)=>{calls.push(url);assert.equal(opts.method,'GET');assert.equal(opts.redirect,'manual');assert.equal(opts.headers.Authorization,undefined);return new Response('ok');};
+const readTemplate=async p=>{assert.equal(p,profile);return {configured:true,policy:{enabled:['google_pay','apple_pay'],disabled:[]}};};
+const r=await walletDomainChecks({origin,profile,fetcher,readTemplate});
+assert.equal(r.hostname,'component.example.com');assert.equal(r.checks.find(c=>c.key==='wallet_https').state,'pass');assert.equal(r.checks.find(c=>c.key==='wallet_google_pay').state,'pass');
+assert.ok(!r.checks.some(c=>['wallet_file','wallet_merchant_domain','wallet_apple_pay'].includes(c.key)));assert.deepEqual(calls,[origin+'/']);
+const bad=await walletDomainChecks({origin,profile,fetcher,readTemplate:async()=>null});assert.equal(bad.checks.find(c=>c.key==='wallet_google_pay').state,'unknown');
+console.log('PASS Google Pay read-only domain checks without Apple Pay requirements');

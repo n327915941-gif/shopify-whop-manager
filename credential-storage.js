@@ -18,8 +18,7 @@ function validate(value) {
   }
   return value;
 }
-// No manually provisioned key is required for new installations.
-// Use platform-managed D1 encryption at rest; retain encrypted snapshot compatibility.
+// Optional application encryption; otherwise rely on D1 encryption at rest.
 async function key(env) {
   const raw=env.MANAGER_CREDENTIAL_KEY;
   if(typeof raw!=='string'||!/^[0-9a-f]{64}$/i.test(raw)) throw new Error('Manager encryption key unavailable');
@@ -57,6 +56,8 @@ export async function initializeCredentialSnapshot(env) {
 // Compare-and-swap protects both inventories and their associations together.
 export async function writeCredentialSnapshot(env,expectedRevision,value) {
   if(!Number.isSafeInteger(expectedRevision)||expectedRevision<1||expectedRevision>=Number.MAX_SAFE_INTEGER) throw new Error('Invalid expected revision');
+  const current=await readCredentialSnapshot(env);
+  if(!current||current.revision!==expectedRevision) return {ok:false,revision:expectedRevision};
   const revision=expectedRevision+1;
   const [nonce,ciphertext]=await seal(env,value,revision);
   const result=await env.MANAGER_DB.prepare('UPDATE manager_credentials SET revision=?,nonce=?,ciphertext=? WHERE id=1 AND revision=?').bind(revision,nonce,ciphertext,expectedRevision).run();

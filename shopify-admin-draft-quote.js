@@ -1,3 +1,12 @@
+async function quoteFetch(requestFetch,url,options){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),15000);
+  try{
+    const response=await requestFetch(url,{...options,signal:controller.signal});
+    const body=await response.text();
+    return {ok:response.ok,status:response.status,json:async()=>JSON.parse(body)};
+  }finally{clearTimeout(timer);}
+}
 // Independent Shopify tax calculation for US carts whose Storefront CartCost is estimated.
 // Sandbox testing only. Never use this calculation to mark a paid Shopify order.
 const MUTATION = `mutation Quote($input:DraftOrderInput!) {
@@ -58,8 +67,8 @@ export async function v103DraftQuote(store,cart,form,quote,requestFetch=fetch){
   const shipping=group.options.find(x=>x.handle===group.selected_handle);
   if(!shipping||shipping.price_cents!==quote.shipping_cents)
     throw Error('DRAFT_SHIPPING_MISMATCH');
-  const auth=await requestFetch('https://'+store.domain+'/admin/oauth/access_token',{
-    method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+  const auth=await quoteFetch(requestFetch,'https://'+store.domain+'/admin/oauth/access_token',{
+    method:'POST',redirect:'manual',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({grant_type:'client_credentials',client_id:store.client_id,client_secret:store.client_secret})
   });
@@ -81,8 +90,8 @@ export async function v103DraftQuote(store,cart,form,quote,requestFetch=fetch){
       amount:(shipping.price_cents/100).toFixed(2),currencyCode:'USD'
     }}
   };
-  const response=await requestFetch('https://'+store.domain+'/admin/api/2026-10/graphql.json',{
-    method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+  const response=await quoteFetch(requestFetch,'https://'+store.domain+'/admin/api/2026-10/graphql.json',{
+    method:'POST',redirect:'manual',
     headers:{'Content-Type':'application/json','X-Shopify-Access-Token':token},
     body:JSON.stringify({query:MUTATION,variables:{input}})
   });

@@ -1,0 +1,45 @@
+name: Independent runtime regression
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  offline-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate TOML and independent bindings
+        run: |
+          python3 - <<'PY'
+          import tomllib
+          with open("wrangler.toml","rb") as f:
+              c=tomllib.load(f)
+          assert c["keep_vars"] is True
+          assert c["d1_databases"] == [{"binding":"MANAGER_DB","database_name":"whop-to-shopify-manager-db","database_id":"7c80c66f-6bfb-4484-b2a1-9b9ab8a4ab30"}]
+          limits={x["name"]:x for x in c["ratelimits"]}
+          assert len(limits)==len(c["ratelimits"])==2
+          assert limits["ADMIN_LOGIN_LIMITER"]["namespace_id"]=="135028"
+          assert limits["ADMIN_LOGIN_LIMITER"]["simple"]=={"limit":5,"period":60}
+          assert limits["ADDRESS_LOOKUP_LIMITER"]["namespace_id"]=="135027"
+          assert c["queues"]["producers"][0]["binding"]=="WHOP_ORDER_QUEUE"
+          assert "kv_namespaces" not in c
+          assert "env" not in c
+          print("PASS TOML, D1, rate limits and isolated configuration")
+          PY
+      - name: Install pinned encryption dependencies
+        run: npm install --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund
+      - name: Management environment isolation
+        run: npm run check:management-isolation
+      - name: Shopify deployment verification regression
+        run: node tests/shopify-deployment-verification.mjs
+      - name: Runtime and checkout regression
+        run: npm run check
+      - name: Mandatory manager TOTP security and QR regression
+        run: |
+          node tests/manager-totp.mjs
+          node tests/manager-totp-flow.mjs

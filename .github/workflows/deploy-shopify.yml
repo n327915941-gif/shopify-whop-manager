@@ -23,12 +23,15 @@ concurrency:
 
 jobs:
   shopify-deploy:
+    if: vars.PORTABLE_DEPLOY_READY == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
     env:
       SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN }}
       SHOPIFY_CLI_NO_ANALYTICS: '1'
+      SHOPIFY_APP_CLIENT_ID: ${{ vars.SHOPIFY_APP_CLIENT_ID }}
+      WORKER_BASE_URL: ${{ vars.WORKER_BASE_URL }}
 
     steps:
       - name: Checkout source code
@@ -60,9 +63,34 @@ jobs:
           node --check extensions/storefront-extension/assets/storefront.js
           echo "Extension files check passed"
 
+      - name: Test isolated Shopify configuration generator
+        run: python3 tests/test_prepare_shopify_config.py
+
+      - name: Prepare independent configuration for check mode
+        if: ${{ inputs.mode == 'check' }}
+        run: |
+          python3 scripts/prepare-shopify-config.py --output "$RUNNER_TEMP/shopify.app.toml"
+          cp "$RUNNER_TEMP/shopify.app.toml" shopify.app.toml
+
       - name: Verify app identity and required Draft Order scope
         run: |
-          grep -Fq 'client_id = "d5953d88bbd19de108cdc22d1ca37810"' shopify.app.toml
+          python3 - <<'PY'
+          import os, re, tomllib
+          from urllib.parse import urlsplit
+          client = os.environ.get("SHOPIFY_APP_CLIENT_ID", "")
+          origin = os.environ.get("WORKER_BASE_URL", "").rstrip("/")
+          parsed = urlsplit(origin)
+          if not re.fullmatch(r"[0-9a-f]{32}", client):
+              raise SystemExit("Configure a new Shopify app client ID")
+          if client == "d5953d88bbd19de108cdc22d1ca37810":
+              raise SystemExit("Original Shopify app cannot be deployed from the migration repository")
+          if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment or parsed.port or parsed.hostname.endswith(".n327915941.workers.dev"):
+              raise SystemExit("Configure the independent HTTPS Worker origin")
+          with open("shopify.app.toml", "rb") as f:
+              config = tomllib.load(f)
+          if config.get("client_id") != client or config.get("application_url") != origin or config.get("app_proxy", {}).get("url") != origin:
+              raise SystemExit("Shopify app configuration does not match the independent deployment variables")
+          PY
           grep -Fq 'write_draft_orders' shopify.app.toml
           grep -Fq 'write_app_proxy' shopify.app.toml
           test -f extensions/storefront-extension/shopify.extension.toml

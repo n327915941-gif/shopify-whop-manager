@@ -39,7 +39,10 @@ export function inspectCheckoutVariantPayment({
     payment?.livemode===true||variant?.livemode===true){
     add('CHECKOUT_ENVIRONMENT_MISMATCH');
   }
-  if(!['variant_created','payment_confirmation_submitted','variant_payment_verified'].includes(record?.state)||
+  const expressClaim=environment==='production'&&record?.state==='express_checkout_claimed'&&
+    record.payment_channel==='whop_express'&&Number.isSafeInteger(record.payment_attempt_started_at)&&
+    record.payment_attempt_started_at>0;
+  if((!expressClaim&&!['variant_created','payment_confirmation_submitted','variant_payment_verified'].includes(record?.state))||
      !/^plan_[A-Za-z0-9]+$/.test(savedPlan)||
      !/^ci_[a-f0-9]{56}$/.test(String(intentId||''))||
      !/^[a-f0-9]{64}$/.test(digest)||
@@ -60,6 +63,11 @@ export function inspectCheckoutVariantPayment({
   if(payment?.status!=='paid'||payment?.substatus!=='succeeded'||
      !payment?.paid_at)
     add('PAYMENT_NOT_FINAL_PAID');
+  if(expressClaim&&(!Number.isFinite(Date.parse(payment?.paid_at||''))||
+     Date.parse(payment.paid_at)<record.payment_attempt_started_at*1000||
+     variant?.release_method!=='buy_now'||variant?.visibility!=='hidden'||
+     variant?.unlimited_stock!==false||variant?.stock!==1||variant?.allow_multiple_quantity!==false))
+    add('EXPRESS_CLAIM_PAYMENT_OR_STOCK_UNVERIFIED');
   if(payment?.account_id!==profile?.account_id)
     add('PAYMENT_ACCOUNT_MISMATCH');
   if(payment?.product_id!==profile?.product_id)

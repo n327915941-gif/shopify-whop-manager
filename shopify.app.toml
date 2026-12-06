@@ -1,6 +1,7 @@
-client_id = "d5953d88bbd19de108cdc22d1ca37810"
+# Migration placeholder: do not deploy until a separate authorized Shopify app is configured.
+client_id = "UNCONFIGURED"
 name = "new-Whop Checkout"
-application_url = "https://whop-to-shopify.n327915941.workers.dev"
+application_url = "https://unconfigured.invalid"
 embedded = false
 
 [build]
@@ -18,6 +19,6 @@ redirect_urls = []
 api_version = "2026-10"
 
 [app_proxy]
-url = "https://whop-to-shopify.n327915941.workers.dev"
+url = "https://unconfigured.invalid"
 subpath = "checkouts"
 prefix = "a"

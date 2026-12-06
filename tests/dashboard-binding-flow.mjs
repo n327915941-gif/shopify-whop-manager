@@ -31,9 +31,12 @@ assert.deepEqual(config.stores.map(x=>[x.id,x.whop_profile]),
 assert.equal(config.whops.length,2);
 assert.doesNotMatch(JSON.stringify(config),/shopify-private|whop-private|hook-private/);
 const page=await (await worker.fetch(new Request('https://worker.test/dashboard'),env)).text();
-assert.match(page,/v28associations/);
-assert.match(page,/编辑该店铺绑定/);
-assert.match(page,/刷新店铺与 Whop 关联/);
+assert.doesNotMatch(page,/v28associations|编辑该店铺绑定|刷新店铺与 Whop 关联/);
+assert.match(page,/v110Associations/);
+assert.match(page,/v110binding-controls/);
+assert.match(page,/更换关联/);
+assert.match(page,/关联账户检查/);
+assert.match(page,/完整接入自检/);
 assert.match(page,/admin\/config/);
 assert.match(page,/shopify-whop-admin-session/);
 assert.doesNotMatch(page,/shopify-private|whop-private/);
@@ -41,7 +44,8 @@ const extracted=page.match(/<script id="v27-admin">([\s\S]*?)<\/script>/);
 assert.ok(extracted);
 new Script(extracted[1],{filename:'dashboard-binding-enhancement.js'});
 const professional=await (await worker.fetch(new Request('https://worker.test/manager'),env)).text();
-assert.match(professional,/v28associations/);
+assert.doesNotMatch(professional,/v28associations/);
+assert.match(professional,/v110Associations/);
 const restricted=await worker.fetch(new Request('https://worker.test/admin/credentials/status',{
  headers:{Authorization:'Bearer '+admin}}),env);
 assert.equal((await restricted.json()).write_enabled,false);

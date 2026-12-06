@@ -47,6 +47,82 @@ export async function createProductionCartVariant(args,fetcher=fetch){
     return result(409,'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED',{sandbox:false});
   return createCartVariant(args,fetcher,'production');
 }
+// Copy only the payment-method policy from a saved, independently re-read
+// production template. Never copy its price, product, inventory or metadata.
+export function normalizeTemplatePaymentPolicy(value){
+  if(value===null)return null;
+  if(!value||typeof value!=='object'||Array.isArray(value)||
+     !Array.isArray(value.enabled)||!Array.isArray(value.disabled)||
+     typeof value.include_platform_defaults!=='boolean')throw Error('TEMPLATE_PAYMENT_POLICY_UNKNOWN');
+  const list=items=>{
+    if(items.length>100||items.some(v=>typeof v!=='string'||!/^[a-z][a-z0-9_]{0,79}$/.test(v)))
+      throw Error('TEMPLATE_PAYMENT_POLICY_INVALID');
+    return [...new Set(items)].sort();
+  };
+  return {enabled:list(value.enabled),disabled:list(value.disabled),include_platform_defaults:value.include_platform_defaults};
+}
+export async function readProductionTemplatePolicy(profile,fetcher=fetch){
+  if(!profile.template_product_id&&!profile.template_plan_id)return {configured:false};
+  if(profile.sandbox!==false||!/^biz_[A-Za-z0-9]+$/.test(profile.account_id||'')||
+     !/^prod_[A-Za-z0-9]+$/.test(profile.template_product_id||'')||
+     !/^plan_[A-Za-z0-9]+$/.test(profile.template_plan_id||'')||!profile.api_key)
+    throw Error('TEMPLATE_IDENTITY_INVALID');
+  const res=await fetcher(whopApiBase(profile,'production')+'/variants/'+encodeURIComponent(profile.template_plan_id),{
+    method:'GET',redirect:'manual',signal:AbortSignal.timeout(12000),
+    headers:{Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-25'}
+  });
+  if(!res.ok)throw Error('TEMPLATE_READ_UNAVAILABLE');
+  const v=await res.json();
+  if(v?.id!==profile.template_plan_id||v.account?.id!==profile.account_id||
+     v.product?.id!==profile.template_product_id||v.billing_type!=='one_time'||
+     String(v.currency||'').toLowerCase()!=='usd'||v.visibility==='archived'||
+     v.active===false||v.available===false||v.sandbox===true||v.test===true||v.livemode===false)
+    throw Error('TEMPLATE_IDENTITY_MISMATCH');
+  return {configured:true,policy:normalizeTemplatePaymentPolicy(v.payment_method_configuration)};
+}
+
+// Refresh an existing, never-claimed production variant in place. Never
+// create a second payable Plan for the same immutable Shopify quote.
+// The same CAS ledger used by both payment channels excludes concurrent claims.
+export async function refreshUnusedProductionVariantPolicy({storeId,store,profile,intentId,record,ownerId,digest},fetcher=fetch){
+  const deny=(reason,locked=false)=>result(409,reason,{sandbox:false,locked_for_review:locked,automatic_retry_allowed:false});
+  if(record?.state!=='variant_created'||record.payment_id||record.payment_channel||record.payment_attempt_started_at||
+     !digest||!/^plan_[A-Za-z0-9]+$/.test(record.variant_id||'')||record.variant_amount_cents!==record.total_cents)
+    return deny('PRODUCTION_TEMPLATE_REFRESH_NOT_SAFE');
+  const preview=previewProductionVariant({storeId,store,profile,intentId,record:{...record,state:'quoted'}});
+  if(!preview.ok)return deny(preview.reason);
+  let claimed=false;
+  try{
+    const template=await readProductionTemplatePolicy(profile,fetcher);
+    if(!template.configured)return deny('PRODUCTION_TEMPLATE_NOT_CONFIGURED');
+    const url=whopApiBase(profile,'production')+'/variants/'+encodeURIComponent(record.variant_id);
+    const headers={Authorization:'Bearer '+profile.api_key,Accept:'application/json','Api-Version-Date':'2026-11-25'};
+    const read=async()=>{
+      const response=await fetcher(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(12000),headers});
+      if(!response.ok)throw Error('VARIANT_READ_FAILED');
+      const variant=await response.json();
+      if(variant.id!==record.variant_id||variant.active===false||variant.available===false||
+        !verifySandboxVariantResponse(variant,preview).ok)throw Error('VARIANT_IDENTITY_CHANGED');
+      return normalizeTemplatePaymentPolicy(variant.payment_method_configuration);
+    };
+    const current=await read();
+    if(JSON.stringify(current)===JSON.stringify(template.policy))return {ok:true,refreshed:false};
+    const preparing={...record,state:'variant_policy_refreshing',updated_at:Math.floor(Date.now()/1000)};
+    claimed=true; // A lost CAS response is an unknown outcome, never retry blindly.
+    const nextDigest=await compareSet(store,ownerId,intentId,preparing,digest,fetcher);
+    if(!nextDigest)return deny('PRODUCTION_TEMPLATE_REFRESH_LOCK_UNKNOWN',true);
+    const response=await fetcher(url,{method:'PATCH',redirect:'error',signal:AbortSignal.timeout(15000),
+      headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({payment_method_configuration:template.policy})});
+    if(!response.ok)return deny('PRODUCTION_TEMPLATE_REFRESH_PROVIDER_REJECTED',true);
+    if(JSON.stringify(await read())!==JSON.stringify(template.policy))
+      return deny('PRODUCTION_TEMPLATE_REFRESH_READBACK_MISMATCH',true);
+    const restoredDigest=await compareSet(store,ownerId,intentId,{...record,updated_at:Math.floor(Date.now()/1000)},nextDigest,fetcher);
+    if(typeof restoredDigest!=='string'||!restoredDigest.trim())
+      return deny('PRODUCTION_TEMPLATE_REFRESH_FINAL_LOCK_UNKNOWN',true);
+    return {ok:true,refreshed:true};
+  }catch{return deny('PRODUCTION_TEMPLATE_REFRESH_UNAVAILABLE',claimed);}
+}
+
 async function createCartVariant({storeId,store,profile,intentId},fetcher,environment){
   const production=environment==='production';
   const deny=(status,reason,extra={})=>result(status,reason,{sandbox:!production,...extra});
@@ -70,6 +146,10 @@ async function createCartVariant({storeId,store,profile,intentId},fetcher,enviro
       if(!/^plan_[A-Za-z0-9]+$/.test(String(record.variant_id||''))||
          record.variant_amount_cents!==record.total_cents)
         return deny(409,'STORED_VARIANT_ID_OR_AMOUNT_UNVERIFIED');
+      if(production&&(profile.template_product_id||profile.template_plan_id)){
+        const refreshed=await refreshUnusedProductionVariantPolicy({storeId,store,profile,intentId,record,ownerId:d.shop.id,digest:metafield.compareDigest},fetcher);
+        if(!refreshed.ok)return refreshed;
+      }
       return {ok:true,status:200,reused:true,variant_id:record.variant_id,
         amount_cents:record.total_cents,state:'variant_created',
         safe_to_charge:false,payment_attempted:false,shopify_order_created:false};
@@ -78,6 +158,13 @@ async function createCartVariant({storeId,store,profile,intentId},fetcher,enviro
       return deny(409,'CHECKOUT_INTENT_LOCKED_OR_ALREADY_USED',{state:record.state});
     const preview=(production?previewProductionVariant:previewSandboxVariant)({storeId,store,profile,intentId,record});
     if(!preview.ok)return deny(409,preview.reason);
+    let template={configured:false};
+    if(production){
+      try{template=await readProductionTemplatePolicy(profile,fetcher);}
+      catch{return deny(409,'PRODUCTION_TEMPLATE_PAYMENT_POLICY_UNVERIFIED');}
+      if(template.configured&&template.policy!==null)
+        preview.payload.payment_method_configuration=template.policy;
+    }
     stage='claim';
     const preparing={...record,state:'variant_preparing',
       updated_at:Math.floor(Date.now()/1000)};
@@ -132,7 +219,13 @@ async function createCartVariant({storeId,store,profile,intentId},fetcher,enviro
       {locked_for_review:true,intent_id:intentId});}
     if(!readback.ok)return deny(409,'WHOP_VARIANT_READBACK_REJECTED',
       {locked_for_review:true,provider_status:readback.status,intent_id:intentId});
-    const verified=verifySandboxVariantResponse(await readback.json(),preview);
+    const returnedVariant=await readback.json();
+    if(template.configured){
+      let matches=false;
+      try{matches=JSON.stringify(normalizeTemplatePaymentPolicy(returnedVariant.payment_method_configuration))===JSON.stringify(template.policy);}catch{}
+      if(!matches)return deny(409,'WHOP_TEMPLATE_PAYMENT_POLICY_MISMATCH',{locked_for_review:true,intent_id:intentId});
+    }
+    const verified=verifySandboxVariantResponse(returnedVariant,preview);
     if(!verified.ok)return deny(409,verified.reason,
       {locked_for_review:true,intent_id:intentId});
     stage='ledger_complete';

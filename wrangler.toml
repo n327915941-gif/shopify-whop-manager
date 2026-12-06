@@ -4,6 +4,9 @@ compatibility_date = "2026-11-25"
 workers_dev = true
 keep_vars = true
 
+[vars]
+MANAGER_TOTP_STORAGE_REQUIRED = "true"
+
 [observability]
 enabled = true
 
@@ -24,8 +27,17 @@ name = "ADDRESS_LOOKUP_LIMITER"
 namespace_id = "135027"
 simple = { limit = 12, period = 60 }
 
-# Dedicated manager credential storage; existing order queue remains unchanged.
+[[ratelimits]]
+name = "ADMIN_LOGIN_LIMITER"
+namespace_id = "135028"
+simple = { limit = 5, period = 60 }
+
 [[d1_databases]]
 binding = "MANAGER_DB"
-database_name = "shopify-whop-manager-db"
-database_id = "fb74926c-ecf7-4d3e-aa6c-49b65eb8b00f"
+database_name = "whop-to-shopify-manager-db"
+database_id = "7c80c66f-6bfb-4484-b2a1-9b9ab8a4ab30"
+
+# Read-only component health checks; customer checkout retains its public origin.
+[[services]]
+binding = "WHOP_COMPONENT_HEALTH"
+service = "whop-payment-element-preview"

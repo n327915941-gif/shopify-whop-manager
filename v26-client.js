@@ -31,18 +31,9 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     }catch{}
   })();
   if(themeHeader){
+    const customLogo=themeHeader.dataset.checkoutLogo||'';
+    const validCustomLogo=/^(?:data:image\/png;base64,[A-Za-z0-9+/]+={0,2}|https:\/\/[^\s<>"']+)$/.test(customLogo)&&customLogo.length<=100000?customLogo:'';
     q('.v27-steps')?.remove();
-    const originalShop=document.title.replace(/^Checkout · /,'').trim().toLowerCase();
-    const shopAlias=/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(originalShop)?originalShop:'';
-    const row=document.createElement('div');row.className='checkout-theme-header-row';
-    const home=document.createElement('a');home.href='/';home.className='checkout-theme-brand';home.textContent=originalShop||location.hostname;
-    const cart=document.createElement('a');cart.href='/cart';cart.className='checkout-theme-icon checkout-theme-cart';cart.setAttribute('aria-label','Cart');
-    cart.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5h14l1.3 13H3.7L5 7.5Z"/><path d="M8.5 8V5a3.5 3.5 0 0 1 7 0v3"/></svg>';
-    row.append(home,cart);
-    const style=document.createElement('style');
-    style.textContent='header.top.checkout-theme-header{height:auto!important;min-height:0;display:block!important;padding:0;background:#fff;color:#222;border-bottom:1px solid #e5e5e5}.checkout-theme-header-row{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:1040px;margin:auto;padding:12px 32px;min-height:64px}.checkout-theme-brand{color:inherit;text-decoration:none;font:700 20px system-ui,sans-serif;min-width:0;overflow-wrap:anywhere}.checkout-theme-brand img{display:block;max-width:180px;max-height:42px;width:auto;height:auto;object-fit:contain}.checkout-theme-cart{display:flex;align-items:center;justify-content:center;color:#155a91;width:32px;height:36px;flex:none}.checkout-theme-cart svg{width:22px;height:22px}@media(max-width:900px){.checkout-theme-header-row{max-width:640px;padding:10px 20px;min-height:58px}.checkout-theme-brand img{max-width:140px;max-height:38px}}';
-    document.head.append(style);
-    themeHeader.classList.remove('checkout-theme-pending');themeHeader.classList.add('checkout-theme-header');themeHeader.removeAttribute('aria-hidden');themeHeader.hidden=false;themeHeader.style.cssText='';themeHeader.replaceChildren(row);
     const enhanceHeader=async()=>{
       try{
         const response=await fetch('/',{credentials:'same-origin',redirect:'error',cache:'no-cache',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(6000)});
@@ -52,26 +43,128 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
         const template=document.createElement('template');
         template.innerHTML=markup;
         const doc=template.content;
-        const header=doc.querySelector('#header-group [class$="-header"],#header-group [class*="-header--"]')||doc.querySelector('.shopify-section-group-header-group header,header.header,header.site-header,#shopify-section-header header,header[role="banner"],header')||doc.querySelector('header-component,#header-group,.shopify-section-group-header-group,.header-wrapper');
+        const header=doc.querySelector('.shopify-section-group-header-group header,header.header,header.site-header,#shopify-section-header header,header[role="banner"],header')||doc.querySelector('header-component,.shopify-section-group-header-group,.header-wrapper');
         publishShopName(doc.querySelector('meta[property="og:site_name"]')?.content);
         if(!header||header.closest('main'))return;
         const safeUrl=(value,asset=false)=>{
+          if(typeof value!=='string'||!value.trim())return null;
           try{
             const u=new URL(value,location.origin);
             if(u.protocol!=='https:'||u.username||u.password)return null;
             if(asset)return u.origin===location.origin||u.hostname==='cdn.shopify.com'?u.href:null;
-            if((u.origin!==location.origin&&!(shopAlias&&u.hostname===shopAlias&&u.port===''))||!/^\/(?:$|collections(?:\/|$)|products(?:\/|$)|pages(?:\/|$)|blogs(?:\/|$)|search(?:\/|$)|account(?:\/|$)|cart(?:\/|$))/.test(u.pathname))return null;
-            return u.pathname+u.search+u.hash;
+            if(u.origin!==location.origin||!/^\/(?:$|collections(?:\/|$)|products(?:\/|$)|pages(?:\/|$)|blogs(?:\/|$)|search(?:\/|$)|account(?:\/|$)|cart(?:\/|$))/.test(u.pathname))return null;
+            return u.pathname+u.search;
           }catch{return null;}
         };
-        const logo=header.querySelector('img.header__heading-logo,img.site-header__logo-image,img[class*="logo"],a[href="/"] img,.header-logo img,a[class*="logo"] img');
-        const logoSrc=logo&&safeUrl(logo.getAttribute('src'),true);
+        const logo=header.querySelector('img.header__heading-logo,img.site-header__logo-image,img[class*="logo"],a[href="/"] img,.header-logo img');
+        const defaultLogo=logo&&(safeUrl(logo.getAttribute('src'),true)||safeUrl(logo.getAttribute('data-src'),true));
+        const logoSrc=validCustomLogo||defaultLogo;
         const shopName=(doc.querySelector('meta[property="og:site_name"]')?.content||logo?.alt||header.querySelector('a[href="/"]')?.textContent||'').trim().slice(0,100);
-        if(shopName){publishShopName(shopName);home.textContent=shopName;}
-        if(logoSrc){const img=document.createElement('img');img.alt=shopName||'Store logo';img.onload=()=>home.replaceChildren(img);img.src=logoSrc;}
-      }catch{/* Keep the store name and cart available if theme reading fails. */}
+        const links=[];
+        const seen=new Set();
+        for(const a of header.querySelectorAll('nav a[href],.header__inline-menu a[href],.site-nav a[href]')){
+          const href=safeUrl(a.getAttribute('href')),label=(a.textContent||'').trim().replace(/\s+/g,' ').slice(0,70);
+          if(!href||!label||seen.has(href))continue;
+          seen.add(href);links.push({href,label});if(links.length>=10)break;
+        }
+        if(!logoSrc&&!shopName&&!links.length)return;
+        if(shopName)publishShopName(shopName);
+        const create=(tag,text,parent)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(parent)parent.append(el);return el;};
+        const row=create('div',null);row.className='checkout-theme-header-row';
+        const icons={
+          search:'<circle cx="10.8" cy="10.8" r="6.2"/><path d="m15.5 15.5 4.3 4.3"/>',
+          account:'<circle cx="12" cy="7.4" r="3.2"/><path d="M4.7 21v-1.6a7.3 7.3 0 0 1 14.6 0V21Z"/>',
+          cart:'<path d="M5 7.5h14l1.3 13H3.7L5 7.5Z"/><path d="M8.5 8V5a3.5 3.5 0 0 1 7 0v3"/>'
+        };
+        const iconLink=(name,href,key,parent)=>{
+          const link=create('a',null,parent);link.href=href;link.className='checkout-theme-icon checkout-theme-'+key;
+          link.setAttribute('aria-label',name);
+          const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+          svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');
+          svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.45');
+          svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');
+          svg.innerHTML=icons[key];link.append(svg);return link;
+        };
+        iconLink('Search','/search','search',row);
+        const home=create('a',null,row);home.href='/';home.className='checkout-theme-brand';
+        home.setAttribute('aria-label',shopName||'Store home');
+        if(logoSrc){const img=create('img',null,home);img.alt=shopName||'Store logo';img.referrerPolicy='no-referrer';img.addEventListener('error',()=>{if(defaultLogo&&img.getAttribute('src')!==defaultLogo)img.src=defaultLogo;else home.textContent=shopName||'Store';});img.src=logoSrc;}
+        else home.textContent=shopName||themeHeader.querySelector('.brand')?.textContent?.split('·')[0]?.trim()||'Store';
+        const actions=create('div',null,row);actions.className='checkout-theme-actions';
+        iconLink('Account','/account','account',actions);
+        const cart=iconLink('Cart','/cart','cart',actions);
+        // Counts come from the server-verified checkout line quantities, not a fixed value.
+        const liveCount=document.documentElement.dataset.checkoutCartCount;
+        const count=liveCount!==undefined?Number(liveCount):[...document.querySelectorAll('.shell .items .qty')].reduce((sum,node)=>{
+          const n=Number(node.textContent.trim());return sum+(Number.isSafeInteger(n)&&n>0?n:0);
+        },0);
+        if(count>0){const badge=create('span',String(count),cart);badge.className='checkout-theme-cart-count';badge.setAttribute('aria-hidden','true');cart.setAttribute('aria-label','Cart, '+count+' items');}
+        const nav=create('nav',null,row);nav.setAttribute('aria-label','Store navigation');
+        for(const item of links){const link=create('a',item.label,nav);link.href=item.href;}
+        // Preserve the active announcement text without importing theme scripts.
+        const announcement=doc.querySelector('.shopify-section-group-header-group .announcement-bar__message,.announcement-bar__message,.announcement-bar__announcement');
+        const announcementText=(announcement?.textContent||'').trim().replace(/\s+/g,' ').slice(0,300);
+        const banner=announcementText?create('div',announcementText):null;
+        if(banner)banner.className='checkout-theme-announcement';
+        const style=create('style',null,document.head);
+        style.textContent='header.top.checkout-theme-header{height:auto!important;min-height:0;display:block!important;padding:0;background:white;color:#292929;border-bottom:1px solid #e3e1df}.checkout-theme-header-row{display:grid;grid-template-columns:1fr minmax(0,auto) 1fr;grid-template-rows:minmax(58px,auto) minmax(36px,auto);align-items:center;margin:auto;padding:0;max-width:1040px;box-sizing:border-box;padding:0 22px;column-gap:16px}.checkout-theme-header-row a{color:inherit;text-decoration:none}.checkout-theme-header-row a:hover{text-decoration:underline}.checkout-theme-brand{grid-column:2;grid-row:1;text-align:center;font-family:Georgia,serif;font-size:16px!important;font-weight:700;letter-spacing:0}.checkout-theme-brand img{display:block;max-width:min(220px,42vw);max-height:48px;width:auto;height:auto;object-fit:contain}.checkout-theme-search{grid-column:1;grid-row:1;justify-self:start;margin-left:24px}.checkout-theme-actions{grid-column:3;grid-row:1;justify-self:end;display:flex;align-items:center;gap:18px;margin-right:34px}.checkout-theme-icon{display:inline-flex;position:relative;align-items:center;justify-content:center;width:28px;height:36px}.checkout-theme-icon svg{width:19px;height:19px;display:block}.checkout-theme-cart-count{position:absolute;right:-5px;top:1px;min-width:17px;height:17px;border-radius:50%;padding:0 3px;display:grid;place-items:center;background:#444;color:#fff;font:10px/1 system-ui,sans-serif}.checkout-theme-header-row nav{grid-column:1/-1;grid-row:2;border-top:1px solid #e3e1df;display:flex;align-items:center;justify-content:center;gap:22px;min-height:36px;padding:7px 18px;overflow-x:auto;white-space:nowrap;font:14px/1.4 Georgia,serif}.checkout-theme-announcement{text-align:center;padding:8px 12px;background:#f2f2f2;color:#242424;font-size:12px}@media(max-width:700px){.checkout-theme-header-row{column-gap:6px;grid-template-rows:minmax(54px,auto) minmax(36px,auto)}.checkout-theme-search{margin-left:12px}.checkout-theme-actions{margin-right:14px;gap:8px}.checkout-theme-brand img{max-width:140px;max-height:42px}.checkout-theme-header-row nav{gap:18px;justify-content:safe center}}';
+        themeHeader.classList.remove('checkout-theme-pending');
+        themeHeader.removeAttribute('aria-hidden');
+        themeHeader.classList.add('checkout-theme-header');
+        themeHeader.replaceChildren(...(banner?[banner,row]:[row]));
+        if(validCustomLogo){row.style.gridTemplateColumns='minmax(0,1fr) auto';row.style.gridTemplateRows='minmax(64px,auto)';home.style.cssText='grid-column:1;justify-self:start;text-align:left';actions.style.cssText='grid-column:2;margin:0';row.querySelector('.checkout-theme-search')?.remove();actions.querySelector('.checkout-theme-account')?.remove();nav.remove();banner?.remove();}
+        // Reuse only declared theme behavior and safe literal colors. Never load
+        // storefront scripts or copy arbitrary CSS into the checkout document.
+        const stickySource=header.closest('sticky-header,header-component,[data-sticky-type],[sticky]')||header.querySelector('sticky-header,header-component,[data-sticky-type],[sticky]')||header;
+        const stickyMode=String(stickySource.getAttribute('data-sticky-type')||stickySource.getAttribute('sticky')||'').toLowerCase();
+        const literalColor=value=>typeof value==='string'&&/^(?:#[0-9a-f]{3,8}|rgba?\([\d.,%\s]+\)|hsla?\([\d.,%\s]+\)|white|black|transparent)$/i.test(value.trim())&&CSS.supports('color',value)?value.trim():'';
+        const bg=literalColor(header.style.backgroundColor),fg=literalColor(header.style.color);
+        // Honor explicit theme color declarations only; do not execute theme code.
+        const topBg=literalColor(stickySource.getAttribute('data-transparent-background'))||bg;
+        const topFg=literalColor(stickySource.getAttribute('data-transparent-color'))||fg;
+        const scrolledBg=literalColor(stickySource.getAttribute('data-sticky-background'))||bg;
+        const scrolledFg=literalColor(stickySource.getAttribute('data-sticky-color'))||fg;
+        const syncHeaderColors=()=>{
+          const scrolled=window.scrollY>8;
+          themeHeader.dataset.themeScrolled=String(scrolled);
+          themeHeader.style.backgroundColor=(scrolled?scrolledBg:topBg)||'';
+          themeHeader.style.color=(scrolled?scrolledFg:topFg)||'';
+        };
+        syncHeaderColors();
+        window.addEventListener('scroll',syncHeaderColors,{passive:true});
+        if(['always','reduce-logo-size','on-scroll-up','scroll-up'].includes(stickyMode)){
+          themeHeader.style.position='sticky';themeHeader.style.top='0';themeHeader.style.zIndex='20';
+          themeHeader.dataset.themeStickyMode=stickyMode;
+          if(['on-scroll-up','scroll-up'].includes(stickyMode)){
+            let previousY=Math.max(0,window.scrollY);
+            window.addEventListener('scroll',()=>{
+              const y=Math.max(0,window.scrollY);
+              themeHeader.style.transform=y>previousY&&y>themeHeader.offsetHeight&&!themeHeader.contains(document.activeElement)?'translateY(-100%)':'';
+              previousY=y;
+            },{passive:true});
+            themeHeader.addEventListener('focusin',()=>{themeHeader.style.transform='';});
+          }
+        }
+      }catch{/* The standalone checkout remains available if theme reading fails. */}
     };
-    void enhanceHeader();
+    void enhanceHeader().finally(()=>{
+      if(!themeHeader.classList.contains('checkout-theme-pending'))return;
+      const name=document.title.replace(/^Checkout · /,'').trim()||location.hostname;
+      const home=document.createElement('a');
+      home.href='/';home.className='brand';home.textContent=name;
+      if(validCustomLogo){const img=document.createElement('img');img.src=validCustomLogo;img.alt=name;img.referrerPolicy='no-referrer';img.style.cssText='display:block;max-width:min(220px,42vw);max-height:48px;width:auto;height:auto;object-fit:contain';home.replaceChildren(img);img.addEventListener('error',()=>{home.textContent=name;},{once:true});}
+      home.style.cssText='color:inherit;text-decoration:none';
+      const cart=document.createElement('a');
+      cart.href='/cart';cart.setAttribute('aria-label','Cart');cart.style.cssText='color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:6px';
+      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','22');svg.setAttribute('height','22');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.5');svg.setAttribute('aria-hidden','true');
+      const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','M5 7.5h14l1.3 13H3.7L5 7.5Z M8.5 8V5a3.5 3.5 0 0 1 7 0v3');svg.append(path);cart.append(svg);
+      themeHeader.replaceChildren(home,cart);
+      themeHeader.style.justifyContent='space-between';themeHeader.style.maxWidth='1040px';themeHeader.style.margin='0 auto';themeHeader.style.padding='0 22px';themeHeader.style.boxSizing='border-box';
+      themeHeader.classList.remove('checkout-theme-pending');
+      themeHeader.removeAttribute('aria-hidden');
+      themeHeader.hidden=false;
+    });
   }
   // A visual US dialing prefix belongs outside the input value. Phone data
   // stays in the existing form field; no payment data is ever collected here.
@@ -228,6 +321,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     void showOfficialCardNetworkArt(cardBrands,firstPaymentSurface);
   }
   firstPaymentSurface?.before(cardBrands);
+  if(document.documentElement.dataset.officialPaymentUi==='true'){
+    cardBrands.style.setProperty('display','none','important');
+    cardBrands.setAttribute('aria-hidden','true');
+  }
 
   const sameBilling=q('#billing-same-as-shipping');
   const billingFields=q('#billing-address-fields');
@@ -318,6 +415,15 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     lastSentBuyerDetails=serialized;
   };
   if(whopFrame&&whopFrameOrigin){
+    const sendTemplateDisplayPolicy=()=>{
+      const host=q('#shopify-early-provider-card');
+      if(host?.dataset.productionTokenPayEnabled!=='true')return;
+      const status=host.dataset.templatePolicyStatus;
+      let configuration=null;
+      try{if(status==='verified')configuration=JSON.parse(host.dataset.templatePolicy);}catch{return;}
+      whopFrame.contentWindow?.postMessage({kind:'shopify-whop-template-display-v1',
+        status:status==='verified'?'verified':status==='unavailable'?'unavailable':'not_configured',configuration},whopFrameOrigin);
+    };
     window.addEventListener('message',event=>{
       if(event.origin!==whopFrameOrigin||event.source!==whopFrame.contentWindow||
          event.data?.kind!=='whop-card-layout-height-v1')return;
@@ -335,7 +441,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if(event.origin!==whopFrameOrigin||
          event.source!==whopFrame.contentWindow||
          event.data?.kind!=='whop-card-details-ready-v1')return;
-      sendWhopBilling(true);
+      sendWhopBilling(true);sendTemplateDisplayPolicy();
     });
   }
 
@@ -440,7 +546,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     progress.setAttribute('role','status');
     progress.setAttribute('aria-live','polite');
     progress.style.cssText='position:fixed;inset:0;z-index:2147483000;display:none;place-items:center;padding:20px;background:#172b3e44;pointer-events:none;box-sizing:border-box';
-    progress.innerHTML='<div style="box-sizing:border-box;background:white;color:#172b3e;border-radius:16px;padding:28px;width:min(100%,360px);text-align:center;box-shadow:0 12px 48px #172b3e33;font:14px/1.5 system-ui,sans-serif"><div class="whop-progress-spinner" aria-hidden="true"></div><h2 style="font-size:20px;margin:16px 0 8px">Processing your payment</h2><p data-stage style="font-weight:600;color:#155a91"></p><p>Please keep this page open. Do not refresh or submit another payment.</p><small>Secure payment powered by Whop</small></div>';
+    progress.innerHTML='<div style="box-sizing:border-box;background:white;color:#172b3e;border-radius:16px;padding:28px;width:min(100%,360px);text-align:center;box-shadow:0 12px 48px #172b3e33;font:14px/1.5 system-ui,sans-serif"><div class="whop-progress-spinner" aria-hidden="true"></div><div data-success-check hidden style="color:#16834e;font-size:36px;font-weight:700" aria-hidden="true">✓</div><h2 data-progress-title style="font-size:20px;margin:16px 0 8px">Processing your payment</h2><p data-stage style="font-weight:600;color:#155a91"></p><p>Please keep this page open. Do not refresh or submit another payment.</p><small>Secure payment powered by Whop</small></div>';
     const style=document.createElement('style');
     style.textContent='.whop-progress-spinner{width:42px;height:42px;border:4px solid #e4ebf3;border-top-color:#155a91;border-radius:50%;margin:auto;animation:whop-progress-spin .9s linear infinite}@keyframes whop-progress-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.whop-progress-spinner{animation:none}}';
     document.head.append(style);document.body.append(progress);
@@ -458,7 +564,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     if(window.parent!==window&&new URLSearchParams(location.search).get('checkout_frame')==='1'){
       try{window.parent.addEventListener('scroll',positionProgress,{passive:true});window.parent.addEventListener('resize',positionProgress);}catch{}
     }
-    const showProgress=stage=>{progress.querySelector('[data-stage]').textContent=stage;positionProgress();progress.style.display='grid';};
+    const showProgress=(stage,verified=false)=>{progress.querySelector('[data-stage]').textContent=stage;progress.querySelector('[data-progress-title]').textContent=verified?'Payment successful!':'Processing your payment';progress.querySelector('[data-success-check]').hidden=!verified;progress.style.pointerEvents=verified?'auto':'none';positionProgress();progress.style.display='grid';};
     let preparationTimer=null;
     const hideProgress=()=>{clearTimeout(preparationTimer);progress.style.display='none';};
     window.addEventListener('message',event=>{
@@ -508,7 +614,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       }else make('p','Additional order details are currently unavailable. Your order is confirmed.',details);
       make('h3','Payment method',details);
       const card=receipt?.card;
-      make('p','Credit card'+(card?.brand?' · '+String(card.brand).toUpperCase():'')+(/^\d{4}$/.test(card?.last4||'')?' •••• '+card.last4:''),details);
+      make('p',(result.payment_channel==='whop_express'?'Express checkout':'Credit card')+(card?.brand?' · '+String(card.brand).toUpperCase():'')+(/^\d{4}$/.test(card?.last4||'')?' •••• '+card.last4:''),details);
       const summary=panel('Order summary');
       if(Array.isArray(receipt?.items))for(const item of receipt.items){
         const row=make('div',null,summary);row.style.cssText='display:flex;gap:12px;align-items:center;border-bottom:1px solid #e5e7eb;padding:12px 0';
@@ -575,7 +681,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       banner.scrollIntoView({block:'nearest',behavior:'smooth'});
     };
     // Status polling is read-only and never retries a payment POST.
-    const pollSettlement=async plan=>{
+    const pollSettlement=async (plan,{express=false}={})=>{
       const foregroundDeadline=Date.now()+120000;
       const deadline=foregroundDeadline+(productionToken?480000:0);
       let paymentVerified=false, pendingShown=false;
@@ -602,13 +708,13 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
               parent_outcome_visible:['review_required','payment_failed'].includes(result.state)});
             if(['order_created','review_required','payment_failed'].includes(result.state)){
               if(result.state==='order_created'){
-                showProgress('Order confirmed. Updating your cart…');
+                showProgress('Order confirmed. Updating your cart…',true);
                 const cartUpdated=directBuyNow?null:await reconcilePaidCart(result);
                 showReceipt({...result,cart_updated:cartUpdated,direct_buy_now:directBuyNow});
               }
               if(result.state==='order_created')hideProgress();
               else {
-                const retryAllowed=productionToken&&result.state==='payment_failed'&&result.failure?.terminal_uncollected===true&&result.payment_verified===false&&result.shopify_order_created===false;
+                const retryAllowed=!express&&productionToken&&result.state==='payment_failed'&&result.failure?.terminal_uncollected===true&&result.payment_verified===false&&result.shopify_order_created===false;
                 showPaymentOutcome(result.state,result.failure,retryAllowed);
                 if(retryAllowed){
                   tokenAttempted=false;tokenInFlight=false;paymentAttemptLocked=false;
@@ -620,7 +726,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
               }
               return;
             }
-            if(result.state==='payment_verified'&&result.payment_verified===true&&!paymentVerified){paymentVerified=true;showPaymentOutcome('payment_verified');}
+            if(result.state==='payment_verified'&&result.payment_verified===true&&!paymentVerified){paymentVerified=true;showProgress('Finalizing your order… You will be redirected automatically.',true);}
           }else if(response.status===401)break;
         }catch{}
         await new Promise(resolve=>setTimeout(resolve,Date.now()>=foregroundDeadline?10000:3000));
@@ -637,6 +743,207 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       }
     };
     const messageFrame=data=>whopFrame.contentWindow?.postMessage(data,whopFrameOrigin);
+    // Wallets tokenize only. Both wallet and card tokens enter the same
+    // server-side CAS executor below; a canceled sheet never locks the order.
+    let walletFrame=null,walletRevision=0,hideWallets=()=>{},regionalPreparing=false;
+    const walletDiagnostic=(code,details={})=>{
+      document.documentElement.dataset.whopWalletStatus=code;
+      console.info('[Whop express]',code,details);
+    };
+    walletDiagnostic(productionToken?(q('#shopify-early-provider-card')?.dataset.expressPilot==='true'?'FRAME_STARTING':'EXPRESS_DISABLED'):'PRODUCTION_TOKEN_UNAVAILABLE');
+    if(productionToken&&q('#shopify-early-provider-card')?.dataset.expressPilot==='true'){
+      const contact=[...document.querySelectorAll('.left section')].find(el=>el.querySelector('.between h2')?.textContent.trim()==='Contact');
+      if(contact){
+        const panel=document.createElement('section');panel.id='shopify-express-pilot';panel.hidden=true;
+        const heading=document.createElement('div');heading.textContent='Express checkout';heading.className='express-label';
+        const frame=document.createElement('iframe');walletFrame=frame;
+        frame.title='Whop official wallets';frame.setAttribute('allow','payment *');frame.referrerPolicy='no-referrer';
+        frame.style.cssText='width:100%;border:0;display:block;height:48px';
+        const separator=document.createElement('div');separator.textContent='OR';
+        separator.style.cssText='text-align:center;color:#68727e;font-size:12px;margin:12px 0';
+        const walletNotice=document.createElement('p');walletNotice.hidden=true;walletNotice.setAttribute('role','status');walletNotice.style.cssText='font-size:13px;line-height:1.4;color:#9f2929;margin:8px 0;text-align:left';
+        panel.append(heading,frame,walletNotice,separator);contact.before(panel);
+        const source=new URL(whopFrame.src);
+        source.searchParams.set('express_checkout','1');source.searchParams.set('parent_origin',location.origin);
+        let ready=false,mode=null,boot=null,bootRequest=null,regionalAbort=null,regionSerial=0;
+        const frameTimeout=setTimeout(()=>{if(!ready)walletDiagnostic('FRAME_READY_TIMEOUT');},15000);
+        const send=data=>frame.contentWindow?.postMessage(data,whopFrameOrigin);
+        const postQuote=async(body,signal)=>{
+          const response=await fetch(location.pathname+location.search,{
+            method:'POST',credentials:'same-origin',cache:'no-store',signal,
+            headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+          const data=await response.json();
+          return {ok:response.ok,data};
+        };
+        const loadBoot=()=>{
+          if(boot)return Promise.resolve(boot);
+          if(!bootRequest)bootRequest=postQuote({wallet_bootstrap:true},AbortSignal.timeout(35000)).then(({ok,data})=>{
+            if(!ok||data?.ok!==true){walletDiagnostic(['WALLET_BOOTSTRAP_DISABLED','WALLET_BOOTSTRAP_UNAVAILABLE','WALLET_TEMPLATE_UNAVAILABLE','WALLET_CART_UNAVAILABLE'].includes(data?.reason)?data.reason:'BOOTSTRAP_REJECTED');return null;}
+            if(data.payment_enabled!==false||!Array.isArray(data.methods)||
+              data.methods.length>2||new Set(data.methods).size!==data.methods.length||
+              data.methods.some(m=>m!=='apple_pay'&&m!=='google_pay')){walletDiagnostic('BOOTSTRAP_INVALID');return null;}
+            if(data.methods.length&&(!Number.isSafeInteger(data.initial_amount_cents)||data.initial_amount_cents<1||
+              data.account_id!==source.searchParams.get('account')||data.currency!=='USD'||data.total_estimated!==true)){walletDiagnostic('BOOTSTRAP_QUOTE_INVALID');return null;}
+            walletDiagnostic(data.methods.length?'BOOTSTRAP_READY':'TEMPLATE_NO_WALLETS',{methods:data.methods});
+            boot=data;return boot;
+          }).catch(()=>{walletDiagnostic('BOOTSTRAP_NETWORK_FAILED');return null;}).finally(()=>{bootRequest=null;});
+          return bootRequest;
+        };
+        hideWallets=()=>{
+          walletRevision++;mode=null;regionSerial=0;regionalAbort?.abort();walletNotice.hidden=true;panel.hidden=true;
+          send({kind:'shopify-whop-verified-amount-reset-v1',payment_locked:tokenAttempted});
+        };
+        const idle=()=>!tokenAttempted&&!tokenInFlight&&!paymentAttemptLocked&&!regionalPreparing;
+        const sync=async()=>{
+          hideWallets();
+          const rev=walletRevision,plan=verifiedTokenPlan;
+          if(!ready||!idle())return;
+          if(plan?.walletPolicy?.express_methods?.length){
+            const email=billingFromShipping()?.email;
+            if(typeof email!=='string'||!email.includes('@'))return;
+            mode='verified';
+            send({kind:'shopify-whop-wallet-quote-v1',revision:rev,intent_id:plan.intent,
+              amount_cents:plan.amount,methods:plan.walletPolicy.express_methods,email});
+            return;
+          }
+          if(complete(fieldData()))return;
+          const data=await loadBoot();
+          if(rev!==walletRevision||!ready||!idle()||complete(fieldData())||!data?.methods?.length)return;
+          mode='regional';
+          send({kind:'shopify-whop-wallet-bootstrap-v1',revision:rev,account_id:data.account_id,
+            amount_cents:data.initial_amount_cents,methods:data.methods});
+        };
+        const applyWalletForm=form=>{
+          const selectors={email:'input[placeholder="Email"]',firstName:'input[placeholder="First name"]',
+            lastName:'input[placeholder="Last name"]',address1:'input[placeholder="Address"]',
+            address2:'input[placeholder="Apartment, suite, etc."]',city:'input[placeholder="City"]',
+            provinceCode:'select[aria-label="State"]',zip:'input[placeholder="ZIP code"]',
+            phone:'input[aria-label="Phone number (United States +1)"]'};
+          const billingSelectors={billingName:'#billing-name',billingAddress1:'#billing-line1',
+            billingAddress2:'#billing-line2',billingCity:'#billing-city',billingProvinceCode:'#billing-state',billingZip:'#billing-zip'};
+          const pairs=Object.entries({...selectors,...(form.billingSameAsShipping===false?billingSelectors:{})});
+          for(const [key,selector] of pairs){
+            const el=q(selector);
+            if(!el||typeof form[key]!=='string'||form[key].length>250||
+              (el.tagName==='SELECT'&&![...el.options].some(o=>o.value===form[key])))throw Error('WALLET_FORM_INVALID');
+          }
+          if(typeof form.billingSameAsShipping!=='boolean'||!sameBilling||!billingFields)throw Error('WALLET_BILLING_INVALID');
+          for(const [key,selector] of pairs)q(selector).value=form[key];
+          sameBilling.checked=form.billingSameAsShipping;billingFields.hidden=sameBilling.checked;
+          for(const el of billingFields.querySelectorAll('input,select'))el.required=!sameBilling.checked;
+          if(!complete(fieldData())||!billingComplete()||pairs.some(([key,selector])=>val(selector)!==form[key]))
+            throw Error('WALLET_FORM_INCOMPLETE');
+          shippingHandles=[...form.shippingHandles];methods.clear();methods.set(0,shippingHandles[0]);
+          sendWhopBilling(true);
+        };
+        const settleCandidate=async m=>{
+          const form=m.form,token=String(m.confirmation_token||'');
+          if(!idle()||busy||intentPreparationInFlight||!boot?.methods.includes(form?.wallet_type)||
+            form.wallet_final_quote!==true||!Number.isSafeInteger(form.wallet_amount_cents)||form.wallet_amount_cents<1||
+            !Array.isArray(form.shippingHandles)||form.shippingHandles.length!==1||
+            typeof form.shippingHandles[0]!=='string'||!form.shippingHandles[0]||
+            form.shippingHandles[0].length>512||!/^ctok_[A-Za-z0-9]{1,160}$/.test(token))return;
+          regionalPreparing=true;busy=true;intentPreparationInFlight=true;
+          let submitted=false,existing=false;
+          clearTimeout(autoQuoteTimer);clearTimeout(billingPrepareTimer);
+          try{
+            invalidateQuote();verifiedTokenPlan=null;hideWallets();applyWalletForm(form);
+            const seq=quoteSequence,billRev=billingRevision;
+            const current=()=>seq===quoteSequence&&billRev===billingRevision&&!paymentAttemptLocked&&!tokenAttempted;
+            const payload={...fieldData(),...billingSnapshot(),shippingHandles:[...shippingHandles],discountCode:'',
+              wallet_final_quote:true,wallet_type:form.wallet_type,wallet_amount_cents:form.wallet_amount_cents};
+            freezeBuyerFields();showProgress('Verifying final shipping, tax and payment amount…');
+            const first=await postQuote(payload,AbortSignal.timeout(60000)),quoted=first.data;
+            if(!current()||!first.ok||quoted?.ready!==true||quoted.payment_reconciliation_ready!==true||
+              quoted.total_estimated!==false||quoted.total_cents!==payload.wallet_amount_cents||
+              !Array.isArray(quoted.quote_blockers)||quoted.quote_blockers.length||
+              quoted.shipping_groups?.length!==1||quoted.shipping_groups[0].selected_handle!==payload.shippingHandles[0])
+              throw Error('WALLET_FINAL_QUOTE_CHANGED');
+            renderQuote(quoted);prepare.disabled=true;freezeBuyerFields();
+            const second=await postQuote({...payload,prepare_intent:true},AbortSignal.timeout(60000)),plan=second.data;
+            if(plan?.reason==='EXISTING_PAYMENT_REQUIRES_RECONCILIATION'){existing=true;throw Error('EXISTING_PAYMENT');}
+            if(!current()||!second.ok||plan?.ok!==true||plan.production_payment_ready!==true||
+              plan.currency!=='USD'||plan.amount_cents!==payload.wallet_amount_cents||
+              !/^ci_[a-f0-9]{56}$/.test(plan.intent_id||'')||!/^\d{10,12}\.[a-f0-9]{64}$/.test(plan.quote_proof||'')||
+              plan.wallet_policy?.verified!==true||!Array.isArray(plan.wallet_policy.express_methods)||
+              !plan.wallet_policy.express_methods.includes(payload.wallet_type))throw Error('WALLET_FINAL_PLAN_CHANGED');
+            verifiedTokenPlan={intent:plan.intent_id,amount:plan.amount_cents,proof:plan.quote_proof,walletPolicy:plan.wallet_policy};
+            submitted=submitVerifiedToken(verifiedTokenPlan,token,true)===true;
+          }catch{
+            // A rejected candidate was never sent to the payment executor.
+          }finally{
+            regionalPreparing=false;busy=false;intentPreparationInFlight=false;
+            pendingQuote=false;pendingIntentPreparation=false;
+            if(!submitted&&!tokenAttempted){
+              restoreBuyerFields();hideProgress();invalidateQuote();
+              if(existing){paymentAttemptLocked=true;presentExistingPayment();}
+              else{
+                setStatus('Wallet payment was not submitted. Review the final amount and authorize again.','error');
+                setPaymentHint('Wallet payment was not submitted. Review delivery details before paying.','error');
+                if(complete(fieldData()))void quote();else void sync();
+              }
+            }
+          }
+        };
+        window.addEventListener('shopify-whop-token-plan-ready',()=>queueMicrotask(sync));
+        window.addEventListener('shopify-whop-token-plan-invalidated',()=>{
+          hideWallets();if(!regionalPreparing)queueMicrotask(sync);
+        });
+        window.addEventListener('message',event=>{
+          if(event.source!==frame.contentWindow||event.origin!==whopFrameOrigin)return;
+          const m=event.data;
+          if(m?.kind==='shopify-whop-wallet-frame-ready-v1'){ready=true;clearTimeout(frameTimeout);walletDiagnostic('FRAME_READY');void sync();return;}
+          if(m?.revision!==walletRevision||!idle())return;
+          if(m.kind==='shopify-whop-wallet-diagnostic-v1'&&mode){
+            if(m.code==='WALLET_CONTEXT'){
+              const c=m.context||{};
+              walletDiagnostic('WALLET_CONTEXT',{secure:c.secure===true,embedded:c.embedded===true,
+                payment_permission:['allowed','blocked','unknown'].includes(c.payment_permission)?c.payment_permission:'unknown',
+                payment_request:c.payment_request===true,apple_pay_session:c.apple_pay_session===true});
+              return;
+            }
+            const launchCodes=['WALLET_LAUNCH_STARTED','WALLET_LAUNCH_PENDING','WALLET_LAUNCH_CANCELLED','WALLET_LAUNCH_FAILED','WALLET_TOKEN_HANDED_OFF'];
+            if(launchCodes.includes(m.code)&&['apple_pay','google_pay'].includes(m.method)){
+              const reasons=['AbortError','NotAllowedError','NotSupportedError','SecurityError','InvalidStateError','TypeError','WALLET_NOT_AVAILABLE','WALLET_CANDIDATE_UNVERIFIED','WALLET_FINAL_ADDRESS_CHANGED','WALLET_TOKEN_INVALID_OR_STALE','SDK_REJECTED'];
+              const reason=reasons.includes(m.reason)?m.reason:'unknown';
+              walletDiagnostic(m.code,{method:m.method,reason,activation:m.activation===true});
+              const name=m.method==='apple_pay'?'Apple Pay':'Google Pay';
+              const messages={WALLET_LAUNCH_PENDING:'Waiting for '+name+'…',WALLET_LAUNCH_FAILED:'Unable to continue with '+name+'. Please try again or choose another payment method.',WALLET_LAUNCH_CANCELLED:'Payment cancelled.'};
+              walletNotice.style.color=m.code==='WALLET_LAUNCH_FAILED'?'#9f2929':'#68727e';
+              walletNotice.textContent=messages[m.code]||'';walletNotice.hidden=!walletNotice.textContent;return;
+            }
+            const codes=['SDK_NOT_READY','SDK_READY','WALLETS_AVAILABLE','NO_DEVICE_WALLETS','SHIPPING_CALLBACKS_UNAVAILABLE','WALLET_OPTIONS_INVALID','SDK_INITIALIZATION_FAILED','WALLET_ART_FAILED'];
+            const filter=a=>Array.isArray(a)?a.filter(t=>t==='apple_pay'||t==='google_pay').slice(0,2):[];
+            if(codes.includes(m.code))walletDiagnostic(m.code,{available:filter(m.available),art_available:filter(m.art_available)});
+            return;
+          }
+          if(mode==='regional'&&m.kind==='shopify-whop-wallet-region-request-v1'){
+            if(!Number.isSafeInteger(m.request_id)||m.request_id<=regionSerial||m.request_id>10000)return;
+            regionSerial=m.request_id;regionalAbort?.abort();const ac=new AbortController();regionalAbort=ac;
+            const a=m.region||{},rev=walletRevision,id=m.request_id;
+            void (async()=>{
+              let result={ok:false};
+              try{
+                result=await postQuote({wallet_regional_quote:true,country:a.country,city:a.city,state:a.state,
+                  postal_code:a.postal_code,shipping_option:a.shipping_option},ac.signal);
+              }catch{}
+              if(!ac.signal.aborted&&mode==='regional'&&rev===walletRevision&&idle())
+                send({kind:'shopify-whop-wallet-region-result-v1',revision:rev,request_id:id,
+                  ok:result.ok&&result.data?.ok===true,quote:result.data});
+            })();return;
+          }
+          if(mode==='regional'&&m.kind==='shopify-whop-wallet-final-candidate-v1'){void settleCandidate(m);return;}
+          if(m.kind!=='shopify-whop-wallet-layout-v1'||
+            (mode==='verified'&&m.intent_id!==verifiedTokenPlan?.intent)||
+            (mode==='regional'&&m.intent_id!=null)||!mode)return;
+          if(m.height!==0&&m.height!==48)return;
+          panel.hidden=m.height===0;
+          if(m.height===48)walletDiagnostic('WALLET_VISIBLE');
+        });
+        frame.src=source.href;
+      }else walletDiagnostic('CONTACT_SECTION_NOT_FOUND');
+    }
+
     presentExistingPayment=()=>{
       restoreBuyerFields();
       showPaymentOutcome('review_required');
@@ -655,6 +962,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       messageFrame({kind:'shopify-whop-verified-amount-v1',
         intent_id:verifiedTokenPlan.intent,
         amount_cents:verifiedTokenPlan.amount,
+        wallet_policy:verifiedTokenPlan.walletPolicy,
         payment_locked:tokenAttempted});
     });
     window.addEventListener('shopify-whop-token-plan-ready',event=>{
@@ -664,26 +972,22 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
          !/^\d{10,12}\.[a-f0-9]{64}$/.test(String(d.quote_proof||'')))
         return;
       verifiedTokenPlan={intent:d.intent_id,amount:d.amount_cents,
-        proof:d.quote_proof};
+        proof:d.quote_proof,walletPolicy:d.wallet_policy?.verified===true?{...d.wallet_policy,express_methods:['google_pay'].filter(method=>Array.isArray(d.wallet_policy.express_methods)&&d.wallet_policy.express_methods.includes(method))}:null};
       // A submitted token locks this page against a second charge, even
       // after an address edit creates another ci_. Manual reconciliation
       // or a fresh page is required instead of silent retry.
       sendWhopBilling();
       messageFrame({kind:'shopify-whop-verified-amount-v1',
         intent_id:d.intent_id,amount_cents:d.amount_cents,
+        wallet_policy:verifiedTokenPlan.walletPolicy,
         payment_locked:tokenAttempted});
       if(!tokenAttempted){setStatus('');setPaymentHint('');}
     });
-    window.addEventListener('message',event=>{
-      if(event.origin!==whopFrameOrigin||
-         event.source!==whopFrame.contentWindow||
-         event.data?.kind!=='shopify-whop-confirmation-token-v1')return;
-      const plan=verifiedTokenPlan;
-      const token=String(event.data.confirmation_token||'');
-      if(!plan||event.data.intent_id!==plan.intent||
-         !/^ctok_[A-Za-z0-9]{1,160}$/.test(token)||
-         tokenAttempted||tokenInFlight)return;
+    const submitVerifiedToken=(plan,token,walletSource)=>{
+      if(!plan||!/^ctok_[A-Za-z0-9]{1,160}$/.test(token)||tokenAttempted||tokenInFlight||paymentAttemptLocked)return false;
       tokenAttempted=true;tokenInFlight=true;paymentAttemptLocked=true;
+      hideWallets();
+      if(walletSource)messageFrame({kind:'shopify-whop-verified-amount-reset-v1',payment_locked:true});
       cartBeforePayment=captureCart();
       clearTimeout(preparationTimer);
       showProgress('Submitting your payment…');
@@ -719,6 +1023,21 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           }else showPaymentOutcome('review_required',result);
         }
       })();
+      return true;
+    };
+    window.addEventListener('message',event=>{
+      const walletSource=!!walletFrame&&event.source===walletFrame.contentWindow;
+      if(event.origin!==whopFrameOrigin||
+         (!walletSource&&event.source!==whopFrame.contentWindow)||
+         event.data?.kind!=='shopify-whop-confirmation-token-v1')return;
+      const plan=verifiedTokenPlan;
+      if(walletSource&&(!productionToken||event.data.revision!==walletRevision||
+        event.data.amount_cents!==plan?.amount||!plan?.walletPolicy?.express_methods?.length))return;
+      const token=String(event.data.confirmation_token||'');
+      if(!plan||event.data.intent_id!==plan.intent||
+         !/^ctok_[A-Za-z0-9]{1,160}$/.test(token)||
+         tokenAttempted||tokenInFlight||regionalPreparing)return;
+      submitVerifiedToken(plan,token,walletSource);
     });
   }
 
@@ -809,7 +1128,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       if (el) el.hidden = false;
     }
     const express=q('.express');
-    if (express) express.hidden = false;
+    if (express) express.hidden = productionLive;
     const pay=q('.pay');
     if (pay) pay.hidden = false; // Remains disabled (not a real payment button).
   }
@@ -1029,14 +1348,17 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
     busy = true;
     const requestSequence=++quoteSequence;
     setStatus('Checking shipping and tax with Shopify...');
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),60000);
     try {
       const body = {...f,shippingHandles,discountCode:''};
       const response = await fetch(window.location.pathname + window.location.search,{
-        method:'POST',credentials:'same-origin',cache:'no-store',
+        method:'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify(body)
       });
-      const data = await response.json();
+      let data;
+      try{data=await response.json();}catch(e){if(e?.name==='AbortError')throw e;if(requestSequence===quoteSequence)setStatus('Delivery quote returned an invalid response (HTTP '+response.status+'). Edit your address to retry.','error');return;}
       if (requestSequence !== quoteSequence) return; // Avoid outdated payment plans.
       if (!response.ok) {
         setStatus(data.reason || data.error || 'Unable to calculate shipping.','error');
@@ -1061,9 +1383,10 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
           });
         }
       }
-    } catch {
-      setStatus('Unable to reach the Shopify delivery quote service.','error');
+    } catch(e) {
+      if(requestSequence===quoteSequence)setStatus(e?.name==='AbortError'?'Delivery quote timed out. Edit your address to retry.':'Unable to reach the Shopify delivery quote service. Edit your address to retry.','error');
     } finally {
+      clearTimeout(timeout);
       busy = false;
       if(pendingQuote){pendingQuote=false;quote();}
     }
@@ -1099,7 +1422,7 @@ export const V26_CLIENT_SCRIPT = String.raw`<script>
       }
       if(productionLive){
         if(resp.ok&&result.ok===true&&result.production_payment_ready===true&&result.currency==='USD'&&result.amount_cents===lastQuote?.total_cents&&/^ci_[a-f0-9]{56}$/.test(result.intent_id||'')&&/^\d{10,12}\.[a-f0-9]{64}$/.test(result.quote_proof||'')){
-          window.dispatchEvent(new CustomEvent('shopify-whop-token-plan-ready',{detail:{intent_id:result.intent_id,amount_cents:result.amount_cents,quote_proof:result.quote_proof}}));
+          window.dispatchEvent(new CustomEvent('shopify-whop-token-plan-ready',{detail:{intent_id:result.intent_id,amount_cents:result.amount_cents,quote_proof:result.quote_proof,wallet_policy:result.wallet_policy}}));
         }else{
           const reason=typeof result.reason==='string'&&/^[A-Z][A-Z0-9_]{2,95}$/.test(result.reason)?result.reason:
             !resp.ok?'PREPARATION_HTTP_'+resp.status:

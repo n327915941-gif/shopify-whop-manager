@@ -1,4 +1,4 @@
-name: Validate Isolated Whop PaymentElement Pilot
+name: Validate and Deploy Production Whop PaymentElement
 
 on:
   push:
@@ -14,6 +14,16 @@ on:
       - 'payment-element-ui/**'
       - '.github/workflows/validate-payment-element.yml'
   workflow_dispatch:
+    inputs:
+      request_id:
+        description: Optional manager deployment request ID
+        required: false
+        type: string
+
+run-name: PaymentElement ${{ inputs.request_id || github.sha }}
+concurrency:
+  group: payment-element-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -38,6 +48,18 @@ jobs:
           grep -R -n -A 15 -B 3 -E '^(export )?(type|interface) (CreateConfirmationToken|BillingDetails|ConfirmationToken)' node_modules/@whop/elements/ --include='*.d.ts' | head -180 || true
           npm view @whop/elements version
           npm view @whop/elements-react version
+      - name: Inspect pinned official express checkout contract
+        working-directory: payment-element-ui
+        run: |
+          node -p "require('./node_modules/@whop/elements/package.json').version"
+          node -p "require('./node_modules/@whop/elements-react/package.json').version"
+          grep -R -n -A 25 -B 6 -E 'ExpressCheckoutElement|ExpressCheckoutOptions|ExpressCheckoutEvents|CheckoutProps|CheckoutOptions|beforeConfirm|onBeforeConfirm|onReady|onCancel' node_modules/@whop/elements/ node_modules/@whop/elements-react/ --include='*.d.ts' --include='*.d.mts' | cut -c 1-500 | head -700 || true
+      - name: Inspect installed PaymentRequest contract
+        working-directory: payment-element-ui
+        run: |
+          node --input-type=module -e "import fs from 'node:fs'; for(const pkg of ['elements','elements-react']) {const p=JSON.parse(fs.readFileSync('node_modules/@whop/'+pkg+'/package.json','utf8')); console.log(pkg,p.version,JSON.stringify(p.exports));}"
+          find node_modules/@whop/elements node_modules/@whop/elements-react -iname '*request*' -print
+          grep -R -l -E 'canMakePayment|PaymentRequestHandle|PaymentRequestOptions' node_modules/@whop/elements node_modules/@whop/elements-react --include='*.d.ts' --include='*.d.mts' | while IFS= read -r file; do echo "=== $file ==="; grep -n -A 35 -B 12 -E 'canMakePayment|PaymentRequestHandle|PaymentRequestOptions|paymentRequest:|paymentRequest\(' "$file" | head -350; done
       - name: Bundle official Whop-hosted payment fields
         working-directory: payment-element-ui
         run: npm run build
@@ -47,14 +69,47 @@ jobs:
           test -s payment-element-ui/dist/index.html
           grep -q "id=\"root\"" payment-element-ui/dist/index.html
           grep -q "main.js" payment-element-ui/dist/index.html
-          echo "Real Whop React PaymentElement Sandbox preview bundled successfully."
+          echo "Official Whop PaymentElement bundle built successfully."
       - name: Test confirmation token safety
         run: node tests/payment-element-confirmation-gate.mjs
       - name: Test Production read-only address reception
         run: node payment-element-ui/billing-acceptance.test.mjs
 
+
+  browser-regression:
+    # Manual validation of the exact PR branch; never deploy from this job.
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Worker and storefront syntax
+        run: |
+          node --check worker.js
+          node --check v26-client.js
+          node --check extensions/storefront-extension/assets/storefront.js
+      - name: Run isolated checkout and manager smoke tests
+        run: |
+          node tests/v26-smoke.mjs
+          node tests/v27-smoke.mjs
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save --ignore-scripts playwright
+          npx playwright install --with-deps chromium
+      - name: Install isolated wallet frame build dependencies
+        working-directory: payment-element-ui
+        run: npm install --no-audit --no-fund
+      - name: Run checkout, manager and offline wallet browser regressions
+        run: |
+          node tests/v26-quote-browser.mjs
+          node tests/v27-admin-browser.mjs
+          node tests/production-wallet-browser.mjs
+
   preview:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PORTABLE_DEPLOY_READY == 'true'
     needs: payment-element
     runs-on: ubuntu-latest
     steps:
@@ -69,7 +124,7 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build
-      - name: Deploy separate Sandbox card-field preview
+      - name: Deploy isolated production payment component
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

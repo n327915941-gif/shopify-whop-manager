@@ -5,7 +5,6 @@ const enc=new TextEncoder();
 const hex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
 const sha=async s=>hex(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s))));
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const BASE='https://api.github.com/repos/n327915941-gif/shopify-whop-manager';
 const WF='/actions/workflows/shopify-isolated-verify.yml';
 const originalApp="d5953d88bbd19de108cdc22d1ca37810";
 export async function sealGitHubSecret(value,key,ephemeral=crypto.getRandomValues(new Uint8Array(32))){
@@ -21,8 +20,11 @@ export async function sealGitHubSecret(value,key,ephemeral=crypto.getRandomValue
   pair.secretKey.fill(0);
   return btoa(String.fromCharCode(...result));
 }
-export async function shopifyVerification({env,store,id,body,requestFetch=fetch}){
+export async function shopifyVerification({env={},store,id,body,requestFetch=fetch}={}){
   const fail=(reason,stage,http=null,extra={})=>({status:502,result:{ok:false,reason,stage,provider_http_status:http,...extra}});
+  const repository=String(env.GITHUB_REPOSITORY||'').trim().toLowerCase();
+  if(repository!=='propensityvchristie6027-ux/shopify-whop-manager')return {status:503,result:{ok:false,reason:'INDEPENDENT_GITHUB_REPOSITORY_INVALID',authorization_verified:false,publication_verified:false,secret_written:false}};
+  const BASE='https://api.github.com/repos/'+repository;
   const app=String(store?.client_id||'');
   if(!/^[A-Za-z0-9_-]{16,128}$/.test(app)||app===originalApp)return {status:400,result:{ok:false,reason:'ISOLATED_APP_REQUIRED'}};
   if(body?.confirm!==id||!['start','status'].includes(body?.action))return {status:400,result:{ok:false,reason:'INVALID_CONFIRMATION'}};
@@ -59,6 +61,9 @@ export async function shopifyVerification({env,store,id,body,requestFetch=fetch}
   const saved=await call('/actions/secrets/'+secretName,'PUT',{encrypted_value:sealed,key_id:key.data.key_id});
   if(!saved.ok)return fail(saved.reason||'GITHUB_SECRET_WRITE_FAILED','secret_write',saved.http,{request_id:request,ticket});
   const dispatch=await call(WF+'/dispatches','POST',{ref:'main',inputs:{client_id:app,request_id:request,mode}});
-  if(!dispatch.ok)return fail(dispatch.reason||'GITHUB_DISPATCH_UNCONFIRMED','dispatch',dispatch.http,{secret_written:true,request_id:request,ticket});
+  if(!dispatch.ok){
+    if([400,401,403,404,422].includes(dispatch.http)){const removed=await call('/actions/secrets/'+secretName,'DELETE');return fail('GITHUB_DISPATCH_REJECTED','dispatch',dispatch.http,{cleanup_confirmed:removed.ok||removed.http===404,request_id:request,ticket});}
+    return fail(dispatch.reason||'GITHUB_DISPATCH_UNCONFIRMED','dispatch',dispatch.http,{secret_written:true,request_id:request,ticket});
+  }
   return {status:200,result:{ok:true,state:'pending',secret_written:true,request_id:request,ticket,authorization_verified:false,publication_verified:false}};
 }

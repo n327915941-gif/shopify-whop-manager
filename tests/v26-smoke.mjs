@@ -8,7 +8,7 @@ globalThis.crypto ??= webcrypto;
 const enc=new TextEncoder();
 const store={domain:'test-store.myshopify.com',client_id:'testClient',client_secret:'testSecret',whop_profile:'whop_01',enabled:true};
 const whop={account_id:'biz_Test123',product_id:'prod_Test123',api_key:'testKey',webhook_secret:'testHook',enabled:true};
-const env={SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:whop}),ADMIN_TOKEN:'testSecretLongEnoughToBeAtLeast32Chars'};
+const env={SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:whop}),ADMIN_TOKEN:'testSecretLongEnoughToBeAtLeast32Chars',WHOP_PAYMENT_COMPONENT_ORIGIN:'https://payment.example.com'};
 let upstreamCalls=0;
 let planAccount='biz_Test123';
 globalThis.fetch=async(input,opts={})=>{
@@ -169,7 +169,7 @@ assert.match(earlyHtml,/amount=5998/);
 assert.doesNotMatch(earlyHtml,/data-whop-checkout-plan-id="plan_Test123"/);
 assert.doesNotMatch(earlyHtml,/data-sandbox-token-pay-enabled="true"/);
 assert.equal(upstreamCalls-beforeSandbox,2);
-assert.match(earlyHtml,/data-payment-component-origin="https:\/\/whop-payment-element-preview\.n327915941\.workers\.dev"/);
+assert.ok(earlyHtml.includes('data-payment-component-origin="https://payment.example.com"'));
 const customOrigin='https://payment.example.com';
 const customEnv={...sandboxEnv,WHOP_PAYMENT_COMPONENT_ORIGIN:customOrigin};
 const custom=await worker.fetch(new Request(await proxyUrl('',1)),customEnv);
@@ -178,7 +178,7 @@ const customHtml=await custom.text();
 assert.ok(customHtml.includes('data-payment-component-origin="'+customOrigin+'"'));
 assert.ok(customHtml.includes('src="'+customOrigin+'/?embed=1'));
 const dashboard=await worker.fetch(new Request('https://worker.test/dashboard'),customEnv);
-assert.match(dashboard.headers.get('Content-Security-Policy'),/frame-src https:\/\/payment\.example\.com;/);
+assert.match(dashboard.headers.get('Content-Security-Policy'),/frame-src 'none';/);
 for(const invalid of ['http://payment.example.com','https://payment.example.com/path','https://payment.example.com/?x=1','https://user@payment.example.com']){
  const rejected=await worker.fetch(new Request(await proxyUrl('',1)),{...sandboxEnv,WHOP_PAYMENT_COMPONENT_ORIGIN:invalid});
  assert.notEqual(rejected.status,200);

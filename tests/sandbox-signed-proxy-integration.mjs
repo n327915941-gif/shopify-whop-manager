@@ -10,7 +10,8 @@ const store={enabled:true,whop_embed_test_enabled:true,whop_profile:'sandbox',
   domain:'example.myshopify.com',client_id:'client1',client_secret:'secret1'};
 const profile={enabled:true,sandbox:true,account_id:'biz_Test',
   product_id:'prod_Test',api_key:'testAPI',webhook_secret:'testHook'};
-const env={SHOPIFY_STORES:JSON.stringify({[storeId]:store}),
+const env={WHOP_PAYMENT_COMPONENT_ORIGIN:'https://payment-component.example.test',
+  WORKER_BASE_URL:'https://worker.test',SHOPIFY_STORES:JSON.stringify({[storeId]:store}),
   WHOP_ACCOUNTS:JSON.stringify({sandbox:profile}),
   ADMIN_TOKEN:'test-long-admin-token-that-exceeds-minimum-24'};
 const buyer={email:'test@example.com',firstName:'Test',lastName:'Customer',
@@ -175,6 +176,25 @@ console.log('PASS shared Sandbox and Production address suggestions: provider pr
    assert.equal(data.production_checkout_enabled,false);
    assert.equal(data.payment_enabled,false);
    assert.equal(data.automatic_order_sync,false);
+ }
+ // Released production diagnostics must not report the old unavailable route.
+ const released={...live,WHOP_PRODUCTION_ORDER_WRITE_ENABLED:'true',
+   WHOP_PRODUCTION_RELEASE:JSON.stringify({enabled:true,shop:store.domain,profile:store.whop_profile,
+     account_id:profile.account_id,product_id:profile.product_id,approval_reference:'fixture-only'}),
+   WHOP_ORDER_QUEUE:{send(){throw Error('diagnostic must not enqueue');}},
+   SHOPIFY_STORES:JSON.stringify({[storeId]:{...store,enable_order_import:true,enable_webhook_order_sync:true}}),
+   WHOP_AUTO_ORDER_SYNC_ENABLED:'true'};
+ for(const [config,ready] of [[released,true],[{...released,WHOP_ORDER_QUEUE:undefined},false],[{...released,WHOP_PRODUCTION_ORDER_WRITE_ENABLED:'false'},false]]){
+   const response=await worker.fetch(new Request(await signedUrl('/proxy/diagnostic')),config);
+   assert.equal(response.status,200);
+   const d=await response.json();
+   assert.equal(d.checkout_entry,ready?'whop_production':'whop_production_unavailable');
+   assert.equal(d.production_checkout_enabled,ready);
+   assert.equal(d.diagnostic_only,true);
+   assert.equal(d.legacy_execution_flags_are_diagnostic_only,true);
+   assert.equal(d.payment_attempted,false);assert.equal(d.order_created,false);
+   assert.deepEqual(d.order_sync_config,{store_order_import:true,store_webhook_sync:true,global_sync:true});
+   assert.equal(d.payment_enabled,false);assert.equal(d.automatic_order_sync,false);
  }
  assert.equal(apiCalls,before);
 }

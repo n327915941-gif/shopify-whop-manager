@@ -10,11 +10,14 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "check": "node scripts/check-runtime.mjs",
+    "check": "node scripts/check-runtime.mjs && npm run check:d1 && npm run check:express",
+    "check:d1": "node tests/credential-storage.mjs",
     "shopify:dev": "shopify app dev",
     "shopify:deploy": "shopify app deploy",
     "shopify:version": "shopify version",
-    "shopify:build": "shopify app build"
+    "shopify:build": "shopify app build",
+    "check:management-isolation": "node --test tests/migration-environment-isolation.mjs tests/empty-manager-http-isolation.mjs tests/management-token-expiry.mjs",
+    "check:express": "node tests/production-express-session-preflight.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0",
@@ -22,6 +25,7 @@
   },
   "dependencies": {
     "tweetnacl": "1.0.3",
-    "blakejs": "1.2.1"
+    "blakejs": "1.2.1",
+    "qrcode-generator": "1.4.4"
   }
 }

@@ -8,6 +8,7 @@ import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-s
 import {verifySandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
 import {inspectPaymentElementConfirmation} from './payment-element-confirmation-gate.js';
 import {whopBuyerFromShopifyIntent} from './whop-billing-from-shopify.js';
+import {normalizeTemplatePaymentPolicy,readProductionTemplatePolicy} from './sandbox-variant-create.js';
 const QUERY='query($key:String!){shop{id metafield(namespace:"whop_checkout",key:$key){value compareDigest}}}';
 const WRITE='mutation($m:[MetafieldsSetInput!]!){metafieldsSet(metafields:$m){metafields{id compareDigest}userErrors{code message}}}';
 const paymentFailure=(status,reason,stage,extra={})=>({ok:false,status,reason,stage,
@@ -121,6 +122,15 @@ async function executeCheckoutPayment(environment,{
       return fail(409,'WHOP_VARIANT_NOT_SAME_ORDER_OR_AMOUNT',stage);
     if(environment==='production'&&(variant.metadata?.shopify_checkout_environment!=='production'||variant.sandbox===true||variant.test===true||variant.livemode===false))
       return fail(409,'PRODUCTION_VARIANT_ENVIRONMENT_INVALID',stage,{sandbox:false});
+    // Re-read the currently selected template immediately before the shared
+    // payment claim; a stale browser cannot submit an obsolete payment policy.
+    if(environment==='production'&&(profile.template_product_id||profile.template_plan_id)){
+      try{
+        const template=await readProductionTemplatePolicy(profile,fetcher);
+        if(!template.configured||JSON.stringify(normalizeTemplatePaymentPolicy(variant.payment_method_configuration))!==JSON.stringify(template.policy))
+          return fail(409,'PRODUCTION_TEMPLATE_CHANGED_REQUOTE_REQUIRED',stage,{sandbox:false});
+      }catch{return fail(409,'PRODUCTION_TEMPLATE_PAYMENT_POLICY_UNVERIFIED',stage,{sandbox:false});}
+    }
     stage='shopify_cas_claim';
     const preparing={...record,state:'payment_confirmation_preparing',
       payment_attempt_started_at:now,updated_at:now};

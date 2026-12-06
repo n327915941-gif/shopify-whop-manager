@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../worker.js';
+const token='synthetic-manager-test-token-not-real-123456789';
+const env={ADMIN_TOKEN:token,SHOPIFY_STORES:'{}',WHOP_ACCOUNTS:'{}'};
+let networkCalls=0;
+globalThis.fetch=async()=>{networkCalls++;throw Error('External network disabled in offline test');};
+const get=(path,authorized=false,e=env)=>worker.fetch(new Request('https://manager.example'+path,{headers:authorized?{Authorization:'Bearer '+token}:{}}),e);
+test('root redirects to local dashboard',async()=>{const r=await get('/');assert.equal(r.status,302);assert.equal(r.headers.get('location'),'https://manager.example/dashboard');});
+for(const path of ['/dashboard','/manager'])test('empty registry renders '+path,async()=>{const r=await get(path);assert.equal(r.status,200);assert.match(r.headers.get('content-security-policy'),/frame-src 'none'/);assert.equal(r.headers.get('cache-control'),'no-store');const html=await r.text();assert.match(html,/v110Associations/);assert.doesNotMatch(html,/v28associations/);assert.ok(!html.includes(token));});
+test('empty registry health',async()=>{const r=await get('/health');assert.equal(r.status,200);const j=await r.json();assert.equal(j.configuration_valid,true);assert.equal(j.payment_enabled,false);assert.equal(j.automatic_order_sync,false);});
+for(const path of ['/admin/config','/admin/credentials/inventory','/admin/credentials/status'])test('unauthenticated request denied '+path,async()=>assert.equal((await get(path)).status,401));
+test('authenticated empty account lists',async()=>{const r=await get('/admin/config',true);assert.equal(r.status,200);const j=await r.json();assert.deepEqual(j.stores,[]);assert.deepEqual(j.whops,[]);});
+test('authenticated empty inventory',async()=>{const r=await get('/admin/credentials/inventory',true);assert.equal(r.status,200);const j=await r.json();assert.deepEqual(j.stores,[]);assert.deepEqual(j.whops,[]);assert.equal(j.credential_values_exposed,false);});
+test('missing management credentials keep writes disabled',async()=>{const r=await get('/admin/credentials/status',true);assert.equal(r.status,200);assert.equal((await r.json()).write_enabled,false);});
+test('missing registry reports invalid configuration',async()=>{const r=await get('/health',false,{...env,WHOP_ACCOUNTS:undefined});assert.equal((await r.json()).configuration_valid,false);});
+test('no outgoing network calls',()=>assert.equal(networkCalls,0));

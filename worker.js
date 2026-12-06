@@ -1,16 +1,16 @@
-import {credentialEnvironment} from './credential-storage.js';
+import {credentialEnvironment,initializeCredentialSnapshot,readCredentialSnapshot} from './credential-storage.js';
 import {shopifyVerification} from './shopify-deployment-verification.js';
 import {enhanceAdminHtml} from './admin-v27.js';
-import {discoverWhopAccount} from './whop-account-discovery.js';
+import {discoverWhopAccount,discoverProductionTemplates} from './whop-account-discovery.js';
 import {discoverShopifyStore,verifyStorefrontToken,verifyStorefrontCart} from './shopify-store-discovery.js';
 import {v26ParseCart,v26CartSnapshot} from './shopify-cart-readonly.js';
-import {managerAuth,verifyManagerSession} from './manager-auth.js';
+import {managerAuth,verifyManagerSession,legacyManagerBearerAllowed} from './manager-auth.js';
 import {issueMerchantPreviewTicket,verifyMerchantPreviewTicket} from './merchant-preview-ticket.js';
 import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {verifyWhopWebhookSignature} from './whop-webhook-signature.js';
 import {checkoutEnvironment,checkoutReleaseState,whopApiBase} from './checkout-environment.js';
 import {credentialWriteReady,saveThemeConfirmation,updateCredential,deleteCredentialProfile,credentialRecordRevision,configureProductionRelease,inspectProductionReleaseSettings} from './v27-secrets.js';
-import {v26ShopifyQuote} from './v26-shopify-quote.js';
+import {v26ShopifyQuote,v26WalletRegionalQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {sealCheckoutCustomer} from './checkout-customer.js';
 import {whopBuyerFromShopifyIntent} from './whop-billing-from-shopify.js';
@@ -18,7 +18,9 @@ import {V26_CLIENT_SCRIPT} from './v26-client.js';
 import {prepareSandboxCheckoutIntent,prepareProductionCheckoutIntent} from './checkout-intents.js';
 import {buildSandboxCheckoutConfiguration} from './whop-dynamic-checkout.js';
 import {previewSandboxVariant} from './sandbox-variant-preview.js';
-import {createSandboxCartVariant} from './sandbox-variant-create.js';
+import {createSandboxCartVariant,readProductionTemplatePolicy} from './sandbox-variant-create.js';
+import {walletDomainChecks} from './wallet-domain-selfcheck.js';
+import {selectedExpressMethods,validateRegionalWalletFinalQuote} from './production-express-policy.js';
 import {inspectSandboxVariantPayment} from './sandbox-variant-payment-readonly.js';
 import {admitSandboxVariantReceipt,admitProductionVariantReceipt} from './sandbox-variant-receipt-ledger.js';
 import {createSandboxShopifyTestOrder,createProductionShopifyOrder} from './sandbox-shopify-order-execute.js';
@@ -37,9 +39,8 @@ import {verifySandboxDynamicReceipt} from './sandbox-dynamic-receipt.js';
 import {DYNAMIC_SANDBOX_ELEMENTS_CLIENT} from './sandbox-dynamic-elements-client.js';
 import {SANDBOX_ELEMENTS_CLIENT} from './sandbox-elements-client.js';
 const VERSION = 'V26.2.4';
-const DEFAULT_PAYMENT_COMPONENT_ORIGIN='https://whop-payment-element-preview.n327915941.workers.dev';
 function paymentComponentOrigin(value){
-  if(value==null||value==='')return DEFAULT_PAYMENT_COMPONENT_ORIGIN;
+  if(typeof value!=='string'||value==='')throw Error('PAYMENT_COMPONENT_ORIGIN_REQUIRED');
   try{
     const u=new URL(value);
     if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash||u.port||!u.hostname.includes('.'))throw Error('Invalid origin');
@@ -106,7 +107,8 @@ function productionPaymentReleaseReady(store,profile,env){
     typeof env.WHOP_ORDER_QUEUE?.send==='function';
 }
 function checkoutRouteReadiness(store,profile,env){
-  const release=checkoutReleaseState(profile,store);
+  const release=checkoutReleaseState(profile,store,env);
+  const productionReady=productionPaymentReleaseReady(store,profile,env);
   const gate=(field,actual,location)=>({field,actual,expected:true,passed:actual===true,location});
   const checks=[
     gate('whop_embed_test_enabled',store?.whop_embed_test_enabled===true,'SHOPIFY_STORES'),
@@ -123,8 +125,8 @@ function checkoutRouteReadiness(store,profile,env){
   const sandboxReady=release.sandbox_ready;
   const sandboxExecutionReady=sandboxReady&&blockers.length===0;
   return {environment:release.environment,sandboxReady,sandboxExecutionReady,checks,blockers,
-    entry:sandboxReady?'whop_sandbox':release.environment==='production'?'whop_production_unavailable':'whop_checkout_unavailable',
-    productionCheckoutEnabled:productionPaymentReleaseReady(store,profile,env),
+    entry:sandboxReady?'whop_sandbox':release.environment==='production'?(productionReady?'whop_production':'whop_production_unavailable'):'whop_checkout_unavailable',
+    productionCheckoutEnabled:productionReady,
     productionReason:release.environment==='production'?(productionPaymentReleaseReady(store,profile,env)?'PRODUCTION_RELEASE_CONFIGURED':'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED'):null};
 }
 // Isolated, synthetic QA only. No provider charge, token, or order APIs.
@@ -207,7 +209,8 @@ async function authorized(req, env) {
     return false;
   }
   const supplied=req.headers.get('Authorization')||'';
-  if(supplied.startsWith('Bearer mgr1.'))return verifyManagerSession(env,supplied.slice(7));
+  if(/^Bearer mgr[1234]\./.test(supplied))return verifyManagerSession(env,supplied.slice(7));
+  if(!await legacyManagerBearerAllowed(env))return false;
   const e = new TextEncoder();
   const k = await crypto.subtle.importKey(
     'raw',
@@ -676,6 +679,16 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
   <button id="logout">退出</button>
   <p id="status" role="status"></p>
 </section>
+<section id="managerTotpChallenge" hidden>
+  <h2>双重身份验证</h2>
+  <p>密码验证成功，请输入 Google Authenticator 六位验证码，或使用一次性恢复码。</p>
+  <label for="managerTotpCode">六位验证码 / 恢复码</label>
+  <input id="managerTotpCode" type="text" inputmode="numeric" maxlength="32" autocomplete="one-time-code" autocapitalize="off" spellcheck="false">
+  <button type="button" id="managerTotpVerify">验证并登录</button>
+  <button type="button" id="managerTotpUseRecovery">使用恢复码</button>
+  <button type="button" id="managerTotpCancel">返回密码登录</button>
+  <p id="managerTotpFeedback" role="status"></p>
+</section>
 <section id="accounts" hidden>
   <h2>Shopify × Whop 账户关联总览</h2>
   <p id="summary"></p>
@@ -720,50 +733,12 @@ ${VERSION} · 前后端通信诊断 · 订单只读查询
   <div id="stores"></div>
   <h2>Whop 账户 <span id="wc"></span></h2>
   <div id="whops"></div>
-  <section>
-    <h2>配置辅助工具</h2>
-    <p>
-      生成单个账户配置模板，在本地密码管理器或
-      Cloudflare 中填写真实凭证，再合并到对应 JSON。
-      不会读取或覆盖现有密钥。
-    </p>
-    <button id="shopTemplate">Shopify 模板</button>
-    <button id="whopTemplate">Whop 模板</button>
-    <pre id="template" hidden></pre>
-    <button id="copyTemplate" hidden>复制模板</button>
-    <p id="copyStatus" role="status"></p>
-    <h2>新增店铺安装指引</h2>
-    <p>
-      在对应 Shopify 组织创建并安装应用，
-      配置必要权限。
-      将 App Proxy 前缀设为 a，
-      子路径设为 checkouts，
-      目标设为本 Worker 根地址。
-      仅适用于无冲突的新安装。
-      在 SHOPIFY_STORES 合并独立凭证后部署，
-      执行安装检测及代理测试。
-      本版本仅提供通信诊断，不修改结账流程。
-    </p>
-    <h2>旧版配置清理</h2>
-    <p>
-      当前源码仅使用 SHOPIFY_STORES、
-      WHOP_ACCOUNTS、ADMIN_TOKEN。
-      旧版独立授权变量及 DB 绑定不再使用。
-      备份后可解除绑定，不要直接删除数据库。
-    </p>
-  </section>
-  <p>
-    <small>
-      新增或修改账户：在 Cloudflare 中编辑
-      SHOPIFY_STORES / WHOP_ACCOUNTS 密钥并部署，
-      再刷新此页。
-    </small>
-  </p>
 </section>
 </main>
 <script>
 let token = '';
 let generation = 0;
+let pendingTotp=null;
 const SESSION_KEY = 'shopify-whop-admin-session';
 function savedToken() {
   try {
@@ -998,52 +973,25 @@ function render(items,kind) {
     root.append(row);
   }
 }
-function showTemplate(kind) {
-  const obj = kind === 'shopify'
-    ? {
-        store_NEW: {
-          name: 'New Store',
-          domain: 'REPLACE.myshopify.com',
-          client_id: 'REPLACE',
-          client_secret: 'REPLACE',
-          whop_profile: 'whop_01',
-          variant_mapping: {},
-          use_billing_as_shipping: false,
-          enabled: false
-        }
-      }
-    : {
-        whop_NEW: {
-          name: 'New Whop',
-          account_id: 'biz_REPLACE',
-          product_id: 'prod_REPLACE',
-          api_key: 'REPLACE',
-          webhook_secret: 'REPLACE',
-          enabled: false
-        }
-      };
-  $('template').textContent =
-    JSON.stringify(obj,null,2);
-  $('template').hidden = false;
-  $('copyTemplate').hidden = false;
-  $('copyStatus').textContent =
-    '请合并到现有 JSON，不要覆盖已有账户。';
-}
-$('shopTemplate').onclick =
-  () => showTemplate('shopify');
-$('whopTemplate').onclick =
-  () => showTemplate('whop');
-$('copyTemplate').onclick = async () => {
-  try {
-    await navigator.clipboard.writeText(
-      $('template').textContent
-    );
-    $('copyStatus').textContent = '已复制模板';
-  } catch {
-    $('copyStatus').textContent = '请手动复制模板';
-  }
-};
+let sessionCheckBusy=false;
+setInterval(async()=>{
+ const current=token;
+ if(sessionCheckBusy||!/^mgr[1234]\./.test(current||''))return;
+ sessionCheckBusy=true;
+ try{
+ const r=await fetch('/admin/auth/session-status',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json',Authorization:'Bearer '+current},body:'{}'});
+ if(r.status===401&&token===current)logout();
+ }catch{}finally{sessionCheckBusy=false;}
+},5000);
 function logout() {
+  pendingTotp=null;
+  $('managerTotpChallenge').hidden=true;
+  $('managerTotpCode').value='';
+  $('managerTotpCode').inputMode='numeric';
+  $('managerTotpFeedback').textContent='';
+  $('managerTotpUseRecovery').textContent='使用恢复码';
+  $('managerTotpVerify').disabled=false;
+  $('token').closest('section').hidden=false;
   saveToken('');
   generation++;
   $('simulationOut').textContent = '';
@@ -1072,10 +1020,6 @@ function logout() {
   $('batchOut').hidden = true;
   $('batchOut').textContent = '';
   $('batch').disabled = false;
-  $('template').hidden = true;
-  $('template').textContent = '';
-  $('copyTemplate').hidden = true;
-  $('copyStatus').textContent = '';
   token = '';
   $('token').value = '';
   $('accounts').hidden = true;
@@ -1175,11 +1119,11 @@ $('healthCheck').onclick = async () => {
   try {
     const t=token;
     const suffix='?id='+encodeURIComponent(id);
-    const routes=['/admin/health','/admin/theme-compatibility','/admin/whop-plan-check','/admin/simulation','/admin/payment-sync/status'];
+    const routes=['/admin/health','/admin/theme-compatibility','/admin/simulation','/admin/payment-sync/status'];
     const results=await Promise.allSettled(routes.map(path=>api(path+(path==='/admin/payment-sync/status'?'':suffix),t)));
     if(g!==generation)return;
     const data=results.map(x=>x.status==='fulfilled'?x.value:{unavailable:true,error:String(x.reason?.message||'检测失败').slice(0,160)});
-    const [r,theme,plan,simulation,sync]=data;
+    const [r,theme,simulation,sync]=data;
     const syncStore=sync.stores?.find(x=>x.id===id)||null;
     const root=$('healthStatus');root.replaceChildren();
     const line=(label,value)=>{
@@ -1196,33 +1140,33 @@ $('healthCheck').onclick = async () => {
       line('应用安装',state(r.installation.installation_verified));
       line('店铺绑定',state(r.binding.enabled));
       line('Shopify 权限',r.shopify_permissions.missing_scopes===null?'未验证':r.shopify_permissions.missing_scopes.length?'缺少 '+r.shopify_permissions.missing_scopes.join(', '):'所检查权限均存在');
-      line('App Proxy',r.app_proxy.status==='verified'?'已自动验证':r.app_proxy.status+' · HTTP '+(r.app_proxy.http_status??'未知'));
+      line('App Proxy',r.app_proxy.status==='verified'?'已自动验证':r.app_proxy.status+' · HTTP '+(r.app_proxy.http_status??'未知')+' · '+(r.app_proxy.reason||'未确认')+(r.app_proxy.historical_browser_signature_verified?'；历史浏览器签名已验证（本次服务器访问未验证）':''));
       line('当前结账环境',r.checkout_routing?.environment||'未识别');
-      line('结账入口配置',r.checkout_routing?.entry==='whop_sandbox'?'Whop Sandbox':r.checkout_routing?.entry==='shopify_native_production'?'Shopify 原生结账（正式 Whop 入口未发布）':'Shopify 原生结账');
+      line('结账入口配置',r.checkout_routing?.entry==='whop_production'?'Whop 正式结账（已配置）':r.checkout_routing?.entry==='whop_production_unavailable'?'Whop 正式结账（发布条件未就绪）':r.checkout_routing?.entry==='whop_sandbox'?'Whop Sandbox':'结账入口未就绪');
       if(r.sandbox.applicable!==false){
         line('Checkout 自动跳转',state(r.sandbox.sandbox_checkout_ready));
         line('Sandbox 付款及建单配置',state(r.sandbox.configuration_ready)+' · '+r.sandbox.checks.filter(x=>x.passed).length+'/'+r.sandbox.checks.length+' 项');
         for(const check of r.sandbox.checks)line((check.passed?'✓ ':'✗ ')+check.field,state(check.passed)+' · '+check.location);
         if(r.sandbox.blockers.length)line('具体阻塞项',r.sandbox.blockers.join('；'));
       }else{
-        line('Sandbox 结账配置','当前非沙盒账户，不适用');
+        line('正式入口配置',state(r.checkout_routing?.production_checkout_enabled));
         if(r.checkout_routing?.production_reason)line('正式入口状态',r.checkout_routing.production_reason);
       }
       line('Webhook Secret 已配置',state(r.webhook.secret_configured));
-      line('Webhook 实际送达 / Queue 消费','未验证（需真实 Sandbox 测试事件）');
-      line('正式付款 / 自动建单','未开启，本检测不会启用');
+      line('Webhook 实际送达 / Queue 消费','未验证（需要实际签名投递及消费记录）');
+      line('正式付款配置',state(r.production?.payment_enabled)+'；实际扣款未验证');
+      const syncConfig=r.production?.order_sync_config;
+      if(syncConfig)line('订单同步配置','店铺导入 '+state(syncConfig.store_order_import)+' / Webhook '+state(syncConfig.store_webhook_sync)+' / 全局 '+state(syncConfig.global_sync)+'；实际建单未验证');
       const a=document.createElement('a');a.href=r.app_proxy.test_url;a.target='_blank';a.rel='noopener noreferrer';
       a.textContent='手动打开 App Proxy 诊断';root.append(a);
     }
-    line('Whop Plan 查询',plan.unavailable?plan.error:state(plan.connected));
-    line('Plan 商户 / 商品 / 单次付款',plan.unavailable?'未验证':state(plan.account_match)+' / '+state(plan.product_match)+' / '+state(plan.one_time));
     line('店铺前台 HTML',theme.unavailable?theme.error:theme.pages?.map(p=>p.path+' '+(p.available?'可访问':'未验证')+' · Embed 标记 '+state(p.available?p.app_embed_present:null)).join('；')||'未验证');
     line('已发布主题',theme.admin_theme_check?.status||'未验证');
     line('前台 JS 实际运行','仍需浏览器验证；HTML 标记不代表 JS 已运行');
-    line('沙盒付款 / 建单配置',syncStore?state(syncStore.sandbox_payment_configured)+' / '+state(syncStore.sandbox_order_configured):'未验证');
+    if(r.checkout_routing?.environment==='sandbox')line('沙盒付款 / 建单配置',syncStore?state(syncStore.sandbox_payment_configured)+' / '+state(syncStore.sandbox_order_configured):'未验证');
     line('模拟支付与订单预演',simulation.unavailable?simulation.error:'已返回模拟报告（非实际付款）');
     line('实际支付 / 订单写入','未执行：本次仅只读检测与内存模拟');
-    $('healthOut').textContent=JSON.stringify({...r,theme_diagnostic:theme,whop_plan:plan,simulation,payment_sync:syncStore||sync},null,2);
+    $('healthOut').textContent=JSON.stringify({...r,theme_diagnostic:theme,simulation,payment_sync:syncStore||sync},null,2);
     $('healthOut').hidden = false;
   } catch(e) {
     if (g === generation) $('healthStatus').textContent = e.message;
@@ -1336,27 +1280,13 @@ document.addEventListener('v27-config-confirmed',event=>{
   $('healthOut').textContent='';$('healthOut').hidden=true;
   $('healthStatus').textContent='账户配置已更新，请重新检测。';
 });
-$('login').onclick = async () => {
-  const t = $('token').value || token;
-  logout();
-  const g = generation;
-  $('status').textContent = '验证中…';
-  try {
-    let session=t,d;
-    if(t.startsWith('mgr1.')||t.length>=32){
-      const response=await fetch('/admin/config',{headers:{Authorization:'Bearer '+t},cache:'no-store',redirect:'error'});
-      if(response.ok)d=await response.json();
-      else if(response.status!==401||t.startsWith('mgr1.'))throw Error('授权已失效，请重新登录');
-    }
-    if(!d){
-      const response=await fetch('/admin/auth/login',{method:'POST',cache:'no-store',redirect:'error',
-        headers:{'Content-Type':'application/json'},body:JSON.stringify({password:t})});
-      const auth=await response.json();
-      if(!response.ok||!auth.session_token)throw Error(auth.error||'登录失败');
-      session=auth.session_token;
-      d=await api('/admin/config',session);
-    }
+async function completeManagerLogin(session,d,g){
     if (g !== generation) return;
+    pendingTotp=null;
+    $('managerTotpChallenge').hidden=true;
+    $('managerTotpCode').value='';
+    $('managerTotpFeedback').textContent='';
+    $('token').closest('section').hidden=false;
     token = session;
     saveToken(session);
     $('healthStore').replaceChildren();
@@ -1375,6 +1305,65 @@ $('login').onclick = async () => {
     $('accounts').hidden = false;
     $('status').textContent = '授权成功';
     $('token').value='';
+}
+$('managerTotpCancel').onclick=logout;
+$('managerTotpUseRecovery').onclick=()=>{
+  if(!pendingTotp)return;
+  pendingTotp.recovery=!pendingTotp.recovery;
+  $('managerTotpCode').value='';
+  $('managerTotpCode').inputMode=pendingTotp.recovery?'text':'numeric';
+  $('managerTotpUseRecovery').textContent=pendingTotp.recovery?'使用六位验证码':'使用恢复码';
+  $('managerTotpCode').focus();
+};
+$('managerTotpCode').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('managerTotpVerify').click();}});
+$('managerTotpVerify').onclick=async()=>{
+  const p=pendingTotp;
+  if(!p)return;
+  const value=$('managerTotpCode').value.trim();
+  if(Date.now()>=p.exp){logout();$('status').textContent='验证已过期，请重新输入密码';return;}
+  if(p.recovery?!/^[a-f0-9]{32}$/.test(value):!/^\\d{6}$/.test(value)){$('managerTotpFeedback').textContent='请输入有效验证码或恢复码';return;}
+  $('managerTotpVerify').disabled=true;
+  $('managerTotpFeedback').textContent='验证中…';
+  try{
+    const response=await fetch('/admin/auth/totp-verify',{method:'POST',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge:p.token,...(p.recovery?{recovery_code:value}:{code:value})})});
+    const auth=await response.json();
+    if(pendingTotp!==p||p.g!==generation)return;
+    if(!response.ok||!auth.session_token)throw Error(auth.error||'验证失败');
+    const d=await api('/admin/config',auth.session_token);
+    await completeManagerLogin(auth.session_token,d,p.g);
+  }catch(e){if(pendingTotp===p){$('managerTotpFeedback').textContent=e.message;$('managerTotpCode').value='';}}
+  finally{if(pendingTotp===p)$('managerTotpVerify').disabled=false;}
+};
+$('login').onclick = async () => {
+  const t = $('token').value || token;
+  logout();
+  const g = generation;
+  $('status').textContent = '验证中…';
+  try {
+    let session=t,d;
+    if(/^mgr[12]\\./.test(t)||t.length>=32){
+      const response=await fetch('/admin/config',{headers:{Authorization:'Bearer '+t},cache:'no-store',redirect:'error'});
+      if(response.ok)d=await response.json();
+      else if(response.status!==401||/^mgr[12]\\./.test(t))throw Error('授权已失效，请重新登录');
+    }
+    if(!d){
+      const response=await fetch('/admin/auth/login',{method:'POST',cache:'no-store',redirect:'error',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({password:t})});
+      const auth=await response.json();
+      if(g!==generation)return;
+      if(response.ok&&auth.totp_required===true&&/^[a-f0-9]{64}$/.test(auth.challenge||'')){
+        pendingTotp={token:auth.challenge,exp:Date.now()+300000,g,recovery:false,trusted:auth.trusted_enabled===true};
+        $('token').value='';
+        $('token').closest('section').hidden=true;
+        $('managerTotpChallenge').hidden=false;
+        $('managerTotpCode').focus();
+        return;
+      }
+      if(!response.ok||!auth.session_token)throw Error(auth.error||'登录失败');
+      session=auth.session_token;
+      d=await api('/admin/config',session);
+    }
+    await completeManagerLogin(session,d,g);
   } catch (e) {
     if (g === generation) {
       $('status').textContent = e.message;
@@ -1869,6 +1858,9 @@ async function proxyCheck(u,env,{diagnosticOnly=false}={}) {
     production_checkout_navigation_ready:routing.environment==='production'&&s.enabled===true&&c.whops[s.whop_profile].enabled===true,
     production_checkout_enabled:routing.productionCheckoutEnabled,
     database_required: false,
+    diagnostic_only:true,payment_attempted:false,order_created:false,
+    legacy_execution_flags_are_diagnostic_only:true,
+    order_sync_config:{store_order_import:s.enable_order_import===true,store_webhook_sync:s.enable_webhook_order_sync===true,global_sync:env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true'},
     payment_enabled: false,
     automatic_order_sync: false
   });
@@ -2238,8 +2230,26 @@ export default {
     const u = new URL(req.url);
     if(u.pathname.startsWith('/admin/auth/')){
       const op=u.pathname.slice('/admin/auth/'.length);
-      if(!['login','change','recover'].includes(op))return reply({error:'Unknown operation'},404);
+      if(!['login','change','recover','totp-verify','totp-status','totp-begin','totp-enable','totp-disable','trusted-status','trusted-change','trusted-revoke','session-status'].includes(op))return reply({error:'Unknown operation'},404);
       return managerAuth(req,env,op);
+    }
+    if(u.pathname==='/admin/credentials/migrate-d1'){
+      if(req.method!=='POST') return reply({error:'Method not allowed'},405);
+      if(!await authorized(req,env)) return reply({error:'Unauthorized'},401);
+      if(env.MANAGER_STORAGE_MODE==='d1') return reply({error:'D1 already active'},409);
+      let body;
+      try { body=await req.json(); } catch { return reply({error:'Invalid request'},400); }
+      if(body?.confirm!=='MIGRATE_ACCOUNTS') return reply({error:'Explicit migration confirmation required'},400);
+      try {
+        const expected={shopify:JSON.parse(env.SHOPIFY_STORES),whop:JSON.parse(env.WHOP_ACCOUNTS)};
+        const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+        const result=await initializeCredentialSnapshot(env);
+        const verified=await readCredentialSnapshot(env);
+        const equal=!!verified&&JSON.stringify(canonical(expected))===JSON.stringify(canonical(verified.value));
+        return reply({ok:equal,created:result.created,verified:equal,revision:verified?.revision,
+          counts:{shopify:Object.keys(expected.shopify).length,whop:Object.keys(expected.whop).length},
+          storage_activated:false},equal?200:409);
+      } catch { return reply({error:'D1 migration or verification failed'},503); }
     }
     if(env.MANAGER_STORAGE_MODE==='d1') {
       try { env=await credentialEnvironment(env); } catch { return reply({error:'Account storage unavailable'},503); }
@@ -2434,6 +2444,44 @@ export default {
     }
     // Production entry points remain unavailable until the exact merchant release is configured.
     // A signed browser request does not authorize a live release by itself.
+    // Staged express route: remains off until the wallet and receipt integration
+    // is independently validated. Never enable via a browser parameter.
+    if(u.pathname==='/proxy/production-express-claim'&&req.method==='POST'){
+      // Retired direct-charge pilot. Wallet tokens now use the same
+      // production-payment-token executor and CAS as ordinary payments.
+      return reply({ok:false,reason:'DIRECT_EXPRESS_CHECKOUT_RETIRED',payment_attempted:false},409);
+    }
+    // Buyer callback is a receipt hint only. Read the signed quote and independently
+    // verify provider payment + plan before CAS admission. The existing queue
+    // retains responsibility for idempotent Shopify order creation.
+    if(u.pathname==='/proxy/production-express-receipt'&&req.method==='POST'){
+      const checked=await proxyCheck(u,env);
+      if(!checked.ok)return checked;
+      const signed=await checked.json();
+      if(signed.proxy_verified!==true)return reply({ok:false,reason:'SHOPIFY_PROXY_SIGNATURE_REQUIRED'},401);
+      const cfg=config(env),store=cfg.stores[signed.store],profile=cfg.whops[store?.whop_profile];
+      if(!productionPaymentReleaseReady(store,profile,env))
+        return reply({ok:false,reason:'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED'},409);
+      let body;
+      try{const raw=await req.text();if(raw.length>1200)throw Error('size');body=JSON.parse(raw);}
+      catch{return reply({ok:false,reason:'PAYMENT_REQUEST_INVALID'},400);}
+      const intentId=String(body?.intent_id||''),proof=String(body?.quote_proof||''),paymentId=String(body?.payment_id||'');
+      if(!/^ci_[a-f0-9]{56}$/.test(intentId)||!/^\d{10,12}\.[a-f0-9]{64}$/.test(proof)||!/^pay_[A-Za-z0-9]{1,100}$/.test(paymentId))
+        return reply({ok:false,reason:'PAYMENT_PROOF_INVALID'},400);
+      const args={env,storeId:signed.store,store,profile,intentId,quoteProof:proof};
+      const status=await readProductionPaymentStatus(args);
+      if(!status.ok)return reply({ok:false,reason:status.reason},status.status||409);
+      const receipt=await admitProductionVariantReceipt({...args,paymentId,expectedPaymentChannel:'whop_express'});
+      if(!receipt.ok)return reply({ok:false,reason:receipt.reason,automatic_retry_allowed:false},receipt.status||409);
+      let queued=false;
+      if(!receipt.shopify_order_created){
+        try{await env.WHOP_ORDER_QUEUE.send({kind:'verified_whop_production_variant_v1',profile:store.whop_profile,
+          payment_id:paymentId,account_id:profile.account_id,message_id:'express:'+intentId});queued=true;}catch{}
+      }
+      return reply({ok:true,intent_id:intentId,state:receipt.state,receipt_recorded:true,
+        receipt_reconciliation_queued:queued,shopify_order_created:receipt.shopify_order_created===true,
+        automatic_retry_allowed:false});
+    }
     if((u.pathname==='/proxy/production-payment-token'||u.pathname==='/proxy/production-payment-status')&&req.method==='POST'){
       const checked=await proxyCheck(u,env);
       if(!checked.ok)return checked;
@@ -2769,11 +2817,44 @@ export default {
           const liveReady=productionPaymentReleaseReady(store,boundProfile,env);
           if(!boundProfile?.enabled||body.confirmation_token||body.payment_id||(body.prepare_intent===true&&!liveReady))
             return reply({error:'Payment and intent creation disabled',payment_enabled:false},409);
+          if(body.wallet_bootstrap===true){
+            if(meta.proxy_verified!==true||!liveReady||(env.WHOP_PRODUCTION_EXPRESS_ENABLED!=='true'||store.production_express_enabled===false)||body.prepare_intent===true||body.wallet_regional_quote===true)
+              return reply({ok:false,reason:'WALLET_BOOTSTRAP_DISABLED',payment_attempted:false},409);
+            let stage='template';
+            try{
+              const template=await readProductionTemplatePolicy(boundProfile);
+              const methods=template.configured?selectedExpressMethods(template.policy):[];
+              if(!methods.length)return reply({ok:true,methods:[],payment_enabled:false,payment_attempted:false});
+              stage='cart';
+              const snapshot=await v26CartSnapshot(store,cart);
+              return reply({ok:true,methods,account_id:boundProfile.account_id,currency:'USD',
+                initial_amount_cents:snapshot.total,total_estimated:true,payment_enabled:false,payment_attempted:false});
+            }catch{return reply({ok:false,reason:stage==='template'?'WALLET_TEMPLATE_UNAVAILABLE':'WALLET_CART_UNAVAILABLE',payment_attempted:false},422);}
+          }
+          if(body.wallet_regional_quote===true){
+            if(meta.proxy_verified!==true||!liveReady||(env.WHOP_PRODUCTION_EXPRESS_ENABLED!=='true'||store.production_express_enabled===false)||body.prepare_intent===true)
+              return reply({ok:false,reason:'WALLET_REGIONAL_QUOTE_DISABLED',payment_attempted:false},409);
+            try{
+              const regional=await v26WalletRegionalQuote(store,cart,body);
+              return reply(regional);
+            }catch{return reply({ok:false,reason:'WALLET_REGIONAL_QUOTE_UNAVAILABLE',payment_attempted:false},422);}
+          }
           const form={...body,discountCode:''};
           let q=await v26ShopifyQuote(store,cart,form);
           if(q.shipping_complete&&(q.total_estimated||q.requires_admin_tax_calculation||(q.tax_cents>0&&!q.tax_line_snapshot))){
             try{q=await v103DraftQuote(store,cart,form,q);}
             catch{q.quote_blockers=[...(q.quote_blockers||[]),'DRAFT_CALCULATION_UNAVAILABLE'];}
+          }
+          if(body.wallet_final_quote===true){
+            if(meta.proxy_verified!==true||!liveReady||(env.WHOP_PRODUCTION_EXPRESS_ENABLED!=='true'||store.production_express_enabled===false))
+              return reply({ok:false,reason:'WALLET_FINAL_QUOTE_DISABLED',payment_attempted:false},409);
+            let methods=[];
+            try{
+              const template=await readProductionTemplatePolicy(boundProfile);
+              if(template.configured)methods=selectedExpressMethods(template.policy);
+            }catch{}
+            const check=validateRegionalWalletFinalQuote({quote:q,form,methods});
+            if(!check.ok)return reply({...check,payment_attempted:false},409);
           }
           if(body.prepare_intent===true){
             const prepared=await prepareProductionCheckoutIntent(env,{storeId:meta.store,store,profile:boundProfile,cart,quote:q,form});
@@ -2787,7 +2868,8 @@ export default {
             if(!verified.ok||verified.plan_id!==plan.variant_id||verified.amount_cents!==prepared.amount_cents)
               return reply({ok:false,stage:'readiness',reason:verified.reason||'PRODUCTION_PLAN_MISMATCH',payment_attempted:false},409);
             return reply({ok:true,production_payment_ready:true,state:'variant_created',intent_id:prepared.intent_id,
-              amount_cents:verified.amount_cents,currency:'USD',quote_proof:prepared.quote_proof,payment_attempted:false,shopify_order_created:false});
+              amount_cents:verified.amount_cents,currency:'USD',quote_proof:prepared.quote_proof,
+              ...(verified.wallet_policy?{wallet_policy:verified.wallet_policy}:{}),payment_attempted:false,shopify_order_created:false});
           }
           return reply({shipping_groups:q.shipping_groups,shipping_cents:q.shipping_cents,tax_cents:q.tax_cents,
             subtotal_cents:q.subtotal_cents,total_cents:q.total_cents,total_estimated:q.total_estimated,
@@ -2939,10 +3021,23 @@ export default {
         if(!Object.hasOwn(records||{},id))return reply({error:'Account not found'},404);
         const profile=records[id];
         if(typeof profile.sandbox!=='boolean')return reply({error:'Explicit environment required'},400);
-        body={environment:profile.sandbox?'sandbox':'production',api_key:profile.api_key};
+        body={environment:profile.sandbox?'sandbox':'production',api_key:profile.api_key,account_id:profile.account_id};
       }
       const discovered=await discoverWhopAccount(body);
       return reply(discovered.result,discovered.status);
+    }
+    if(u.pathname==='/admin/credentials/whop-templates'&&req.method==='POST'){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      if(!String(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return reply({error:'JSON required'},415);
+      let body,records;
+      try{const raw=await req.text();if(raw.length>1000)return reply({error:'Payload too large'},413);body=JSON.parse(raw);}
+      catch{return reply({error:'Invalid JSON'},400);}
+      if(!/^[A-Za-z0-9_-]{1,64}$/.test(body?.saved_id||'')||!/^prod_[A-Za-z0-9]+$/.test(body?.product_id||''))return reply({error:'Invalid template request'},400);
+      try{records=JSON.parse(env.WHOP_ACCOUNTS);}catch{return reply({error:'Stored configuration unavailable'},503);}
+      if(!Object.hasOwn(records||{},body.saved_id))return reply({error:'Account not found'},404);
+      const profile=records[body.saved_id];
+      const result=await discoverProductionTemplates(profile,body.product_id);
+      return reply(result.result,result.status);
     }
     if(u.pathname==='/admin/credentials/shopify-discover'&&req.method==='POST'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
@@ -2968,8 +3063,9 @@ export default {
       let body;
       try{
         const raw=await req.text();
-        if(raw.length>5000) return reply({error:'Payload too large'},413);
+        if(raw.length>104000) return reply({error:'Payload too large'},413);
         body=JSON.parse(raw);
+        if(raw.length>5000&&!(body?.kind==='shopify'&&body.create!==true&&Object.keys(body.patch||{}).length===1&&typeof body.patch?.checkout_logo==='string'&&Object.keys(body).every(k=>['kind','id','confirm','expected_revision','patch'].includes(k))))return reply({error:'Payload too large'},413);
       }catch{return reply({error:'Invalid JSON'},400);}
       let deploymentName=null, deploymentValue=null;
       if(body?.kind==='shopify'&&body.create===true&&body.deployment_token!==undefined){
@@ -3409,7 +3505,7 @@ export default {
       }catch{return reply({error:'Address lookup unavailable'},502);}
     }
     // Only explicitly allowlisted authenticated onboarding writes continue to the admin router.
-    const onboardingWrite=req.method==='POST'&&['/admin/theme-compatibility','/admin/onboarding-storefront-token','/admin/shopify-deployment-token','/admin/shopify-deployment-verify','/admin/shopify-onboarding-evidence'].includes(u.pathname);
+    const onboardingWrite=req.method==='POST'&&['/admin/theme-compatibility','/admin/onboarding-storefront-token','/admin/shopify-deployment-token','/admin/shopify-deployment-verify','/admin/shopify-onboarding-evidence','/admin/payment-component-deploy'].includes(u.pathname);
     if (req.method !== 'GET') {
       if(!onboardingWrite)return reply({
         error: 'Method not allowed'
@@ -3561,11 +3657,20 @@ export default {
         const release=checkoutReleaseState(sandboxProfile,s);
         const productionLive=productionPaymentReleaseReady(s,sandboxProfile,env);
         const firstPaintAccount=release.sandbox_ready||productionLive?sandboxProfile.account_id:null;
+        // Read the saved template for display only. Never release a payment
+        // or create a Plan before the final signed quote.
+        let firstPaintPolicy=null,firstPaintPolicyStatus='not_configured';
+        if(productionLive&&sandboxProfile.official_payment_element!==false){
+          try{const template=await readProductionTemplatePolicy(sandboxProfile);
+            if(template.configured){firstPaintPolicy=template.policy;firstPaintPolicyStatus='verified';}
+          }catch{firstPaintPolicyStatus='unavailable';}
+        }
         return new Response(v26RenderCartPreview(verified,null,null,{
-          name:s.name,domain:s.domain,primaryOrigin:verified.primaryOrigin,paymentPreviewAccount:firstPaintAccount,nativeBody,
+          name:s.name,domain:s.domain,checkoutLogo:s.checkout_logo,primaryOrigin:verified.primaryOrigin,paymentPreviewAccount:firstPaintAccount,nativeBody,officialPaymentElement:sandboxProfile?.official_payment_element!==false,
           paymentComponentOrigin:paymentComponentOrigin(env.WHOP_PAYMENT_COMPONENT_ORIGIN),
           liveCheckoutUnavailable:release.environment!=='sandbox'&&!productionLive,
-          productionLive,
+          productionLive,firstPaintPolicy,firstPaintPolicyStatus,
+          expressPilot:productionLive&&env.WHOP_PRODUCTION_EXPRESS_ENABLED==='true'&&s.production_express_enabled!==false,
           productionQuoteOnly:release.environment==='production'&&sandboxProfile?.enabled===true&&!productionLive,
           productionPreviewAccount:release.environment==='production'&&sandboxProfile?.enabled===true?sandboxProfile.account_id:null,
           tokenPayEnabled:env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&
@@ -3628,7 +3733,15 @@ export default {
       return reply({
         write_enabled:credentialWriteReady(env),
         credential_values_exposed:false,
-        mode:credentialWriteReady(env)?'secure_cloudflare_write':'read_only',
+        d1_binding_ready:!!env.MANAGER_DB,
+        d1_key_configured:!!env.MANAGER_CREDENTIAL_KEY,
+        d1_key_format_valid:!env.MANAGER_CREDENTIAL_KEY||/^[0-9a-f]{64}$/i.test(env.MANAGER_CREDENTIAL_KEY),
+        d1_active:env.MANAGER_STORAGE_MODE==='d1',
+        d1_snapshot_readable:env.MANAGER_STORAGE_MODE==='d1'&&Number.isSafeInteger(env.MANAGER_CREDENTIAL_REVISION)&&env.MANAGER_CREDENTIAL_REVISION>0,
+        d1_revision:env.MANAGER_STORAGE_MODE==='d1'?env.MANAGER_CREDENTIAL_REVISION:null,
+        d1_counts:env.MANAGER_STORAGE_MODE==='d1'?{shopify:Object.keys(JSON.parse(env.SHOPIFY_STORES)).length,whop:Object.keys(JSON.parse(env.WHOP_ACCOUNTS)).length}:null,
+        migration_available:env.MANAGER_STORAGE_MODE!=='d1'&&!!env.MANAGER_DB&&(!env.MANAGER_CREDENTIAL_KEY||/^[0-9a-f]{64}$/i.test(env.MANAGER_CREDENTIAL_KEY)),
+        mode:env.MANAGER_STORAGE_MODE==='d1'?'d1':credentialWriteReady(env)?'secure_cloudflare_write':'read_only',
         allowed_kinds:['shopify','whop']
       });
     }
@@ -3658,7 +3771,7 @@ export default {
       u.pathname === '/dashboard'
     ) {
       return new Response(
-        enhanceAdminHtml(u.pathname === '/dashboard' ? DASHBOARD : PAGE),
+        enhanceAdminHtml(u.pathname === '/dashboard' ? DASHBOARD : PAGE,VERSION),
         {
           headers: {
             'Content-Type':
@@ -3673,8 +3786,9 @@ export default {
               "default-src 'none'; " +
               "script-src 'unsafe-inline'; " +
               "style-src 'unsafe-inline'; " +
+              "img-src 'self' data: https:; " +
               "connect-src 'self'; " +
-              "frame-src "+paymentComponentOrigin(env.WHOP_PAYMENT_COMPONENT_ORIGIN)+"; " +
+              "frame-src 'none'; " +
               "frame-ancestors 'none'; " +
               "base-uri 'none'; " +
               "form-action 'none'"
@@ -3714,8 +3828,70 @@ export default {
       add('whop',verified?.connected&&verified?.account_ownership_verified?'pass':'unknown',verified?.connected&&verified?.account_ownership_verified?'已核实产品属于当前 Whop 账户':'无法核实产品归属或 API 连接，HTTP '+(verified?.http_status||'未知'));
       add('environment',['sandbox','production'].includes(environment)?'pass':'pending',environment==='sandbox'?'Sandbox 测试环境':environment==='production'?'Production 正式环境（不代表真实付款已验证）':'请选择明确的账户环境');
       add('binding',w.enabled===true?'pass':'pending',w.enabled===true?'账户已启用':'账户尚未启用');
-      add('webhook',valid(w.webhook_secret)?'manual':'pending',valid(w.webhook_secret)?'签名密钥已配置；接收地址、事件订阅和签名投递仍需验证':'请配置 Webhook 签名密钥');
-      return reply({read_only:true,whop_id:id,environment,checks,checked_at:new Date().toISOString(),webhook_url:u.origin+'/webhook/'+encodeURIComponent(id),payment_attempted:false,order_created:false});
+      const webhookUrl=u.origin+'/webhook/'+encodeURIComponent(id);
+       const webhookEvidence={configuration:'unverified',delivery:'unverified',signature:'unverified',http_status:null,delivery_http_status:null};
+       if(environment==='production'&&verified?.connected&&verified?.account_ownership_verified&&valid(w.api_key)){
+         // Official current API: GET /webhooks and GET /webhooks/{id}/deliveries.
+         // Never return provider objects: they may contain secrets and customer data.
+         const base=whopApiBase(w,environment);
+         const read=async path=>{
+           const response=await fetch(base+path,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+w.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
+           return {status:response.status,body:response.ok?await response.json():null};
+         };
+         try{
+           const query=new URLSearchParams({account_id:w.account_id,first:'100'});
+           const listed=await read('/webhooks?'+query);
+           webhookEvidence.http_status=listed.status;
+           if([401,403].includes(listed.status))webhookEvidence.configuration='permission_denied';
+           else if(Array.isArray(listed.body?.data)){
+             const matches=listed.body.data.filter(h=>h?.resource_id===w.account_id&&h.url===webhookUrl&&/^hook_[A-Za-z0-9]+$/.test(h.id||''));
+             if(matches.length===1){
+               const h=matches[0];
+               webhookEvidence.configuration=h.enabled!==true?'disabled':!Array.isArray(h.events)||!h.events.includes('payment.succeeded')?'required_event_missing':'matched';
+               if(h.enabled===true&&Array.isArray(h.events)&&h.events.includes('payment.succeeded')){
+                 const deliveries=await read('/webhooks/'+encodeURIComponent(h.id)+'/deliveries?first=20');
+                 webhookEvidence.delivery_http_status=deliveries.status;
+                 if([401,403].includes(deliveries.status))webhookEvidence.delivery='permission_denied';
+                 else if(Array.isArray(deliveries.body?.data)){
+                   const rows=deliveries.body.data;
+                   const latest=rows[0];
+                   webhookEvidence.delivery=latest?(latest.success===true&&latest.response_code>=200&&latest.response_code<300?'latest_success':'latest_not_confirmed'):'no_recent_delivery';
+                   if(latest&&typeof latest.sent_at==='string'&&Number.isFinite(Date.parse(latest.sent_at)))webhookEvidence.last_delivery_at=new Date(latest.sent_at).toISOString();
+                   // Historical provider response is not a fresh local signature check.
+                   const proof=rows.find(d=>d?.success===true&&d.response_code>=200&&d.response_code<300&&d.response_body?.verified===true&&d.response_body?.success===true&&typeof d.sent_at==='string'&&Number.isFinite(Date.parse(d.sent_at)));
+                   if(proof){webhookEvidence.signature='historical_receiver_ack';webhookEvidence.signature_ack_at=new Date(proof.sent_at).toISOString();}
+                 }
+               }
+             }else webhookEvidence.configuration=matches.length>1?'ambiguous':listed.body.page_info?.has_next_page===false?'not_found':'incomplete_listing';
+           }
+         }catch{}
+       }
+       const configLabels={matched:'地址及 payment.succeeded 订阅已核对',disabled:'接收端点已停用',required_event_missing:'缺少 payment.succeeded 订阅',permission_denied:'Webhook 读取权限不足',not_found:'未找到当前地址',ambiguous:'多个匹配端点，需核对',incomplete_listing:'列表未完整核对',unverified:'接收地址及订阅未验证'};
+       const deliveryLabels={latest_success:'最近投递成功',latest_not_confirmed:'最近投递未确认成功',no_recent_delivery:'暂无近期投递',permission_denied:'投递记录读取权限不足',unverified:'投递记录未验证'};
+       add('webhook',!valid(w.webhook_secret)||['disabled','required_event_missing','not_found','permission_denied'].includes(webhookEvidence.configuration)?'pending':'manual',
+         (valid(w.webhook_secret)?'签名密钥已配置':'请配置 Webhook 签名密钥')+'；'+configLabels[webhookEvidence.configuration]+'；'+deliveryLabels[webhookEvidence.delivery]+(webhookEvidence.signature==='historical_receiver_ack'?'；历史接收端返回签名通过（非本次独立签名验证）':'；当前签名投递未验证'));
+      // Read-only permission probes; never infer write permissions from GET.
+      const probes=[];
+      if(['sandbox','production'].includes(environment)&&valid(w.api_key)&&/^biz_[A-Za-z0-9]+$/.test(w.account_id||'')&&/^prod_[A-Za-z0-9]+$/.test(w.product_id||'')){
+        const base=whopApiBase(w,environment);
+        const targets=[['Plan 读取','/variants?'+new URLSearchParams({account_id:w.account_id,product_ids:w.product_id})],['付款读取','/payments?'+new URLSearchParams({account_id:w.account_id,first:'1'})]];
+        await Promise.all(targets.map(async ([label,path])=>{
+          let state='unknown',http_status=null;
+          try{
+            const response=await fetch(base+path,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(10000),headers:{Authorization:'Bearer '+w.api_key,Accept:'application/json','Api-Version-Date':'2026-11-23-3'}});
+            http_status=response.status;
+            if(response.ok){const body=await response.json();if(Array.isArray(body?.data))state='pass';}
+            else if([401,403].includes(http_status))state='denied';
+          }catch{}
+          probes.push({label,state,http_status});
+        }));
+      }
+      add('api_permission_review',probes.some(p=>p.state==='denied')?'pending':'manual',
+        (probes.length?probes.map(p=>p.label+'：'+(p.state==='pass'?'通过':p.state==='denied'?'认证或权限不足':'未确认')+(p.http_status?' (HTTP '+p.http_status+')':'')).join('；'):'读取权限尚未验证')+'；创建 Plan、扣款及其他权限尚未验证。');
+      let walletOrigin=null;try{walletOrigin=paymentComponentOrigin(env.WHOP_PAYMENT_COMPONENT_ORIGIN);}catch{}
+      const wallet=await walletDomainChecks({origin:walletOrigin,profile:w,readTemplate:verified?.connected&&verified?.account_ownership_verified?readProductionTemplatePolicy:async()=>null,expectedFile:"7b2276657273696f6e223a312c227073704964223a2236343641384242363234393134464232453835354239443531364642353530333338314132444446383545414643463630323336443830413044434235334632222c22637265617465644f6e223a313736303636343737373433327d"});
+      checks.push(...wallet.checks);
+      return reply({read_only:true,whop_id:id,environment,checks,checked_at:new Date().toISOString(),webhook_url:webhookUrl,webhook_evidence:webhookEvidence,wallet_domain_hostname:wallet.hostname,payment_attempted:false,order_created:false});
     }
     // Explicitly requested repair for an existing store; never expose the token.
     if(u.pathname==='/admin/onboarding-storefront-token'&&req.method==='POST'){
@@ -3803,26 +3979,134 @@ export default {
       }
       return reply(checked.result,checked.status);
     }
-    if(u.pathname==='/admin/shopify-deployment-authorization'&&req.method==='GET'){
+    if(u.pathname==='/admin/payment-component-deploy'&&['GET','POST'].includes(req.method)){
+      if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
+      const repo=String(env.GITHUB_REPOSITORY||'').trim().toLowerCase();
+      if(repo!=='propensityvchristie6027-ux/shopify-whop-manager'||!env.GITHUB_DEPLOY_TOKEN)return reply({ok:false,reason:'DEPLOYMENT_CONFIGURATION_INVALID'},503);
+      const base='https://api.github.com/repos/'+repo, wf='/actions/workflows/validate-payment-element.yml';
+      let stage='run_lookup', phase='configuration';
+      const failure=(reason,http)=>{console.warn('payment_component_deploy',JSON.stringify({stage,phase,reason,http_status:http||null}));return reply({ok:false,reason,stage,phase,http_status:http||null},502);};
+      const call=async(path,method='GET',body)=>{
+        stage=path.includes('/dispatches')?'dispatch':path.includes('/variables/')?'readiness':path.includes('/jobs?')?'jobs':'run_lookup';
+        phase='request_headers';
+        const token=String(env.GITHUB_DEPLOY_TOKEN).trim();
+        if(!token||/[^\x21-\x7e]/.test(token))throw new TypeError('invalid token format');
+        const headers=new Headers({Authorization:'Bearer '+token,Accept:'application/vnd.github+json','User-Agent':'Shopify-Whop-Manager','X-GitHub-Api-Version':'2022-11-28'});
+        if(body!==undefined)headers.set('Content-Type','application/json');
+        phase='request_build';
+        const controller=new AbortController();
+        const request=new Request(base+path,{method,redirect:'manual',signal:controller.signal,headers,...(body!==undefined?{body:JSON.stringify(body)}:{})});
+        const timer=setTimeout(()=>controller.abort(),15000);
+        try{
+          phase='network_fetch';
+          const response=await fetch(request);
+          phase='response_parse';
+          return {ok:response.ok,http:response.status,data:response.status===204?null:await response.json().catch(()=>null)};
+        }finally{clearTimeout(timer);}
+      };
+      try{
+        const list=await call(wf+'/runs?per_page=30');
+        const classify=http=>http>=300&&http<400?'GITHUB_UNEXPECTED_REDIRECT':http===401?'GITHUB_AUTH_FAILED':http===403?'GITHUB_PERMISSION_OR_RATE_LIMIT':http===404?'GITHUB_RESOURCE_NOT_FOUND':http===429?'GITHUB_RATE_LIMIT':http>=500?'GITHUB_UPSTREAM_ERROR':'GITHUB_REQUEST_REJECTED';
+        if(!list.ok)return failure(classify(list.http),list.http);
+        if(!Array.isArray(list.data?.workflow_runs))return failure('GITHUB_INVALID_RESPONSE',list.http);
+        const runs=(list.data?.workflow_runs||[]).filter(x=>x.head_branch==='main'&&x.event!=='pull_request');
+        const active=runs.find(x=>x.status!=='completed');
+        if(req.method==='POST'){
+          if(active)return reply({ok:true,state:'running',run_id:active.id});
+          const ready=await call('/actions/variables/PORTABLE_DEPLOY_READY');
+          if(!ready.ok)return failure(ready.http===403||ready.http===404?'GITHUB_READINESS_VARIABLE_UNAVAILABLE':classify(ready.http),ready.http);
+          if(ready.data?.value!=='true')return reply({ok:false,reason:'DEPLOY_READY_NOT_VERIFIED',stage:'readiness',http_status:ready.http},409);
+          const requestId=crypto.randomUUID();
+          const dispatched=await call(wf+'/dispatches','POST',{ref:'main',inputs:{request_id:requestId}});
+          if(!dispatched.ok)return failure(dispatched.http===403||dispatched.http===404?'GITHUB_DISPATCH_PERMISSION_OR_WORKFLOW_UNAVAILABLE':classify(dispatched.http),dispatched.http);
+          return reply({ok:true,state:'pending',request_id:requestId,http_status:dispatched.http});
+        }
+        const requestId=u.searchParams.get('request_id');
+        const run=requestId?runs.find(x=>x.display_title==='PaymentElement '+requestId):active||runs[0];
+        if(requestId&&!run)return reply({ok:true,state:'pending',request_id:requestId});
+        if(!run)return reply({ok:true,state:'not_started'});
+        if(run.status!=='completed')return reply({ok:true,state:'running',run_id:run.id});
+        const jobs=await call('/actions/runs/'+run.id+'/jobs?per_page=100');
+        if(!jobs.ok)return failure(classify(jobs.http),jobs.http);
+        const deployed=jobs.ok&&jobs.data?.jobs?.some(j=>j.name==='preview'&&j.conclusion==='success');
+        let health='not_checked',health_reason=null,health_http_status=null;
+        const health_paths={};
+        let health_transport=null;
+        if(run.conclusion==='success'&&deployed){
+          let phase='origin_config',timer;
+          try{
+            const origin=new URL(String(env.WHOP_PAYMENT_COMPONENT_ORIGIN||'').trim());
+            if(origin.protocol!=='https:'||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash||origin.port||!/^whop-payment-element-preview\.[a-z0-9-]+\.workers\.dev$/.test(origin.hostname)||origin.hostname!==new URL(env.WORKER_BASE_URL).hostname.replace(/^whop-to-shopify\./,'whop-payment-element-preview.'))throw Error('invalid origin');
+            phase='service_binding';
+            const service=env.WHOP_COMPONENT_HEALTH;
+            if(typeof service?.fetch!=='function')throw Error('service binding missing');
+            health_transport='service_binding';
+            const read=request=>service.fetch(request);
+            phase='request_build';
+            const controller=new AbortController();
+            const request=new Request(origin.href,{redirect:'manual',signal:controller.signal});
+            timer=setTimeout(()=>controller.abort(),10000);
+            phase='network_fetch';
+            let response=await read(request);
+            health_paths.root=response.status;
+            if(response.status===404){await response.body?.cancel();response=await read(new Request(new URL('/index.html',origin),{redirect:'manual',signal:controller.signal}));health_paths.index=response.status;
+              if(response.status===301||response.status===308){const target=new URL(response.headers.get('location')||'/index.html',origin);if(target.origin===origin.origin&&target.pathname==='/'&&!target.search&&!target.hash){await response.body?.cancel();response=await read(new Request(target,{redirect:'manual',signal:controller.signal}));health_paths.canonical=response.status;}}}
+            health_http_status=response.status;
+            phase='response_parse';
+            if(!response.ok)health_reason=response.status>=300&&response.status<400?'unexpected_redirect':'http_error';
+            else if(!/text\/html/i.test(response.headers.get('content-type')||''))health_reason='not_html';
+            else{
+              const html=(await response.text()).slice(0,65536);
+              health_reason=/Hello World!/i.test(html)?'placeholder_html':!/<script\b[^>]*\bsrc=["']\/main\.js["']/i.test(html)?'script_missing':!/<div\b[^>]*\bid=["']root["']/i.test(html)?'root_missing':null;
+              if(!health_reason){
+                const asset=await read(new Request(new URL('/main.js',origin),{redirect:'manual',signal:controller.signal}));
+                health_paths.javascript=asset.status;
+                if(!asset.ok||!/javascript|ecmascript/i.test(asset.headers.get('content-type')||''))health_reason='asset_unavailable';
+                if(!health_reason){if((await asset.arrayBuffer()).byteLength===0)health_reason='asset_empty';}
+                else await asset.body?.cancel();
+              }
+            }
+            health=health_reason?'failed':'html_available';
+          }catch(e){health='failed';health_reason=e?.name==='AbortError'?'timeout':phase;}
+          finally{if(timer!==undefined)clearTimeout(timer);}
+          if(health==='failed')console.warn('payment_component_health',JSON.stringify({health_reason,health_http_status,health_paths}));
+        }
+        return reply({ok:true,state:run.conclusion==='success'&&deployed?'deployed':'not_deployed',run_id:run.id,conclusion:run.conclusion,health,health_reason,health_http_status,health_paths,health_transport});
+      }catch(e){return failure(['TimeoutError','AbortError'].includes(e?.name)?'GITHUB_TIMEOUT':e?.name==='TypeError'?'GITHUB_FETCH_ERROR':'DEPLOYMENT_REQUEST_FAILED');}
+    }
+    if(u.pathname==='/admin/shopify-deployment-authorization'&&req.method==='GET'||u.pathname==='/admin/github-token-diagnostic'&&req.method==='GET'){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
       const id=u.searchParams.get('id'),store=own(c.stores,id)?c.stores[id]:null;
-      if(!store)return reply({error:'Store not found'},404);
+      if(u.pathname!=='/admin/github-token-diagnostic'&&!store)return reply({error:'Store not found'},404);
       const token=typeof env.GITHUB_DEPLOY_TOKEN==='string'?env.GITHUB_DEPLOY_TOKEN.trim():'';
       if(!token)return reply({ok:false,reason:'GITHUB_DEPLOY_TOKEN_MISSING',read_only:true},503);
-      const base='https://api.github.com/repos/n327915941-gif/shopify-whop-manager';
+      const repository=String(env.GITHUB_REPOSITORY||'').trim();
+      if(!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/.test(repository)||repository.toLowerCase()==='n327915941-gif/shopify-whop-manager')return reply({ok:false,reason:'INDEPENDENT_GITHUB_REPOSITORY_INVALID',read_only:true,write_permissions_verified:false,publication_available:false},503);
+      const base='https://api.github.com/repos/'+repository;
       const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','User-Agent':'Shopify-Whop-Manager','X-GitHub-Api-Version':'2022-11-28'};
       const check=async path=>{
         for(let attempt=0;attempt<2;attempt++){
           try{
             const res=await fetch(base+path,{headers,redirect:'manual',signal:AbortSignal.timeout(18000)});
-            if(res.body)await res.body.cancel().catch(()=>{});
-            return {ok:res.ok,http_status:res.status,reason:res.ok?'OK':res.status===401?'GITHUB_TOKEN_INVALID':res.status===403?'GITHUB_PERMISSION_DENIED':res.status===404?'GITHUB_REPOSITORY_OR_PERMISSION_NOT_FOUND':res.status>=300&&res.status<400?'GITHUB_UNEXPECTED_REDIRECT':'GITHUB_HTTP_ERROR'};
+            const h=res.headers;
+            const permissions=h.get('x-accepted-github-permissions')||'';
+            const remaining=h.get('x-ratelimit-remaining')||'';
+            const sso=h.get('x-github-sso')||'';
+            let message='';
+            if(!res.ok){try{const data=await res.json();message=typeof data.message==='string'?data.message:'';}catch{}}
+            else if(res.body)await res.body.cancel().catch(()=>{});
+            const reason=res.ok?'OK':res.status===401?'GITHUB_TOKEN_INVALID':remaining==='0'||res.status===429||/rate limit/i.test(message)?'GITHUB_RATE_LIMIT':sso.startsWith('required')?'GITHUB_SSO_REQUIRED':/resource not accessible by (personal access token|integration)/i.test(message)?'GITHUB_TOKEN_PERMISSION_INSUFFICIENT':res.status===403?'GITHUB_PERMISSION_DENIED':res.status===404?'GITHUB_REPOSITORY_OR_PERMISSION_NOT_FOUND':res.status>=300&&res.status<400?'GITHUB_UNEXPECTED_REDIRECT':'GITHUB_HTTP_ERROR';
+            return {ok:res.ok,http_status:res.status,reason,required_permissions:/^[a-z_ =,;]+$/.test(permissions)&&permissions.length<256?permissions:null,rate_limit_remaining:/^\d+$/.test(remaining)?Number(remaining):null,sso_required:sso.startsWith('required')};
           }catch(e){
             if(attempt===1)return {ok:false,http_status:null,reason:['TimeoutError','AbortError'].includes(e?.name)?'GITHUB_REQUEST_TIMEOUT':'GITHUB_NETWORK_ERROR'};
           }
         }
       };
       const [actions,secrets,workflow]=await Promise.all([check('/actions/workflows?per_page=1'),check('/actions/secrets/public-key'),check('/actions/workflows/shopify-isolated-verify.yml')]);
+      if(u.pathname==='/admin/github-token-diagnostic'){
+        const [contents,metadata]=await Promise.all([check('/contents?ref=main'),check('')]);
+        return reply({ok:actions.ok&&secrets.ok&&contents.ok&&metadata.ok,read_only:true,actions_read:actions,secrets_public_key_read:secrets,contents_read:contents,metadata_read:metadata,verification_workflow:workflow,write_permissions_verified:false,publication_available:false});
+      }
       return reply({ok:actions.ok&&secrets.ok,read_only:true,store_id:id,actions_read:actions,secrets_public_key_read:secrets,verification_workflow:workflow,write_permissions_verified:false,publication_available:false});
     }
     if(u.pathname==='/admin/association-selfcheck'&&req.method==='GET'){
@@ -4108,7 +4392,7 @@ export default {
     if (u.pathname === '/admin/payment-sync/status') {
       const armed=env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true';
       const queue=typeof env.WHOP_ORDER_QUEUE?.send==='function';
-      const storeRows=Object.entries(c.stores).map(([id,s])=>{
+      const storeRows=await Promise.all(Object.entries(c.stores).map(async ([id,s])=>{
         const account=c.whops[s.whop_profile];
         const peers=Object.values(c.stores).filter(x=>
           x?.enabled===true&&x.whop_profile===s.whop_profile).length;
@@ -4136,6 +4420,10 @@ export default {
           production_checkout_enabled:productionPaymentReleaseReady(s,account,env),
           production_release_configured:checkoutReleaseState(account,s,env).production_release_configured===true,
           production_release_editable:credentialWriteReady(env),
+          production_express_enabled:s.production_express_enabled!==false,
+          production_express_global_enabled:env.WHOP_PRODUCTION_EXPRESS_ENABLED==='true',
+          production_express_editable:env.MANAGER_STORAGE_MODE==='d1'&&credentialWriteReady(env),
+          production_express_revision:await credentialRecordRevision(env,'shopify',id,s),
           production_checkout_blockers:[
             ...(account?.sandbox!==false?['PRODUCTION_PROFILE_REQUIRED']:[]),
             ...(!productionPaymentReleaseReady(s,account,env)?['PRODUCTION_PAYMENT_PATH_NOT_RELEASED']:[]),
@@ -4156,7 +4444,7 @@ export default {
           manual_payment_test_required:true,
           full_checkout_verified:false,
           paid_order_write_test_verified:false};
-      });
+      }));
       return reply({version:VERSION,read_only:true,
         checkout_entry:'shopify_theme_cart_app_proxy',
         webhook_mode:'signed_whop_payment_succeeded',
@@ -4176,9 +4464,9 @@ export default {
         shopify:['name','note','domain','client_id','client_secret',
           'storefront_access_token','whop_profile','enabled',
           'whop_embed_test_enabled','whop_embed_test_plan_id',
-          'enable_order_import','enable_webhook_order_sync','variant_mapping'],
+          'enable_order_import','enable_webhook_order_sync','variant_mapping','checkout_logo','production_express_enabled'],
         whop:['name','note','account_id','product_id','api_key',
-          'webhook_secret','embed_test_plan_id','enabled','sandbox']
+          'webhook_secret','embed_test_plan_id','enabled','sandbox','template_product_id','template_plan_id','official_payment_element']
       };
       const key=await crypto.subtle.importKey('raw',
         new TextEncoder().encode(env.ADMIN_TOKEN),
@@ -4186,7 +4474,7 @@ export default {
       async function snapshot(kind,recordId,data) {
         const values={};
         for(const field of fields[kind]){
-          const value=data[field];
+          const value=field==='official_payment_element'?data[field]!==false:data[field];
           const set=value!==undefined&&value!==null&&value!=='';
           if(sensitive.has(field)){
             if(!set){values[field]={configured:false};continue;}
@@ -4553,7 +4841,13 @@ export default {
         try {
           const res = await fetch(proxyUrl,{method:'GET',redirect:'manual',
             signal:AbortSignal.timeout(10000),headers:{Accept:'application/json'}});
-          if(!res.ok)return {status:'manual_verification_required',http_status:res.status,test_url:proxyUrl};
+          if(!res.ok){
+            let d=null;try{if(res.headers.get('content-type')?.includes('application/json'))d=await res.json();}catch{}
+            const signedFailure=d?.diagnostic_source==='worker_proxy'&&['SIGNED_PARAMETERS_MISSING','SIGNATURE_FORMAT_OR_TIMESTAMP_INVALID','SHOP_NOT_CONFIGURED','SIGNATURE_MISMATCH'].includes(d.reason);
+            const reason=signedFailure?d.reason:res.status===401?'UPSTREAM_AUTH_REQUIRED':res.status>=300&&res.status<400?'UPSTREAM_REDIRECT':res.status===404?'PROXY_PATH_NOT_FOUND':'PROXY_RESPONSE_UNVERIFIED';
+            const evidence=await (await onboardingEvidence(env,id,s,'proxy'))?.read();
+            return {status:'manual_verification_required',http_status:res.status,reason,proxy_verified:false,historical_browser_signature_verified:evidence?.verified===true,historical_browser_verified_at:evidence?.verified===true?evidence.at:null,test_url:proxyUrl};
+          }
           if(!res.headers.get('content-type')?.includes('application/json'))
             return {status:'manual_verification_required',http_status:res.status,reason:'NOT_JSON',test_url:proxyUrl};
           const d=await res.json();
@@ -4598,7 +4892,7 @@ export default {
           signature_delivery_status:'not_verified',queue_delivery_status:'not_verified'},
         app_proxy,
         storefront:{expected_version:'12.1.0',runtime_status:'not_verified'},
-        production:{database_required:false,payment_enabled:false,automatic_order_sync:false,payment_authorization_verified:false,deduplication:false}
+        production:{database_required:false,payment_enabled:routing.productionCheckoutEnabled,automatic_order_sync:null,payment_authorization_verified:false,deduplication:null,deduplication_verified:false,order_sync_config:{store_order_import:s.enable_order_import===true,store_webhook_sync:s.enable_webhook_order_sync===true,global_sync:env.WHOP_AUTO_ORDER_SYNC_ENABLED==='true'},dynamic_plan_per_checkout:routing.productionCheckoutEnabled,payment_attempted:false,order_created:false}
       });
     }
     const id = u.searchParams.get('id');
@@ -4912,7 +5206,7 @@ function v26RenderCartPreview(cart, whop = null, whopStartStatus = null, storeBr
     .replace('<title>Checkout UI demonstration — no payments</title>',
       ()=>'<title>Checkout · '+v26Escape(storeBrand?.domain||'Store')+'</title>')
     .replace('<header class="top"><div class="brand">Your store</div></header>',
-      storeBrand?.nativeBody?'':'<header class="top checkout-theme-pending" aria-hidden="true"></header>')
+      storeBrand?.nativeBody?'':'<header class="top checkout-theme-pending" aria-hidden="true"'+(typeof storeBrand?.checkoutLogo==='string'&&(/^(?:data:image\/png;base64,[A-Za-z0-9+/]+={0,2}|https:\/\/[^\s<>"']+)$/.test(storeBrand.checkoutLogo))&&storeBrand.checkoutLogo.length<=100000?' data-checkout-logo="'+v26Escape(storeBrand.checkoutLogo)+'"':'')+'></header>')
     .replace('</style>',() => `
 .v27-steps{display:flex;justify-content:center;gap:28px;padding:12px 16px;border-bottom:1px solid #e5ebf2;background:#fff;color:#536579;font-size:12px;font-weight:600}
 .v27-steps span:first-child{color:#1476b8}
@@ -5142,7 +5436,7 @@ body{color:var(--checkout-ink)}
     const subtotal=cart.items.reduce((sum,item)=>sum+item.cents*item.quantity,0);
     const amount=Number.isSafeInteger(subtotal)&&subtotal>=100?subtotal:100;
     const url=paymentComponentOrigin(storeBrand?.paymentComponentOrigin)+'/?embed=1'+(storeBrand?.productionLive?'&production_payment=1':'')+'&account='+
-      encodeURIComponent(storeBrand.paymentPreviewAccount)+'&amount='+amount+'&card_layout=combined&parent_origin='+
+      encodeURIComponent(storeBrand.paymentPreviewAccount)+'&amount='+amount+'&card_layout=combined&official_methods='+(storeBrand?.officialPaymentElement===false?'0':'1')+'&parent_origin='+
       encodeURIComponent('https://'+storeBrand.domain);
     const primaryOrigin=storeBrand.primaryOrigin;
     const canonicalOrigin='https://'+storeBrand.domain;
@@ -5150,6 +5444,8 @@ body{color:var(--checkout-ink)}
     const customOrigin=primaryOrigin&&primaryOrigin!==canonicalOrigin?primaryOrigin:null;
     const frame='<div id="shopify-early-provider-card" data-payment-component-origin="'+v26Escape(paymentComponentOrigin(storeBrand?.paymentComponentOrigin))+'"'+
       (storeBrand?.productionLive?' data-production-token-pay-enabled="true"':storeBrand?.tokenPayEnabled?' data-sandbox-token-pay-enabled="true"':'')+
+      (storeBrand?.expressPilot?' data-express-pilot="true"':'')+
+      (storeBrand?.productionLive?' data-template-policy-status="'+v26Escape(storeBrand.firstPaintPolicyStatus||'not_configured')+'"'+(storeBrand.firstPaintPolicyStatus==='verified'?' data-template-policy="'+v26Escape(JSON.stringify(storeBrand.firstPaintPolicy))+'"':''):'')+
       ' style="margin:0 0 16px">'+
       '<iframe title="Whop '+(storeBrand?.productionLive?'Production':'Sandbox')+' secure credit-card fields" loading="eager"'+
       ' referrerpolicy="no-referrer" allow="payment *"'+
@@ -5175,6 +5471,10 @@ body{color:var(--checkout-ink)}
     .replace('placeholder="+1">','placeholder="+1" autocomplete="tel">')
     .replace('<div class="discount"><input aria-label="Discount code" placeholder="Discount code"><button disabled>Apply</button></div>','')
     .replace('<div class="ship">Shipping methods are not calculated in this preview.</div>', '<div class="ship" id="v26-shipping">Enter your shipping address to calculate delivery options.</div>');
+  if(/^[a-z0-9-]+\.myshopify\.com$/.test(storeBrand?.domain||'')){
+    rendered=rendered.replace('<a href="#" onclick="return false">Log in</a>','<a href="https://'+v26Escape(storeBrand.domain)+'/account/login" target="_top">Log in</a>');
+  }
+  if(storeBrand?.productionLive&&storeBrand?.officialPaymentElement!==false)rendered=rendered.replace('<html lang="en"','<html data-official-payment-ui="true" lang="en"');
   if(storeBrand?.nativeBody){
     rendered=rendered.replace('</style>','.shell{min-height:0!important}html,body{min-height:0!important;height:auto!important}</style>');
   }
@@ -5201,7 +5501,7 @@ body{color:var(--checkout-ink)}
     }
   }
   if(storeBrand?.productionQuoteOnly)rendered=rendered.replace('<html lang="en"','<html data-checkout-mode="production-quote-only" lang="en"');
-  if(storeBrand?.productionLive)rendered=rendered.replace('<html lang="en"','<html data-checkout-mode="production-payment" lang="en"');
+  if(storeBrand?.productionLive)rendered=rendered.replace('<html ','<html data-checkout-mode="production-payment" ');
   const nativeBridge=storeBrand?.nativeBody?'<script>(()=>{if(parent===window)return;const publish=()=>{const h=Math.ceil(document.body.getBoundingClientRect().height);if(h>=200&&h<=10000)parent.postMessage({kind:"native-checkout-height-v1",height:h},location.origin);};document.querySelectorAll("a[href^=\\\"/\\\"]").forEach(a=>a.target="_top");const observer=new ResizeObserver(publish);observer.observe(document.body);window.addEventListener("load",publish);publish();})();</script>':'';
   return rendered.replace('</body>', () => (storeBrand?.liveCheckoutUnavailable?(storeBrand?.productionQuoteOnly?V26_CLIENT_SCRIPT:''):V26_CLIENT_SCRIPT+(storeBrand?.productionLive?'':(whop?.plan?SANDBOX_ELEMENTS_CLIENT:'')+DYNAMIC_SANDBOX_ELEMENTS_CLIENT))+nativeBridge+'</body>');
 }

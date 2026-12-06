@@ -8,8 +8,25 @@ const check=(file)=>{
  console.log('PASS '+file);
  return src;
 };
+check('manager-totp.js');
+check('manager-totp-storage.js');
+check('manager-totp-flow.js');
+await import('../tests/manager-totp.mjs');
+await import('../tests/manager-totp-flow.mjs');
 const worker=check('worker.js');
 const admin=check('admin-v27.js');
+const colorStart=admin.indexOf('const merchantColor=biz=>{');
+const colorEnd=admin.indexOf('     };',colorStart);
+if(colorStart<0||colorEnd<0||admin.includes('v27-whop-merchant-colors-v1'))
+ throw Error('Merchant colors must not depend on local browser state');
+const colorSource=admin.slice(colorStart,colorEnd+7);
+const colorFn=new Script(colorSource+'\nmerchantColor;').runInNewContext();
+const secondColorFn=new Script(colorSource+'\nmerchantColor;').runInNewContext();
+const colorA=colorFn('biz_ExampleA'),colorB=colorFn('biz_ExampleB');
+if(colorA.color!==secondColorFn('biz_ExampleA').color||colorA.color===colorB.color||colorA.slot!==secondColorFn('biz_ExampleA').slot)
+ throw Error('Merchant color identity is not stable across independent contexts');
+console.log('PASS deterministic merchant colors across independent browser contexts');
+
 check('whop-account-discovery.js');
 await import('../tests/whop-account-discovery.mjs');
 check('shopify-store-discovery.js');
@@ -53,6 +70,14 @@ check('whop-webhook-signature.js');
 check('whop-order-webhook-gate.js');
 const whop=check('whop-dynamic-checkout.js');
 const client=check('v26-client.js');
+if(!client.includes("typeof value!=='string'||!value.trim()")||
+   !client.includes("themeHeader.dataset.themeStickyMode=stickyMode")||
+   !client.includes("themeHeader.replaceChildren(home,cart)")||
+   !client.includes("referrerPolicy:'no-referrer'")||
+   !client.includes("template.innerHTML=markup"))
+ throw Error('Checkout header must keep safe theme reconstruction, declared sticky mode and cart fallback');
+console.log('PASS checkout theme header source guards');
+
 check('checkout-intents.js');
 check('checkout-customer.js');
 const isolated=check('sandbox-elements-client.js');
@@ -96,14 +121,16 @@ for(const endpoint of [
  if(!worker.includes(endpoint)||worker.indexOf(endpoint)>worker.indexOf("if (req.method !== 'GET')"))
   throw Error('POST route unreachable: '+endpoint);
 }
-if(!admin.includes('body[data-v27-mode="simple"] #v100sandboxLab') ||
-   !admin.includes('lab.hidden=!professional'))
- throw Error('Professional-only diagnostic UI guard missing');
+if(admin.includes('v100sandboxLab')||admin.includes('v100create')||
+   !admin.includes("lab.id='v165productionRecovery'")||
+   !admin.includes('/admin/production-order-recovery')||
+   !admin.includes('if(action===\'recover\'&&(!verifiedRecovery'))
+ throw Error('Retired Sandbox lab or missing gated production recovery');
 if(!worker.includes('DYNAMIC_SANDBOX_ELEMENTS_CLIENT') ||
    !client.includes('shopify-dynamic-intent-ready') ||
    !dynamic.includes('shopify-dynamic-quote-invalidated'))
  throw Error('Sandbox Elements payment or quote invalidation wiring missing');
-if(!admin.includes('v134inspectLocked'))throw Error('Locked-checkout read-only UI missing');
+if(admin.includes('v134inspectLocked'))throw Error('Retired Sandbox locked-checkout UI still exposed');
 const intents=readFileSync('checkout-intents.js','utf8');
 if(!intents.includes("variant_amount_cents:existing.state==='variant_created'")||
    !client.includes('variant_amount_cents:result.variant_amount_cents??null')||
@@ -113,8 +140,8 @@ if(!intents.includes("variant_amount_cents:existing.state==='variant_created'")|
    !dynamic.includes("result.amount_cents!==d.amount_cents")||
    !dynamic.includes("current={intent:result.intent_id,plan:result.plan_id"))
  throw Error('Safe plan-only buyer checkout status wiring missing');
-if(!admin.includes('获得 plan_ 后返回 Shopify Checkout'))
- throw Error('Professional flow still refers to deprecated checkout configuration');
+if(admin.includes('获得 plan_ 后返回 Shopify Checkout')||admin.includes('v119sandboxCreate'))
+ throw Error('Retired Sandbox configuration creation UI still exposed');
 console.log('PASS plan-only checkout requires signed exact-intent Sandbox readiness before test payment');
 
 const matches=(source,term)=>source.split(term).length-1;
@@ -209,11 +236,13 @@ if(!dynamic.includes("if(earlyProviderCard)earlyProviderCard.style.display='';")
  throw Error('Billing edits must invalidate stale payable plans, restore real first-paint hosted card inputs, and hide redundant manual submit');
 console.log('PASS billing changes restore real hosted card inputs while new exact-intent payment is prepared');
 if(!worker.includes("u.pathname==='/admin/payment-element-preview-link'")||
-   !worker.includes('whop-payment-element-preview.n327915941.workers.dev')||
-   !admin.includes('v141paymentElementPreview')||
-   !admin.includes('已打开独立 Whop 官方安全字段测试页'))
- throw Error('Authenticated one-click genuine Sandbox card-field pilot link missing');
-console.log('PASS Sandbox manager opens dedicated real Whop card field preview without charging');
+   !worker.includes('paymentComponentOrigin(env.WHOP_PAYMENT_COMPONENT_ORIGIN)')||
+   worker.includes('whop-payment-element-preview.n327915941.workers.dev')||
+   admin.includes('v141paymentElementPreview')||
+   !admin.includes('/admin/payment-element-preview-link?mode=production_preview&store_id=')||
+   !admin.includes('正式收款入口预检与预览'))
+ throw Error('Retired Sandbox preview exposed or authenticated production preview missing');
+console.log('PASS production preview retained and retired Sandbox manager preview absent');
 
 if(!worker.includes('id="shopify-early-provider-card"')||
    !worker.includes("v26Escape(url)")||
@@ -274,7 +303,17 @@ const paymentElementPilot=readFileSync('payment-element-ui/PaymentElementPilot.j
 if(!paymentElementPilot.includes("from '@whop/elements-react'")||
    !paymentElementPilot.includes('<CardElement onReady=')||
    paymentElementPilot.includes('<EmailElement')||
-   paymentElementPilot.includes('<PaymentElement onChange=')||
+   !paymentElementPilot.includes('<PaymentElement layout="accordion"')||
+   !paymentElementPilot.includes("walletPolicy?.verified===true")||
+   !paymentElementPilot.includes("currentGate.current.verifiedIntent!==snapshot.verifiedIntent")||
+   !paymentElementPilot.includes("paymentMethodConfiguration:effectiveDisplayPolicy")||
+   !paymentElementPilot.includes("enabled:displayPolicy.enabled.filter(m=>m!=='apple_pay')")||
+   !paymentElementPilot.includes("disabled:[...new Set([...displayPolicy.disabled,'apple_pay'])]")||
+   !paymentElementPilot.includes("const displayPolicy=walletReady?config:environment==='production'&&templateDisplayPolicy?.verified===true?templateDisplayPolicy.configuration:{enabled:['card'],disabled:[],include_platform_defaults:false}")||
+   !paymentElementPilot.includes("const walletReady=environment==='production'&&finalVerified&&walletPolicy?.verified===true")||
+   !paymentElementPilot.includes("preferOfficialMethods||(walletReady&&!cardAllowed)")||
+   !client.includes("wallet_policy:verifiedTokenPlan.walletPolicy")||
+   !worker.includes("wallet_policy:verified.wallet_policy")||
    !paymentElementPilot.includes('<BrandingElement/>')||
    paymentElementPilot.includes('input type="text"')||
    paymentElementPilot.includes('name="card_number"')||
@@ -295,6 +334,7 @@ if(!worker.includes("encodeURIComponent('https://'+storeBrand.domain)")||
    !paymentElementPilot.includes('checkoutBuyer.billingAddress?.postalCode'))
  throw Error('Shopify buyer fields must flow to Whop only via origin-bound iframe and gate payment');
 const whopBuyerClient=readFileSync('payment-element-ui/main.jsx','utf8');
+if(!whopBuyerClient.includes('setWalletPolicy(null)')||!whopBuyerClient.includes('productionPayment&&policy?.verified===true')||!whopBuyerClient.includes('walletPolicy={walletPolicy}'))throw Error('Wallet methods must be bound to the verified production intent and reset on quote invalidation');
 if(!whopBuyerClient.includes("event.origin!==allowedParentOrigin")||
    !whopBuyerClient.includes("event.source!==window.parent")||
    !whopBuyerClient.includes('checkoutBuyer={buyerDetails}'))
@@ -345,3 +385,11 @@ check('merchant-preview-ticket.js');
 await import('../tests/storefront-sandbox-entry.mjs');
 await import('../tests/product-buy-now.mjs');
 await import('../tests/production-release-control.mjs');
+
+await import('../tests/wallet-domain-selfcheck.mjs');
+
+// Keep store-level express controls scoped to the existing merchant and D1 revision.
+if(!worker.includes("store.production_express_enabled===false")||!worker.includes("s.production_express_enabled!==false")||!worker.includes("production_express_revision:await credentialRecordRevision"))throw Error('Store express gates missing');
+const expressSettingsSource=readFileSync('v27-secrets.js','utf8');
+if(!expressSettingsSource.includes("fields_updated:['production_express_enabled']")||!expressSettingsSource.includes("body.expected_revision!==revision"))throw Error('Express settings revision protection missing');
+console.log('PASS store express preference source guards');

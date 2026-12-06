@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../management-preview.mjs';
+const call=(path,method='GET')=>worker.fetch(new Request('https://preview.example'+path,{method}));
+for(const path of ['/','/dashboard','/manager'])test('read-only page '+path,async()=>{const r=call(path);assert.equal(r.status,200);assert.match(await r.text(),/隔离预览/);assert.equal(r.headers.get('cache-control'),'no-store');});
+test('health does not enable operations',async()=>{const r=call('/health');assert.deepEqual(await r.json(),{mode:'management_preview',read_only:true,payment_enabled:false,order_sync_enabled:false,account_management_enabled:false});});
+for(const path of ['/checkout','/init-checkout','/webhook/test','/admin/config','/admin/auth/login','/internal/sandbox-payment-audit','/proxy/sandbox-receipt','/a/checkouts','/dashboard?signature=test'])test('deny GET '+path,()=>assert.equal(call(path).status,404));
+for(const method of ['POST','PUT','PATCH','DELETE','OPTIONS','HEAD'])test('deny '+method,()=>assert.equal(call('/dashboard',method).status,405));
+test('no queue or scheduled handlers',()=>assert.deepEqual(Object.keys(worker),['fetch']));
+test('no outgoing connections allowed by CSP',()=>assert.match(call('/dashboard').headers.get('content-security-policy'),/default-src 'none'/));

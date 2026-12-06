@@ -1,3 +1,12 @@
+async function quoteFetch(requestFetch,url,options){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),15000);
+  try{
+    const response=await requestFetch(url,{...options,signal:controller.signal});
+    const body=await response.text();
+    return {ok:response.ok,status:response.status,json:async()=>JSON.parse(body)};
+  }finally{clearTimeout(timer);}
+}
 import {snapshotShopifyCartLinePrices} from './shopify-line-price-snapshot.js';
 // Shopify Storefront Cart quotes for V26 (no Whop charge, no Shopify order).
 // Uses each store's own Storefront token. Never trust browser-supplied totals.
@@ -69,8 +78,8 @@ function checkAddress(form) {
   };
 }
 async function storefront(store, query, variables, requestFetch = fetch) {
-  const response=await requestFetch('https://'+store.domain+'/api/2026-10/graphql.json',{
-    method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),
+  const response=await quoteFetch(requestFetch,'https://'+store.domain+'/api/2026-10/graphql.json',{
+    method:'POST',redirect:'manual',
     headers:{
       'Content-Type':'application/json',
       ...(typeof store.storefront_access_token==='string' && store.storefront_access_token
@@ -111,6 +120,44 @@ function linesMatch(cart,expected) {
   }
   return left.size===right.size && [...left].every(([id,n])=>right.get(id)===n);
 }
+// Regional wallet quote: only real redacted address fields are sent to Shopify.
+ // This is an estimate, never a checkout intent or a payable quote.
+export async function v26WalletRegionalQuote(store,cart,form,requestFetch=fetch){
+  const country=field(form?.country,2).toUpperCase();
+  const city=field(form?.city,100),provinceCode=field(form?.state,3).toUpperCase(),zip=field(form?.postal_code,15);
+  if(country!=='US'||!city||! /^[A-Z]{2}$/.test(provinceCode)||! /^\d{5}(?:-\d{4})?$/.test(zip))
+    throw Error('WALLET_REGION_INCOMPLETE');
+  const input={lines:cart.items.map(item=>({merchandiseId:'gid://shopify/ProductVariant/'+item.variantId,quantity:item.quantity})),
+    discountCodes:[],buyerIdentity:{countryCode:'US'},
+    delivery:{addresses:[{address:{deliveryAddress:{city,provinceCode,zip,countryCode:'US'}},selected:true,oneTimeUse:true}]}};
+  let quoted=parseCartResult(await storefront(store,CART_CREATE,{input},requestFetch),'cartCreate');
+  if(!linesMatch(quoted,cart))throw Error('WALLET_CART_CHANGED');
+  const groups=quoted.deliveryGroups.edges.map(e=>e.node);
+  // Until multi-shipment combinations are mapped, refuse ambiguous choices.
+  if(groups.length!==1||!Array.isArray(groups[0].deliveryOptions)||!groups[0].deliveryOptions.length)
+    throw Error('WALLET_SHIPPING_UNAVAILABLE');
+  const group=groups[0];
+  const options=group.deliveryOptions.map(o=>({id:String(o.handle||''),label:String(o.title||o.handle||''),amount:moneyUSD(o.estimatedCost)}));
+  if(options.length>50||options.some(o=>!o.id||o.id.length>512||!o.label)||new Set(options.map(o=>o.id)).size!==options.length)
+    throw Error('WALLET_SHIPPING_OPTIONS_INVALID');
+  const wanted=field(form?.shipping_option,512);
+  const selected=wanted?options.find(o=>o.id===wanted):options[0];
+  if(!selected)throw Error('WALLET_SHIPPING_OPTION_UNAVAILABLE');
+  if(group.selectedDeliveryOption?.handle!==selected.id){
+    quoted=parseCartResult(await storefront(store,SHIPPING_SELECT,{cartId:quoted.id,selectedDeliveryOptions:[{deliveryGroupId:group.id,deliveryOptionHandle:selected.id}]},requestFetch),'cartSelectedDeliveryOptionsUpdate');
+  }
+  if(!linesMatch(quoted,cart)||quoted.deliveryGroups.edges.length!==1||
+    quoted.deliveryGroups.edges[0].node.selectedDeliveryOption?.handle!==selected.id)
+    throw Error('WALLET_SHIPPING_SELECTION_UNVERIFIED');
+  const current=quoted.deliveryGroups.edges[0].node.deliveryOptions;
+  if(!Array.isArray(current)||!current.some(o=>o.handle===selected.id&&moneyUSD(o.estimatedCost)===selected.amount))
+    throw Error('WALLET_SHIPPING_PRICE_CHANGED');
+  const total=moneyUSD(quoted.cost?.totalAmount);
+  if(total<1)throw Error('WALLET_AMOUNT_INVALID');
+  return {ok:true,currency:'USD',total_cents:total,shipping_options:options,
+    selected_shipping_option:selected.id,total_estimated:true,payment_reconciliation_ready:false,payment_enabled:false};
+}
+
 export async function v26ShopifyQuote(store,cart,form,requestFetch=fetch) {
   const identity=checkAddress(form);
   const promo=field(form.discountCode,100);

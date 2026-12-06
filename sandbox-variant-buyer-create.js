@@ -63,6 +63,12 @@ async function ensureBuyerPlan({env,storeId,store,profile,intentId,quoteProof},f
       if(!/^plan_[A-Za-z0-9]+$/.test(String(record.variant_id||''))||
          record.variant_amount_cents!==record.total_cents)
         return deny(409,'BUYER_SAVED_PLAN_INVALID');
+      if(production&&(profile.template_product_id||profile.template_plan_id)){
+        if(!Number.isSafeInteger(record.expires_at)||record.expires_at<=nowSeconds)
+          return deny(409,'BUYER_QUOTED_INTENT_EXPIRED');
+        stage='variant_create';
+        return createProductionCartVariant({env,storeId,store,profile,intentId},fetcher);
+      }
       return {ok:true,status:200,reused:true,
         intent_id:intentId,variant_id:record.variant_id,
         amount_cents:record.total_cents,currency:'USD',

@@ -45,7 +45,7 @@ async function getWhop(profile,type,id,fetcher,environment){
   return response.json();
 }
 async function admitCheckoutVariantReceipt(
-  {env={},storeId,store,profile,intentId,paymentId,diagnosticOnly=false},fetcher,environment
+  {env={},storeId,store,profile,intentId,paymentId,diagnosticOnly=false,expectedPaymentChannel=null},fetcher,environment
 ){
   const production=environment==='production';
   const reject=(status,reason,extra={})=>denied(status,reason,{sandbox:!production,...extra});
@@ -70,6 +70,8 @@ async function admitCheckoutVariantReceipt(
        !/^[a-f0-9]{64}$/.test(String(record.quote_hash||''))||
        intentId!=='ci_'+record.quote_hash.slice(0,56))
       return reject(409,'SHOPIFY_INTENT_IDENTITY_MISMATCH');
+    if(expectedPaymentChannel!==null&&(environment!=='production'||expectedPaymentChannel!=='whop_express'||record.payment_channel!==expectedPaymentChannel))
+      return reject(409,'PAYMENT_CHANNEL_MISMATCH');
     if(['variant_payment_verified','order_created'].includes(record.state)){
       const same=record.payment_id===paymentId&&
         record.variant_amount_cents===record.total_cents&&
@@ -85,7 +87,8 @@ async function admitCheckoutVariantReceipt(
           safe_to_create_order:false}:
         reject(409,'DIFFERENT_OR_INVALID_PAYMENT_ALREADY_RECORDED');
     }
-    if(production?record.state!=='payment_confirmation_submitted':!['variant_created','payment_confirmation_submitted'].includes(record.state))
+    const expressClaim=production&&record.state==='express_checkout_claimed'&&record.payment_channel==='whop_express';
+    if(production?(!expressClaim&&record.state!=='payment_confirmation_submitted'):!['variant_created','payment_confirmation_submitted'].includes(record.state))
       return reject(409,'SHOPIFY_INTENT_LOCKED_OR_ALREADY_USED',{state:record.state});
     // A confirmed token payment already recorded its provider reference.
     // Do not allow a webhook or browser callback to substitute another pay_.

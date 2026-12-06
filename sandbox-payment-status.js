@@ -130,6 +130,7 @@ async function readCheckoutPaymentStatus({env,storeId,store,profile,intentId,quo
       r.items.map(x=>({variant_id:String(x.variantId),quantity:x.quantity})):null;
     return {ok:true,status:200,read_only:true,sandbox:!production,intent_id:intentId,
       amount_cents:r.total_cents,currency:'USD',payment_verified:paid||providerPaid,
+      ...(production&&r.payment_channel==='whop_express'?{payment_channel:'whop_express'}:{}),
       shopify_order_created:created,
       state:created?'order_created':(paid||providerPaid)?'payment_verified':
         failure?'payment_failed':r.payment_failure_reason?'review_required':'pending',

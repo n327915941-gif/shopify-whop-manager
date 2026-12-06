@@ -1,0 +1,5 @@
+# Standalone status-only preview; never use the transaction Worker's config.
+name = "whop-management-preview"
+main = "management-preview.mjs"
+compatibility_date = "2026-11-25"
+workers_dev = true

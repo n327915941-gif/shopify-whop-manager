@@ -6,6 +6,12 @@ on:
       - 'admin-v27.js'
       - 'tests/v27-admin-browser.mjs'
       - '.github/workflows/dashboard-copy-controls.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'admin-v27.js'
+      - 'tests/v27-admin-browser.mjs'
+      - '.github/workflows/dashboard-copy-controls.yml'
   workflow_dispatch:
 permissions:
   contents: read

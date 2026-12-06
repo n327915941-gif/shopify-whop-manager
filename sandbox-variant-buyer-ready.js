@@ -1,6 +1,8 @@
 import {checkoutEnvironment,checkoutReleaseState,whopApiBase} from './checkout-environment.js';
 import {validateSandboxOrderFinancialSnapshot} from './sandbox-order-financial-snapshot.js';
 import {verifySandboxBuyerQuoteProof} from './sandbox-buyer-quote-proof.js';
+import {normalizeTemplatePaymentPolicy,readProductionTemplatePolicy} from './sandbox-variant-create.js';
+import {selectedExpressMethods} from './production-express-policy.js';
 // Read-only gate before exposing a payable Sandbox plan to the buyer.
 // Requires a signed Shopify App Proxy caller, same buyer and cart fingerprint,
 // non-expired quote, and fresh Whop Variant readback. Never creates a charge.
@@ -170,11 +172,26 @@ async function inspectBuyerPlanReadiness({env,storeId,store,profile,intentId,car
       variant?.unlimited_stock===false&&variant?.stock===1&&
       metadata&&Object.entries(expected).every(([k,v])=>metadata[k]===v);
     if(!valid)return deny('SANDBOX_PLAN_ACCOUNT_AMOUNT_OR_METADATA_MISMATCH');
+    // Only expose the actual dynamically priced Plan's independently read policy.
+    // Missing/malformed policy never turns on the wallet UI.
+    let walletPolicy;
+    if(production){
+      try{
+        const configuration=normalizeTemplatePaymentPolicy(variant.payment_method_configuration);
+        const template=await readProductionTemplatePolicy(profile,fetcher);
+        if(template.configured&&JSON.stringify(configuration)!==JSON.stringify(template.policy))
+          return deny('PRODUCTION_TEMPLATE_CHANGED_REQUOTE_REQUIRED');
+        walletPolicy={verified:true,configuration,express_methods:template.configured?selectedExpressMethods(template.policy):[]};
+      }catch{
+        if(profile.template_plan_id||profile.template_product_id)return deny('PRODUCTION_TEMPLATE_PAYMENT_POLICY_UNVERIFIED');
+      }
+    }
     return {ok:true,read_only:true,sandbox:!production,
       intent_id:intentId,plan_id:record.variant_id,
       amount_cents:record.total_cents,currency:'USD',
       buyer_fingerprint_verified:true,cart_fingerprint_verified:true,
       whop_variant_readback_verified:true,
+      ...(walletPolicy?{wallet_policy:walletPolicy}:{}),
       payment_attempted:false,shopify_order_created:false,
       automatic_order_sync:false,
       next_requirement:production?'BUYER_EXPLICIT_PRODUCTION_PAYMENT_ONLY':'BUYER_EXPLICIT_SANDBOX_PAYMENT_ONLY'};

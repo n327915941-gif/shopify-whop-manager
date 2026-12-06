@@ -8,6 +8,8 @@ permissions:
   contents: read
 jobs:
   verify:
+    # Legacy instance-specific operation: never run in a cloned repository without adaptation.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

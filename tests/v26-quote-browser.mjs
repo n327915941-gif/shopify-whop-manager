@@ -11,7 +11,7 @@ globalThis.crypto ??= webcrypto;
 const enc=new TextEncoder();
 const store={domain:'test-store.myshopify.com',client_id:'client1',client_secret:'secret1',whop_profile:'whop_01',enabled:true,whop_embed_test_enabled:true};
 const whop={account_id:'biz_Test123',product_id:'prod_Test123',api_key:'testKey',webhook_secret:'testHook',enabled:true,sandbox:true};
-const env={SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:whop}),ADMIN_TOKEN:'long-enough-admin-token-at-least-32-chars'};
+const env={SHOPIFY_STORES:JSON.stringify({store_01:store}),WHOP_ACCOUNTS:JSON.stringify({whop_01:whop}),ADMIN_TOKEN:'long-enough-admin-token-at-least-32-chars',WHOP_PAYMENT_COMPONENT_ORIGIN:'https://payment.example.com'};
 const variant='gid://shopify/ProductVariant/123456789';
 
 globalThis.fetch=async (url,options={})=>{
