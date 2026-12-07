@@ -1,4 +1,4 @@
-name: V100 Whop Sandbox Embedded Payment
+name: V100 Production-only Checkout Regression
 on:
   pull_request:
     paths:
@@ -6,12 +6,12 @@ on:
       - 'v26-client.js'
       - 'v27-secrets.js'
       - 'admin-v27.js'
-      - 'tests/v100-whop-sandbox.mjs'
+      - 'tests/v26-smoke.mjs'
       - '.github/workflows/v100-whop-sandbox.yml'
 permissions:
   contents: read
 jobs:
-  sandbox:
+  checkout:
     runs-on: ubuntu-latest
     timeout-minutes: 9
     steps:
@@ -22,6 +22,5 @@ jobs:
       - run: node --check worker.js
       - run: node --check v26-client.js
       - run: node --check admin-v27.js
-      - run: node tests/v100-whop-sandbox.mjs
       - run: node tests/v26-smoke.mjs
       - run: node tests/v27-smoke.mjs
