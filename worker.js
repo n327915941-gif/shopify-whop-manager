@@ -2881,20 +2881,6 @@ export default {
             payment_enabled:false,automatic_order_sync:false});
         }
         let result=await v26ShopifyQuote(store,cart,body);
-        // A Storefront cart can remain estimated even after shipping selection.
-        // Only genuine Whop sandbox profiles may try an independent Shopify Admin
-        // draft calculation. A scope failure or mismatch MUST NOT enable payment.
-        const sandboxProfile=cfg.whops[store.whop_profile];
-        if((result.total_estimated===true || result.requires_admin_tax_calculation===true || (result.tax_cents>0 && !result.tax_line_snapshot)) && result.shipping_complete===true &&
-           store.whop_embed_test_enabled===true && sandboxProfile?.sandbox===true) {
-          try {
-            result=await v103DraftQuote(store,cart,body,result);
-          } catch(error) {
-            const code=String(error.message||'DRAFT_CALCULATION_UNAVAILABLE');
-            result.quote_blockers=[...new Set([...(result.quote_blockers||[]),code])];
-            result.draft_quote_status=code;
-          }
-        }
         // Explicit prepare action persists an exact Shopify-verified quote.
         // No Whop payment config is created and no Shopify order is written.
         // Never trust a browser-provided amount: only the server quote above.
