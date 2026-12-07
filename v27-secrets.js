@@ -165,6 +165,9 @@ export async function updateCredential(env,body,requestFetch=fetch) {
     Object.keys(patch).some(k=>!FIELDS[kind].includes(k)))
     return {ok:false,status:400,result:{error:'Invalid credential patch or confirmation'}};
   const existing=JSON.parse(env[SAFE_KIND[kind]]);
+  // Sandbox is retired. Never convert a historical sandbox account in place.
+  if(kind==='whop'&&(patch.sandbox===true||existing[id]?.sandbox===true||(body?.create===true&&patch.sandbox!==false)))
+    return {ok:false,status:409,result:{error:'Sandbox accounts are retired; delete the old account and create a separate production account'}};
   if(body?.create===true && Object.hasOwn(existing,id))
     return {ok:false,status:409,result:{error:'Profile ID already exists; use field update instead'}};
   if(body?.create===true) {
