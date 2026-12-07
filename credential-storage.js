@@ -64,11 +64,40 @@ export async function writeCredentialSnapshot(env,expectedRevision,value) {
   return {ok:result.meta.changes===1,revision};
 }
 
+// Archive the original encrypted row before retiring explicitly tagged sandbox accounts.
+// A revision guard on both statements prevents stale inventory writes during rollout.
+async function retireSandboxAccounts(env,snapshot) {
+  const retired=new Set(Object.entries(snapshot.value.whop).filter(([,w])=>w.sandbox===true).map(([id])=>id));
+  if(!retired.size)return snapshot;
+  const value=structuredClone(snapshot.value);
+  for(const id of retired)delete value.whop[id];
+  for(const store of Object.values(value.shopify)){
+    if(!retired.has(store.whop_profile))continue;
+    Object.assign(store,{whop_profile:'',enabled:false,enable_order_import:false,enable_webhook_order_sync:false,whop_embed_test_enabled:false});
+    delete store.whop_embed_test_plan_id;
+    delete store.whop_token_payment_enabled;
+    delete store.whop_sandbox_order_write_enabled;
+  }
+  const revision=snapshot.revision+1;
+  const [nonce,ciphertext]=await seal(env,value,revision);
+  const db=env.MANAGER_DB;
+  const results=await db.batch([
+    db.prepare('CREATE TABLE IF NOT EXISTS manager_retired_snapshot (revision INTEGER PRIMARY KEY, nonce TEXT NOT NULL, ciphertext TEXT NOT NULL)'),
+    db.prepare('INSERT INTO manager_retired_snapshot SELECT revision,nonce,ciphertext FROM manager_credentials WHERE id=1 AND revision=?').bind(snapshot.revision),
+    db.prepare('UPDATE manager_credentials SET revision=?,nonce=?,ciphertext=? WHERE id=1 AND revision=?').bind(revision,nonce,ciphertext,snapshot.revision)
+  ]);
+  if(results[2].meta.changes===1)return {revision,value};
+  const current=await readCredentialSnapshot(env);
+  if(!current||Object.values(current.value.whop).some(w=>w.sandbox===true))throw Error('Account migration changed concurrently; retry');
+  return current;
+}
+
 // Activation is explicit. Before activation the legacy environment remains authoritative.
 export async function credentialEnvironment(env) {
   if(env.MANAGER_STORAGE_MODE!=='d1') return env;
-  const snapshot=await readCredentialSnapshot(env);
+  let snapshot=await readCredentialSnapshot(env);
   if(!snapshot) throw new Error('Manager migration not initialized');
+  if(env.WORKER_BASE_URL==='https://583358.xyz')snapshot=await retireSandboxAccounts(env,snapshot);
   return Object.assign(Object.create(env),{
     SHOPIFY_STORES:JSON.stringify(snapshot.value.shopify),
     WHOP_ACCOUNTS:JSON.stringify(snapshot.value.whop),

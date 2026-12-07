@@ -1,6 +1,5 @@
 
 {% if block.settings.enabled %}
-  {% if block.settings.checkout_preview %}
     {% comment %}
       V26 testing: keep Shopify's cart drawer and primary checkout button,
       but hide accelerated checkout buttons within the cart UI only.
@@ -88,14 +87,12 @@
         display: none !important;
       }
     </style>
-  {% endif %}
   <div
     id="storefront-manager-{{ block.id }}"
     data-storefront-manager
     data-shop="{{ shop.permanent_domain | escape }}"
     data-version="26.3.3"
     data-debug="{{ block.settings.debug }}"
-    data-checkout-preview="{{ block.settings.checkout_preview }}"
     hidden
   ></div>
   <div
@@ -124,12 +121,6 @@
       "id": "enabled",
       "label": "Enable Storefront Manager",
       "default": true
-    },
-    {
-      "type": "checkbox",
-      "id": "checkout_preview",
-      "label": "Enable sandbox checkout testing (no real payments)",
-      "default": false
     },
     {
       "type": "checkbox",

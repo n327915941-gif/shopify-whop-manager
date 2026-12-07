@@ -4,11 +4,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { initializeCredentialSnapshot, readCredentialSnapshot, writeCredentialSnapshot, credentialEnvironment, persistCredentialInventory } from '../credential-storage.js';
 
 const db = new DatabaseSync(':memory:');
-const binding = {prepare(sql) {
-  const statement = db.prepare(sql);
+const binding = {async batch(statements) {
+  db.exec('BEGIN');
+  try{const result=[];for(const s of statements)result.push(await s.run());db.exec('COMMIT');return result;}
+  catch(e){db.exec('ROLLBACK');throw e;}
+},prepare(sql) {
   const wrap = args => ({
-    async first() { return statement.get(...args) ?? null; },
-    async run() { return {meta:{changes:Number(statement.run(...args).changes)}}; }
+    async first() { return db.prepare(sql).get(...args) ?? null; },
+    async run() { return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}; }
   });
   return {...wrap([]),bind:(...args)=>wrap(args)};
 }};
@@ -51,6 +54,21 @@ try {
   const whop={account_id:'biz_Test',product_id:'prod_Test',api_key:'fixture-key',webhook_secret:'fixture-hook',sandbox:false,enabled:false};
   const associationEnv={...env,ADMIN_TOKEN:'fixture-admin',MANAGER_STORAGE_MODE:'d1',SHOPIFY_STORES:JSON.stringify({store_a:store}),WHOP_ACCOUNTS:JSON.stringify({whop_a:{...whop,enabled:true},whop_b:whop})};
   await initializeCredentialSnapshot(associationEnv);
+  const initial=await readCredentialSnapshot(associationEnv);
+  const mixed=structuredClone(initial.value);
+  mixed.whop.retired={...whop,sandbox:true};
+  mixed.shopify.old_store={...store,domain:'other.myshopify.com',whop_profile:'retired',enabled:true};
+  await writeCredentialSnapshot(associationEnv,initial.revision,mixed);
+  const oldRow=db.prepare('SELECT revision,nonce,ciphertext FROM manager_credentials').get();
+  const legacy={...associationEnv,WORKER_BASE_URL:'https://583358.xyz'};
+  const migratedEnv=await credentialEnvironment(legacy);
+  assert.equal(JSON.parse(migratedEnv.WHOP_ACCOUNTS).retired,undefined);
+  const cleaned=JSON.parse(migratedEnv.SHOPIFY_STORES);
+  assert.equal(cleaned.old_store.enabled,false);
+  assert.equal(cleaned.old_store.whop_profile,'');
+  assert.deepEqual(cleaned.store_a,store);
+  assert.deepEqual(db.prepare('SELECT revision,nonce,ciphertext FROM manager_retired_snapshot').get(),oldRow);
+  assert.equal((await credentialEnvironment(legacy)).MANAGER_CREDENTIAL_REVISION,migratedEnv.MANAGER_CREDENTIAL_REVISION);
   const before=await credentialEnvironment(associationEnv);
   const noNetwork=async()=>{throw Error('Unexpected external request');};
   const result=await updateCredential(before,{kind:'shopify',id:'store_a',confirm:'store_a',patch:{whop_profile:'whop_b'}},noNetwork);

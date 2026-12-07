@@ -28,8 +28,8 @@ function simulation({requested=true,ready=true,cartOk=true,production=false,qa=f
     Element:E,HTMLAnchorElement:class{},HTMLFormElement:class{},MutationObserver:class{observe(){}},
     sessionStorage:{getItem:()=>{if(storageBlocked)throw Error('blocked');return merchant?ticket:null;},setItem(){if(storageBlocked)throw Error('blocked');},removeItem(){}},history:{replaceState(){}},
     requestAnimationFrame:f=>f(),CustomEvent:class{},AbortSignal,TextEncoder,btoa}));
-  const click=()=>{
-    const button={name:'checkout',closest:()=>button};
+  const click=(text='')=>{
+    const button={textContent:text,name:text?'':'checkout',closest:()=>button};
     const event={target:button,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;}};
     for(const handler of handlers.click||[])handler(event);
     return event;
@@ -38,15 +38,15 @@ function simulation({requested=true,ready=true,cartOk=true,production=false,qa=f
     proxy_verified:true,shop:'test.myshopify.com',sandbox_checkout_ready:ready,whop_binding_enabled:true,checkout_environment:production?'production':'sandbox',production_checkout_navigation_ready:production&&productionNavigation,production_checkout_enabled:false})});
   return {click,finish,navigations,notices,requests,restore:()=>{for(const f of handlers.pageshow||[])f({persisted:true});}};
 }
-const early=simulation();
-assert.equal(early.click().prevented,true,'quick click waits for readiness');
+const early=simulation({production:true});
+assert.equal(early.click('CHECK OUT NOW').prevented,true,'quick click waits for readiness');
 assert.equal(early.click().prevented,true,'repeat click cannot escape into native checkout');
 assert.deepEqual(early.navigations,[]);
 early.finish();await flush();await flush();
 assert.equal(early.navigations.length,1);
 assert.match(early.navigations[0],/^\/a\/checkouts\/proxy\/checkout\?data=/);
 assert.equal(early.requests.filter(x=>x==='/cart.js').length,1);
-for(const opts of [{ready:false},{cartOk:false}]){
+for(const opts of [{ready:false},{production:true,cartOk:false}]){
   const x=simulation(opts);assert.equal(x.click().prevented,true);x.finish();await flush();await flush();
   assert.equal(x.navigations.length,0,'no silent redirect to native checkout');
   assert.equal(x.notices.length,1);
@@ -54,7 +54,7 @@ for(const opts of [{ready:false},{cartOk:false}]){
 }
 const disabled=simulation({requested:false});disabled.finish();await flush();
 assert.equal(disabled.click().prevented,true,'enabled embed blocks native checkout when Sandbox is unavailable');await flush();assert.equal(disabled.navigations.length,0);
-console.log('PASS sandbox storefront: immediate click, single navigation, signed readiness, explicit failure, disabled Sandbox');
+console.log('PASS production storefront: immediate click, single navigation, signed readiness, explicit failure, disabled Sandbox');
 
 for(const qa of [false,true]){
  const x=simulation({requested:false,ready:false,production:true,qa});

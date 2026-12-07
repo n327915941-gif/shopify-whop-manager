@@ -10,9 +10,7 @@ keep_vars = true
 WORKER_BASE_URL = "https://583358.xyz"
 WHOP_PAYMENT_COMPONENT_ORIGIN = "https://pay.583358.xyz"
 GITHUB_REPOSITORY = "n327915941-gif/shopify-whop-manager"
-WHOP_AUTO_ORDER_SYNC_ENABLED = "false"
-WHOP_PRODUCTION_ORDER_WRITE_ENABLED = "false"
-WHOP_PRODUCTION_EXPRESS_ENABLED = "false"
+# Runtime merchant settings are preserved by keep_vars; absent gates remain disabled.
 MANAGER_TOTP_STORAGE_REQUIRED = "true"
 MANAGER_STORAGE_MODE = "d1"
 

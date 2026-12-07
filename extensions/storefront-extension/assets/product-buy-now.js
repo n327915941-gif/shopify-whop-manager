@@ -66,7 +66,7 @@
   function ready(){
     const config=window.StorefrontManager;
     return config?.connection==='verified'&&config.checkoutPreviewReady===true&&
-      config.merchantPreviewReady!==true&&['production','sandbox'].includes(config.checkoutEnvironment);
+      config.merchantPreviewReady!==true&&config.checkoutEnvironment==='production';
   }
   async function awaitReady(){
     if(ready())return true;

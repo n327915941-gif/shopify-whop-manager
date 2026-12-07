@@ -44,16 +44,16 @@ const mock=async(_url,options)=>{
 const add=async(kind,id,patch,create=true)=>updateCredential(env,{
  kind,id,confirm:id,create,patch
 },mock);
-let r=await add('whop','whop_sandbox_02',{
- name:'Whop Sandbox',note:'Testing Shopify A',account_id:'biz_New',
+let r=await add('whop','whop_production_02',{
+ name:'Whop Production',note:'Testing Shopify A',account_id:'biz_New',
  product_id:'prod_New',api_key:'newSecretKey',webhook_secret:'newSecretHook',
- sandbox:true,enabled:false
+ sandbox:false,enabled:false
 });
 assert.equal(r.status,200);
 assert.equal(saved.whop_01.api_key,'secretOldKey');
-assert.equal(saved.whop_sandbox_02.note,'Testing Shopify A');
-assert.equal(saved.whop_sandbox_02.sandbox,true);
-assert.equal(saved.whop_sandbox_02.enabled,false);
+assert.equal(saved.whop_production_02.note,'Testing Shopify A');
+assert.equal(saved.whop_production_02.sandbox,false);
+assert.equal(saved.whop_production_02.enabled,false);
 r=await add('whop','whop_01',{name:'Would Overwrite',enabled:false,
  sandbox:true,account_id:'biz_Other',product_id:'prod_Other',
  api_key:'bad',webhook_secret:'bad'});
