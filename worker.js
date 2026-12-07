@@ -4385,6 +4385,8 @@ export default {
         whop_payment_detail_read_status:paymentDetail.status,whop_payment_charge_verified:false,
         technical_blockers:blockers,formal_payment_authorization:'not_verified',
         production_release_configured:checkoutReleaseState(profile,store,env).production_release_configured===true,
+          production_release_requested:checkoutReleaseState(profile,store,env).production_release_requested===true,
+          production_release_blockers:checkoutReleaseState(profile,store,env).production_release_blockers,
         production_queue_configured:typeof env.WHOP_ORDER_QUEUE?.send==='function',
         production_checkout_enabled:productionPaymentReleaseReady(store,profile,env),payment_attempted:false,order_created:false});
     }
@@ -4419,6 +4421,8 @@ export default {
             env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&s.whop_sandbox_order_write_enabled===true,
           production_checkout_enabled:productionPaymentReleaseReady(s,account,env),
           production_release_configured:checkoutReleaseState(account,s,env).production_release_configured===true,
+          production_release_requested:checkoutReleaseState(account,s,env).production_release_requested===true,
+          production_release_blockers:checkoutReleaseState(account,s,env).production_release_blockers,
           production_release_editable:credentialWriteReady(env),
           production_express_enabled:s.production_express_enabled!==false,
           production_express_global_enabled:env.WHOP_PRODUCTION_EXPRESS_ENABLED==='true',
