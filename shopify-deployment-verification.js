@@ -23,7 +23,7 @@ export async function sealGitHubSecret(value,key,ephemeral=crypto.getRandomValue
 export async function shopifyVerification({env={},store,id,body,requestFetch=fetch}={}){
   const fail=(reason,stage,http=null,extra={})=>({status:502,result:{ok:false,reason,stage,provider_http_status:http,...extra}});
   const repository=String(env.GITHUB_REPOSITORY||'').trim().toLowerCase();
-  if(repository!=='propensityvchristie6027-ux/shopify-whop-manager')return {status:503,result:{ok:false,reason:'INDEPENDENT_GITHUB_REPOSITORY_INVALID',authorization_verified:false,publication_verified:false,secret_written:false}};
+  if(repository!=='n327915941-gif/shopify-whop-manager')return {status:503,result:{ok:false,reason:'INDEPENDENT_GITHUB_REPOSITORY_INVALID',authorization_verified:false,publication_verified:false,secret_written:false}};
   const BASE='https://api.github.com/repos/'+repository;
   const app=String(store?.client_id||'');
   if(!/^[A-Za-z0-9_-]{16,128}$/.test(app)||app===originalApp)return {status:400,result:{ok:false,reason:'ISOLATED_APP_REQUIRED'}};
@@ -45,7 +45,7 @@ export async function shopifyVerification({env={},store,id,body,requestFetch=fet
     const list=await call(WF+'/runs?per_page=100');
     if(!list.ok)return fail(list.reason||'GITHUB_RUN_LOOKUP_FAILED','status',list.http);
     const runs=Array.isArray(list.data?.workflow_runs)?list.data.workflow_runs:[];
-    const run=runs.find(x=>x.display_title==='Shopify '+mode+' '+request&&x.event==='workflow_dispatch'&&x.head_branch==='main');
+    const run=runs.find(x=>x.display_title==='Shopify '+mode+' '+request&&x.event==='workflow_dispatch'&&x.head_branch==='deploy/legacy-manager-backup');
     if(!run)return {status:200,result:{ok:true,state:'pending',request_id:request,lookup_count:runs.length,authorization_verified:false,publication_verified:false}};
     if(run.status!=='completed')return {status:200,result:{ok:true,state:'running',run_id:run.id,request_id:request,authorization_verified:false,publication_verified:false}};
     // The unique temporary repository secret is no longer needed by this completed run.
@@ -60,7 +60,7 @@ export async function shopifyVerification({env={},store,id,body,requestFetch=fet
   let sealed;try{sealed=await sealGitHubSecret(credential,key.data.key);}catch{return fail('GITHUB_SEAL_FAILED','encryption');}
   const saved=await call('/actions/secrets/'+secretName,'PUT',{encrypted_value:sealed,key_id:key.data.key_id});
   if(!saved.ok)return fail(saved.reason||'GITHUB_SECRET_WRITE_FAILED','secret_write',saved.http,{request_id:request,ticket});
-  const dispatch=await call(WF+'/dispatches','POST',{ref:'main',inputs:{client_id:app,request_id:request,mode}});
+  const dispatch=await call(WF+'/dispatches','POST',{ref:'deploy/legacy-manager-backup',inputs:{client_id:app,request_id:request,mode}});
   if(!dispatch.ok){
     if([400,401,403,404,422].includes(dispatch.http)){const removed=await call('/actions/secrets/'+secretName,'DELETE');return fail('GITHUB_DISPATCH_REJECTED','dispatch',dispatch.http,{cleanup_confirmed:removed.ok||removed.http===404,request_id:request,ticket});}
     return fail(dispatch.reason||'GITHUB_DISPATCH_UNCONFIRMED','dispatch',dispatch.http,{secret_written:true,request_id:request,ticket});
