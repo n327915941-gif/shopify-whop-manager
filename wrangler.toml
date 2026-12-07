@@ -43,7 +43,7 @@ simple = { limit = 5, period = 60 }
 [[d1_databases]]
 binding = "MANAGER_DB"
 database_name = "whop-to-shopify-backup-db"
-database_id = "REPLACE_WITH_BACKUP_D1_DATABASE_ID"
+database_id = "2bb4f757-1d41-4696-ae03-71be92b0a6bf"
 
 # Read-only component health checks; customer checkout retains its public origin.
 [[services]]
