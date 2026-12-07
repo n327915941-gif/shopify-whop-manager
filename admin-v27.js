@@ -774,7 +774,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
    client_id:['Shopify 应用 Client ID','Shopify 应用的客户端 ID，用于 API 身份验证。'],
    client_secret:['Shopify 应用 Client Secret','Shopify 应用的私密密钥，用于获取 Admin API 访问令牌。'],
    storefront_access_token:['Storefront API 访问令牌','用于需要 Storefront API 的前台商品、购物车等接口；是否必填取决于所用流程。'],
-   whop_profile:['关联 Whop 收款账户','选择当前店铺使用的 Whop 账户。正式或沙盒环境根据所选账户的 sandbox 配置动态确定。'],
+   whop_profile:['关联 Whop 收款账户','选择当前店铺使用的正式 Whop 账户。'],
    enabled:['账户启用状态','true 表示启用，false 表示停用；不会单独开启付款。'],
    use_billing_as_shipping:['账单地址作为收货地址','允许在缺少收货地址时使用账单地址作为候选，仍需按流程确认。'],
    whop_embed_test_enabled:['沙盒结账入口开关','true 启用店铺的 Whop 沙盒结账入口；false 关闭。还需绑定沙盒账户并满足其他运行条件。'],
@@ -2515,9 +2515,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
         ' · 嵌入计划 '+(store.whop_embed_plan_bound?'已绑定':'未绑定')+
         ' · '+state;
        const envLine=document.createElement('p');
-       envLine.textContent='当前关联环境：'+(store.checkout_environment==='sandbox'?'Sandbox（测试）':store.checkout_environment==='production'?'正式账户':'未识别')+
-         ' · 沙盒付款 '+(store.sandbox_payment_configured?'配置就绪':'未启用')+
-         ' · 沙盒建单 '+(store.sandbox_order_configured?'配置就绪':'未启用');
+       envLine.textContent='当前关联环境：'+(store.checkout_environment==='production'?'正式账户':'未绑定有效正式账户');
        const gate=document.createElement('p');
        gate.textContent=store.production_checkout_enabled?'正式结账已启用':'正式结账尚未开放（不会自动启用）';
        const labels={PRODUCTION_PROFILE_REQUIRED:'需绑定独立正式 Whop 账户',PRODUCTION_PAYMENT_PATH_NOT_RELEASED:'正式付款链路待发布',PRODUCTION_PAYMENT_PERMISSION_NOT_VERIFIED:'正式收款权限待核验',PRODUCTION_ORDER_READBACK_NOT_VERIFIED:'正式订单独立回读待核验',MERCHANT_LIVE_ACCEPTANCE_REQUIRED:'需商户确认正式环境验收'};
