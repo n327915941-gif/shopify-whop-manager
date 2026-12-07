@@ -124,3 +124,31 @@ console.log('PASS read-only Cloudflare diagnostics: HTTP/transport/JSON distinct
    assert.equal(checkoutReleaseState(p,{...s,enabled:false},independentRelease).production_checkout_enabled,false);
  }
  console.log('PASS six distinct stores and merchant/product pairs: 36 cross-pair checks, wrong product/profile and environment rejected');
+
+// Reproduce a saved secondary-store request while the global gate is stopped.
+const stopped={...live,WHOP_PRODUCTION_ORDER_WRITE_ENABLED:'false'};
+const savedRegistry=JSON.parse(stopped.WHOP_PRODUCTION_RELEASES);
+savedRegistry[target.domain].enabled=true;
+savedRegistry[target.domain].merchant_attestation=true;
+savedRegistry[target.domain].approval_reference='previous-merchant-confirmation';
+stopped.WHOP_PRODUCTION_RELEASES=JSON.stringify(savedRegistry);
+const persist=async(url,options)=>{
+ if(options.method==='GET')return Response.json({success:true,result:{bindings:Object.entries(stopped).map(([name,text])=>({name,text,type:'plain_text'}))}});
+ for(const binding of JSON.parse(await options.body.get('settings').text()).bindings){
+   if(binding.type==='plain_text')stopped[binding.name]=binding.text;
+ }
+ return Response.json({success:true});
+};
+const reapply={store_id:'store_02',enabled:true,confirm:target.domain,reapply:true};
+assert.equal(checkoutReleaseState(profile,target,stopped).production_checkout_enabled,false);
+const refused=await configureProductionRelease({...env,...stopped},{store:target,profile:{...profile,product_id:'prod_Other'},body:reapply},()=>assert.fail('foreign mapping triggered a write'));
+assert.equal(refused.status,409);
+const restored=await configureProductionRelease({...env,...stopped},{store:target,profile,body:reapply},persist);
+assert.equal(restored.result.configuration_persistence_verified,true);
+assert.equal(checkoutReleaseState(profile,target,stopped).production_checkout_enabled,true);
+for(const other of [store,...additional.slice(1)])assert.equal(checkoutReleaseState(profile,other,stopped).production_checkout_enabled,false);
+const disableFirst=await configureProductionRelease({...env,...stopped},{store,profile,body:{enabled:false,confirm:store.domain,store_id:'store_01'}},persist);
+assert.equal(disableFirst.status,200);
+assert.equal(checkoutReleaseState(profile,target,stopped).production_checkout_enabled,true);
+assert.equal(checkoutReleaseState(profile,target,{...stopped,WHOP_PRODUCTION_ORDER_WRITE_ENABLED:'false'}).production_checkout_enabled,false);
+console.log('PASS saved secondary release restored alone, legacy disable isolated, global stop retained');

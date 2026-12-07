@@ -420,9 +420,22 @@ export async function configureProductionRelease(env,{store,profile,body},reques
   const deny=(status,error)=>({status,result:{ok:false,error,payment_attempted:false,order_created:false}});
   if(!releaseSettingsReady(env))return deny(503,'旧版 Cloudflare 账户或管理令牌未配置');
   if(!body||typeof body.enabled!=='boolean'||body.confirm!==store?.domain||
-     Object.keys(body).some(k=>!['store_id','enabled','confirm','approval_reference','merchant_attestation'].includes(k)))
+     Object.keys(body).some(k=>!['store_id','enabled','confirm','approval_reference','merchant_attestation','reapply'].includes(k)))
     return deny(400,'Explicit store confirmation required');
   if(!store||!profile||profile.sandbox!==false)return deny(409,'Explicit Production profile required');
+  let previous,registry;
+  try{
+    previous=JSON.parse(env.WHOP_PRODUCTION_RELEASE||'null');
+    registry=JSON.parse(env.WHOP_PRODUCTION_RELEASES||'{}');
+    if(!registry||typeof registry!=='object'||Array.isArray(registry))throw Error('Invalid registry');
+  }catch{return deny(409,'Invalid existing release configuration');}
+  const saved=previous?.shop===store.domain?previous:registry[store.domain];
+  if(body.reapply===true){
+    if(body.enabled!==true||saved?.enabled!==true||saved.shop!==store.domain||saved.profile!==store.whop_profile||
+       saved.account_id!==profile.account_id||saved.product_id!==profile.product_id||saved.merchant_attestation!==true)
+      return deny(409,'当前店铺关联与已保存的商户确认不匹配，请重新填写发布确认。');
+    body={...body,merchant_attestation:true,approval_reference:saved.approval_reference};
+  }
   if(body.enabled){
     const blockers=[];
     if(store.enabled!==true)blockers.push('Shopify 店铺未启用');
@@ -433,21 +446,25 @@ export async function configureProductionRelease(env,{store,profile,body},reques
     if(typeof body.approval_reference!=='string'||body.approval_reference.trim().length<8||body.approval_reference.trim().length>160||/[\r\n]/.test(body.approval_reference))blockers.push('授权参考编号格式不符合要求');
     if(blockers.length)return deny(409,'正式发布条件未满足：'+blockers.join('；'));
   }
-  let previous,registry;
-  try{
-    previous=JSON.parse(env.WHOP_PRODUCTION_RELEASE||'null');
-    registry=JSON.parse(env.WHOP_PRODUCTION_RELEASES||'{}');
-    if(!registry||typeof registry!=='object'||Array.isArray(registry))throw Error('Invalid registry');
-  }catch{return deny(409,'Invalid existing release configuration');}
   const next={enabled:body.enabled,shop:store.domain,profile:store.whop_profile,
     account_id:profile.account_id,product_id:profile.product_id,
     ...(body.enabled?{approval_reference:body.approval_reference.trim(),merchant_attestation:true}:{})};
-  // The existing legacy shop remains on its original binding. New shops never
-  // overwrite it or its global order-write flag.
   const useLegacy=previous?.shop===store.domain||(!previous?.shop&&!Object.keys(registry).length);
-  const desired=useLegacy?
-    {WHOP_PRODUCTION_RELEASE:JSON.stringify(next),WHOP_PRODUCTION_ORDER_WRITE_ENABLED:String(body.enabled)}:
-    {WHOP_PRODUCTION_RELEASES:JSON.stringify({...registry,[store.domain]:{...next,order_write_enabled:body.enabled}})};
+  const desired={};
+  const reopening=body.enabled&&env.WHOP_PRODUCTION_ORDER_WRITE_ENABLED!=='true';
+  if(reopening){
+    // Restore only the selected store. Preserve the stopped state of every peer,
+    // including legacy records created before per-store write gates existed.
+    desired.WHOP_PRODUCTION_ORDER_WRITE_ENABLED='true';
+    if(!useLegacy&&previous?.shop)desired.WHOP_PRODUCTION_RELEASE=JSON.stringify({...previous,order_write_enabled:false});
+    if(Object.keys(registry).length){
+      registry=Object.fromEntries(Object.entries(registry).map(([shop,r])=>[shop,{...r,order_write_enabled:false}]));
+      desired.WHOP_PRODUCTION_RELEASES=JSON.stringify(registry);
+    }
+  }
+  next.order_write_enabled=body.enabled;
+  if(useLegacy)desired.WHOP_PRODUCTION_RELEASE=JSON.stringify(next);
+  else desired.WHOP_PRODUCTION_RELEASES=JSON.stringify({...registry,[store.domain]:next});
   const lookup=await releaseSettingsRequest(env,'GET',requestFetch);
   if(!lookup.ok)return {status:lookup.status,result:lookup.result};
   const bindings=lookup.data.result?.bindings;

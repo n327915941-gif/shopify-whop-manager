@@ -26,13 +26,13 @@ export function checkoutReleaseState(profile,store,env={}){
     // Preserve the legacy shop's exact configuration and global gate.
     if(legacy?.shop===store?.domain){
       release=legacy;
-      writeEnabled=env.WHOP_PRODUCTION_ORDER_WRITE_ENABLED==='true';
+      writeEnabled=release?.order_write_enabled!==false;
     }else{
       const extra=JSON.parse(env.WHOP_PRODUCTION_RELEASES||'{}');
       if(!extra||typeof extra!=='object'||Array.isArray(extra))throw Error('Invalid release registry');
       if(store?.domain&&Object.hasOwn(extra,store.domain)){
         release=extra[store.domain];
-        writeEnabled=release?.order_write_enabled===true&&env.WHOP_PRODUCTION_ORDER_WRITE_ENABLED==='true';
+        writeEnabled=release?.order_write_enabled===true;
       }
     }
   }catch{}
@@ -40,7 +40,7 @@ export function checkoutReleaseState(profile,store,env={}){
     release?.enabled===true&&release.shop===store.domain&&release.account_id===profile.account_id&&
     release.product_id===profile.product_id&&release.profile===store.whop_profile&&
     typeof release.approval_reference==='string'&&release.approval_reference.trim().length>=8&&
-    writeEnabled;
+    writeEnabled&&env.WHOP_PRODUCTION_ORDER_WRITE_ENABLED==='true';
   return {environment,sandbox_ready:sandboxReady,production_checkout_enabled:productionReady,
     production_release_requested:release?.enabled===true&&release.shop===store?.domain,
     production_release_blockers:[...(environment!=='production'?['PRODUCTION_PROFILE_REQUIRED']:[]),...(profile?.enabled!==true?['WHOP_DISABLED']:[]),...(store?.enabled!==true?['STORE_DISABLED']:[]),...(release?.enabled!==true?['RELEASE_NOT_ENABLED']:[]),...(release?.shop!==store?.domain||release?.account_id!==profile?.account_id||release?.product_id!==profile?.product_id||release?.profile!==store?.whop_profile?['RELEASE_MAPPING_MISMATCH']:[]),...(typeof release?.approval_reference!=='string'||release.approval_reference.trim().length<8?['RELEASE_REFERENCE_REQUIRED']:[]),...(env.WHOP_PRODUCTION_ORDER_WRITE_ENABLED!=='true'?['GLOBAL_ORDER_WRITE_GATE_DISABLED']:[]),...(!writeEnabled?['ORDER_WRITE_GATE_DISABLED']:[])],
