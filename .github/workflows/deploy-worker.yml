@@ -52,6 +52,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
+          cat > "$RUNNER_TEMP/backup-inventory.sql" <<'SQL'
+          CREATE TABLE IF NOT EXISTS manager_credentials (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, nonce TEXT NOT NULL, ciphertext TEXT NOT NULL);
+          INSERT INTO manager_credentials (id, revision, nonce, ciphertext)
+          VALUES (1, 1, 'platform-managed-v1', '{"shopify":{},"whop":{}}')
+          ON CONFLICT (id) DO NOTHING;
+          SQL
+          npx --no-install wrangler d1 execute whop-to-shopify-backup-db --remote --config wrangler.toml --file "$RUNNER_TEMP/backup-inventory.sql"
           npx --no-install wrangler deploy --config payment-element-ui/wrangler.toml
           curl --fail --silent --show-error --retry 6 --retry-all-errors --max-time 15 https://pay.583358.xyz/ -o /dev/null
           npx --no-install wrangler deploy --config wrangler.toml
