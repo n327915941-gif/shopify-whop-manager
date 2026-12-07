@@ -2228,6 +2228,8 @@ export default {
   },
   async fetch(req,env) {
     const u = new URL(req.url);
+    // Retire sandbox-only HTTP endpoints; preserve historical queue handling.
+    if(/^\/(?:admin|proxy|internal)\/(?:sandbox(?:-|\/|$)|dynamic-sandbox(?:-|\/|$))/.test(u.pathname))return reply({error:'Sandbox checkout retired'},410);
     if(u.pathname.startsWith('/admin/auth/')){
       const op=u.pathname.slice('/admin/auth/'.length);
       if(!['login','change','recover','totp-verify','totp-status','totp-begin','totp-enable','totp-disable','trusted-status','trusted-change','trusted-revoke','session-status'].includes(op))return reply({error:'Unknown operation'},404);
