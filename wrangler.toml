@@ -1,7 +1,7 @@
 name = "whop-to-shopify"
 main = "worker.js"
 compatibility_date = "2026-11-25"
-workers_dev = true
+workers_dev = false
 keep_vars = true
 
 [observability]
@@ -10,10 +10,10 @@ enabled = true
 # Dedicated signed payment receipt queue; payment/order gates remain opt-in.
 [[queues.producers]]
 binding = "WHOP_ORDER_QUEUE"
-queue = "whop-to-shopify-orders"
+queue = "whop-to-shopify-backup-orders"
 
 [[queues.consumers]]
-queue = "whop-to-shopify-orders"
+queue = "whop-to-shopify-backup-orders"
 max_batch_size = 1
 max_batch_timeout = 1
 max_retries = 4
@@ -27,5 +27,14 @@ simple = { limit = 12, period = 60 }
 # Dedicated manager credential storage; existing order queue remains unchanged.
 [[d1_databases]]
 binding = "MANAGER_DB"
-database_name = "shopify-whop-manager-db"
-database_id = "fb74926c-ecf7-4d3e-aa6c-49b65eb8b00f"
+database_name = "whop-to-shopify-backup-db"
+database_id = "2bb4f757-1d41-4696-ae03-71be92b0a6bf"
+
+[[ratelimits]]
+name = "ADMIN_LOGIN_LIMITER"
+namespace_id = "135028"
+simple = { limit = 5, period = 60 }
+
+[[services]]
+binding = "WHOP_COMPONENT_HEALTH"
+service = "whop-payment-element-preview"

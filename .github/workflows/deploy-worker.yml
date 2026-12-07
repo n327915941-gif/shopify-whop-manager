@@ -128,7 +128,7 @@ jobs:
               -o "$RUNNER_TEMP/manager-auth-probe.json" -w '%{http_code}' \
               -H 'Content-Type: application/json' \
               --data '{"password":""}' \
-              'https://whop-to-shopify.n327915941.workers.dev/admin/auth/login') || code=000
+              'https://583358.xyz/admin/auth/login') || code=000
             if [ "$code" = "401" ] && jq -e '.error != null and .session_token == null' "$RUNNER_TEMP/manager-auth-probe.json" >/dev/null; then
               echo "PASS deployed login rejects invalid password after rate-limit check"
               exit 0

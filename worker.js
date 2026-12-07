@@ -123,7 +123,7 @@ function checkoutRouteReadiness(store,profile,env){
   const sandboxReady=release.sandbox_ready;
   const sandboxExecutionReady=sandboxReady&&blockers.length===0;
   return {environment:release.environment,sandboxReady,sandboxExecutionReady,checks,blockers,
-    entry:sandboxReady?'whop_sandbox':release.environment==='production'?'whop_production_unavailable':'whop_checkout_unavailable',
+    entry:sandboxReady?'whop_sandbox':release.environment==='production'?(productionPaymentReleaseReady(store,profile,env)?'whop_production':'whop_production_unavailable'):'whop_checkout_unavailable',
     productionCheckoutEnabled:productionPaymentReleaseReady(store,profile,env),
     productionReason:release.environment==='production'?(productionPaymentReleaseReady(store,profile,env)?'PRODUCTION_RELEASE_CONFIGURED':'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED'):null};
 }
@@ -4135,6 +4135,8 @@ export default {
             env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&s.whop_sandbox_order_write_enabled===true,
           production_checkout_enabled:productionPaymentReleaseReady(s,account,env),
           production_release_configured:checkoutReleaseState(account,s,env).production_release_configured===true,
+          production_release_requested:checkoutReleaseState(account,s,env).production_release_requested,
+          production_release_blockers:checkoutReleaseState(account,s,env).production_release_blockers,
           production_release_editable:credentialWriteReady(env),
           production_checkout_blockers:[
             ...(account?.sandbox!==false?['PRODUCTION_PROFILE_REQUIRED']:[]),
