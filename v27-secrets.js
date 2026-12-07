@@ -459,7 +459,12 @@ export async function configureProductionRelease(env,{store,profile,body},reques
   form.append('settings',new Blob([JSON.stringify({bindings:changed})],{type:'application/json'}),'settings.json');
   const update=await releaseSettingsRequest(env,'PATCH',requestFetch,form);
   if(!update.ok)return {status:update.status,result:{...update.result,update_outcome_unconfirmed:true}};
-  return {status:200,result:{ok:true,configuration_update_accepted:true,requested_enabled:body.enabled,
+  // A successful PATCH is not proof that the requested settings persisted.
+  const verify=await releaseSettingsRequest(env,'GET',requestFetch);
+  const persisted=verify.ok&&Array.isArray(verify.data.result?.bindings)&&
+    Object.entries(desired).every(([name,value])=>verify.data.result.bindings.some(b=>b.name===name&&b.type==='plain_text'&&b.text===value));
+  if(!persisted)return {status:503,result:{ok:false,error:'Release configuration persistence not confirmed',configuration_update_accepted:true,update_outcome_unconfirmed:true,payment_attempted:false,order_created:false}};
+  return {status:200,result:{ok:true,configuration_update_accepted:true,configuration_persistence_verified:true,requested_enabled:body.enabled,
     formal_payment_authorization:'not_verified',merchant_attestation_recorded:body.enabled,
     payment_attempted:false,order_created:false}};
 }
