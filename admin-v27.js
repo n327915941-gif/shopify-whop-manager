@@ -1502,7 +1502,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  }
  const v135Help={
     deployment_token:['部署 Token 从哪里获取？','Shopify Settings → Security → Organization service account → Access token。用于应用及主题扩展发布；可留空，之后在自检补充。Storefront Token 由程序自动处理。'],
-   id:['内部编号从哪里来？','这是你自己创建的管理编号，不需要在 Shopify 或 Whop 查找。Whop 可用 whop_sandbox_02，Shopify 可用 store_02；同类型不能重复。'],
+   id:['内部编号从哪里来？','这是你自己创建的管理编号，不需要在 Shopify 或 Whop 查找。Whop 可用 whop_02，Shopify 可用 store_02；同类型不能重复。'],
    account_id:['如何获取 Whop biz_ Account ID？','进入对应环境的 Whop 后台（Sandbox 与正式环境分开）→ 切换正确公司 → Developer / API 设置或公司详情，找到 Company / Account ID（以 biz_ 开头）。必须与创建 API Key 的公司一致。'],
    product_id:['如何获取 Whop Product ID？','Whop 对应环境 → Products → 进入要用于结账的产品 → 查找 Product ID（prod_ 开头）。不要把 Plan ID（plan_）填在这里。'],
    api_key:['正式 API Key 在哪里创建？','Whop 对应环境 → Developer → API Keys，创建该公司所属的密钥，请核对 13 项已联测参考权限，尤其是 Create plans 和 Charge payments。仅使用正式环境密钥；密钥只填写在本页面，不要发在聊天或截图中。'],
@@ -1593,7 +1593,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      for(const node of [...label.childNodes])if(node.nodeType===3||node.nodeType===1&&node.hasAttribute('data-v108-required'))envTitle.append(node);
      label.prepend(envTitle);label.hidden=true;label.style.setProperty('display','none','important');
      const envNote=document.createElement('p');
-     envNote.className='v135-help';envNote.textContent='选择 Sandbox 时，biz_、prod_、plan_、API Key 都必须来自 Whop Sandbox；正式账户使用正式环境的对应凭证。';
+     envNote.className='v135-help';envNote.textContent='仅支持正式账户，请使用正式环境的对应凭证。';
      root.append(whopPermissionGuide());
      const key=root.querySelector('input[data-field="api_key"]');
      const account=root.querySelector('input[data-field="account_id"]');
@@ -3162,7 +3162,7 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
  const descriptions={
    'v130-overview':['工作台概览','查看当前账户、关联关系和正式付款配置。'],
    'v110Shopify':['Shopify 店铺管理','新增、查看和维护现有 Shopify 店铺。'],
-   'v110Whop':['Whop 收款账户','管理正式与 Sandbox 账户，查看现有配置。'],
+   'v110Whop':['Whop 收款账户','管理正式 Whop 账户，查看现有配置。'],
    'v110Associations':['店铺关联','维护店铺与 Whop 账户的对应关系。'],
    'v27secrets':['密钥与备注','沿用原有安全编辑流程，不回显旧密钥。'],
    'v109credentialWorkspace':['账户管理','使用现有新增、密钥和关联表单。'],
