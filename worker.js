@@ -2881,21 +2881,8 @@ export default {
             payment_enabled:false,automatic_order_sync:false});
         }
         let result=await v26ShopifyQuote(store,cart,body);
-        // Explicit prepare action persists an exact Shopify-verified quote.
-        // No Whop payment config is created and no Shopify order is written.
-        // Never trust a browser-provided amount: only the server quote above.
-        if(body?.prepare_intent===true){
-          if(env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&
-             store.whop_sandbox_order_write_enabled===true&&
-             typeof env.WHOP_ORDER_QUEUE?.send!=='function')
-            return reply({ok:false,reason:'SANDBOX_ORDER_QUEUE_NOT_CONFIGURED',
-              payment_attempted:false,shopify_order_created:false},503);
-          const p=cfg.whops[store.whop_profile];
-          const outcome=await prepareSandboxCheckoutIntent(env,{
-            storeId:meta.store,store,profile:p,cart,quote:result,form:body
-          });
-          return reply(outcome,outcome.status);
-        }
+        // Production intent preparation is handled above; no sandbox fallback.
+        if(body?.prepare_intent===true)return reply({ok:false,reason:'PRODUCTION_CHECKOUT_REQUIRED',payment_attempted:false,shopify_order_created:false},409);
         // Never compare the cart total against the independent legacy $1 Plan.
         // The per-cart Plan is looked up exclusively through its exact ci_ ledger
         // after the customer verifies the final Shopify quote.
