@@ -1,6 +1,9 @@
 name: Deploy Cloudflare Worker
 
 on:
+  push:
+    branches: [deploy/legacy-manager-backup]
+    paths: ['.github/workflows/deploy-worker.yml']
   workflow_dispatch:
     inputs:
       mode:
@@ -37,7 +40,7 @@ jobs:
           npx --no-install wrangler deploy --dry-run --config payment-element-ui/wrangler.toml
           npx --no-install wrangler deploy --dry-run --config wrangler.toml
       - name: Verify old Cloudflare account
-        if: inputs.mode == 'deploy'
+        if: github.event_name == 'push' || inputs.mode == 'deploy'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -47,7 +50,7 @@ jobs:
           npx --no-install wrangler deployments list --config wrangler.toml
           npx --no-install wrangler deployments list --config payment-element-ui/wrangler.toml
       - name: Publish backup component and manager
-        if: inputs.mode == 'deploy'
+        if: github.event_name == 'push' || inputs.mode == 'deploy'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
