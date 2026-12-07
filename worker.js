@@ -3648,7 +3648,6 @@ export default {
           productionLive,firstPaintPolicy,firstPaintPolicyStatus,
           expressPilot:productionLive&&env.WHOP_PRODUCTION_EXPRESS_ENABLED==='true'&&s.production_express_enabled!==false,
           productionQuoteOnly:release.environment==='production'&&sandboxProfile?.enabled===true&&!productionLive,
-          productionPreviewAccount:release.environment==='production'&&sandboxProfile?.enabled===true?sandboxProfile.account_id:null,
           tokenPayEnabled:env.WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED==='true'&&
             s.whop_token_payment_enabled===true
         }),{
@@ -5464,21 +5463,6 @@ body{color:var(--checkout-ink)}
     rendered=rendered
       .replace('<div class="payment-slot">','<div role="alert" data-live-checkout-unavailable="true" style="padding:14px;border:1px solid #dce5ee;border-radius:9px;background:#f5f7fa;color:#334155;font-size:13px;line-height:1.6;margin:12px 0"><strong>Payment is currently unavailable on this page.</strong><p style="margin:8px 0">No payment has been taken. Please return to your cart or try again later.</p><a href="/cart" style="color:#005bd3">Return to cart</a></div><div class="payment-slot" hidden>')
       .replace('<p class="terms">Payment is securely processed by Whop.</p>','<p class="terms">No payment has been processed.</p>');
-  }
-  if(storeBrand?.productionQuoteOnly&&/^biz_[A-Za-z0-9]+$/.test(String(storeBrand.productionPreviewAccount||''))){
-    const amount=cart.total;
-    if(Number.isSafeInteger(amount)&&amount>=100&&amount<=10000000){
-      const url=new URL(paymentComponentOrigin(storeBrand?.paymentComponentOrigin)+'/');
-      url.searchParams.set('production_preview','1');
-      url.searchParams.set('embed','1');
-      url.searchParams.set('account',storeBrand.productionPreviewAccount);
-      url.searchParams.set('amount',String(amount));
-      url.searchParams.set('card_layout','combined');
-      const frame='<div id="shopify-production-provider-card" style="margin:0 0 16px">'+
-        '<iframe title="Whop Production secure card fields — preview only" loading="eager" inert tabindex="-1"'+
-        ' referrerpolicy="no-referrer" src="'+v26Escape(url.href)+'" style="display:block;width:100%;height:300px;border:0;pointer-events:none"></iframe></div>';
-      rendered=rendered.replace('<div role="alert" data-live-checkout-unavailable="true"',frame+'<div role="alert" data-live-checkout-unavailable="true"');
-    }
   }
   if(storeBrand?.productionQuoteOnly)rendered=rendered.replace('<html lang="en"','<html data-checkout-mode="production-quote-only" lang="en"');
   if(storeBrand?.productionLive)rendered=rendered.replace('<html ','<html data-checkout-mode="production-payment" ');
