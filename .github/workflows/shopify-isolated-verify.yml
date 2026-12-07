@@ -23,7 +23,7 @@ jobs:
     concurrency:
       group: isolated-shopify-${{ inputs.client_id }}
       cancel-in-progress: false
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'n327915941-gif/shopify-whop-manager' && github.ref == 'refs/heads/deploy/legacy-manager-backup'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
