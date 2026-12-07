@@ -14,7 +14,8 @@ export function whopApiBase(profile,requiredEnvironment){
 // The merchant's choice of profile is not permission to activate payments.
 export function checkoutReleaseState(profile,store,env={}){
   const environment=checkoutEnvironment(profile);
-  const sandboxReady=environment==='sandbox'&&profile?.enabled===true&&store?.enabled===true&&store.whop_embed_test_enabled===true;
+  // Retired sandbox profiles remain classified as sandbox, but cannot initiate checkout.
+  const sandboxReady=false;
   // This is an operator-controlled server binding, never a buyer-provided flag.
   // A recorded approval reference is not independently verified by this code.
   // Leave the binding absent until the merchant's approved release is ready.
