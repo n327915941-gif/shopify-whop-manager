@@ -123,7 +123,7 @@ function checkoutRouteReadiness(store,profile,env){
   const sandboxReady=release.sandbox_ready;
   const sandboxExecutionReady=sandboxReady&&blockers.length===0;
   return {environment:release.environment,sandboxReady,sandboxExecutionReady,checks,blockers,
-    entry:sandboxReady?'whop_sandbox':release.environment==='production'?'whop_production_unavailable':'whop_checkout_unavailable',
+    entry:sandboxReady?'whop_sandbox':release.environment==='production'?(productionPaymentReleaseReady(store,profile,env)?'whop_production':'whop_production_unavailable'):'whop_checkout_unavailable',
     productionCheckoutEnabled:productionPaymentReleaseReady(store,profile,env),
     productionReason:release.environment==='production'?(productionPaymentReleaseReady(store,profile,env)?'PRODUCTION_RELEASE_CONFIGURED':'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED'):null};
 }
