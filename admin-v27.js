@@ -2352,8 +2352,9 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
          release.append(example);
          const label=document.createElement('label');label.style.cssText='display:flex;align-items:center;gap:8px;margin:10px 0';
          const sw=document.createElement('input');sw.type='checkbox';sw.setAttribute('role','switch');sw.setAttribute('aria-label','正式付款开关');
-         sw.checked=store.production_release_configured===true;sw.disabled=store.production_release_editable!==true;
-         const switchText=document.createTextNode(sw.checked?'已配置正式付款与建单':'正式付款关闭');label.append(sw,switchText);release.append(label);
+         sw.checked=store.production_release_requested===true||store.production_release_configured===true;sw.disabled=store.production_release_editable!==true;
+         const switchText=document.createTextNode(sw.checked?(store.production_release_configured===true?'已配置正式付款与建单':'已保存开启请求，运行条件待满足'):'正式付款关闭');label.append(sw,switchText);release.append(label);
+         const blockers=document.createElement('p');blockers.textContent='发布条件：'+(Array.isArray(store.production_release_blockers)&&store.production_release_blockers.length?store.production_release_blockers.join('；'):'无已知配置阻碍');release.append(blockers);
          const details=document.createElement('div');details.hidden=true;
          const ref=document.createElement('input');ref.type='text';ref.maxLength=160;ref.placeholder='授权邮件或工单参考编号（勿填写密钥）';ref.setAttribute('aria-label','发布授权参考编号');
          const confirm=document.createElement('label');confirm.style.cssText='display:flex;gap:8px;align-items:flex-start;margin:10px 0';
