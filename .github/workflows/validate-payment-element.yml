@@ -109,7 +109,7 @@ jobs:
           node tests/production-wallet-browser.mjs
 
   preview:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PORTABLE_DEPLOY_READY == 'true'
+    if: github.repository == 'n327915941-gif/shopify-whop-manager' && github.ref == 'refs/heads/deploy/legacy-manager-backup' && github.event_name == 'workflow_dispatch' && vars.PORTABLE_DEPLOY_READY == 'true'
     needs: payment-element
     runs-on: ubuntu-latest
     steps:
@@ -124,6 +124,10 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build
+      - name: Verify legacy Cloudflare account
+        env:
+          TARGET_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: test "$TARGET_ACCOUNT" = '4fb098ca6faefc298da361917385a1be'
       - name: Deploy isolated production payment component
         uses: cloudflare/wrangler-action@v3
         with:

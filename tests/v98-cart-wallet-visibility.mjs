@@ -52,7 +52,7 @@ async function simulate(pathname,enabled=true,ready=true,production=false) {
  await new Promise(resolve=>setTimeout(resolve,0));
  return {hidden,wallet,installment,checkout};
 }
-let state=await simulate('/cart');
+let state=await simulate('/cart',true,true,true);
 assert.equal(state.hidden.filter(x=>x.name==='wallet').length,1);
 assert.equal(state.hidden.filter(x=>x.name==='installment').length,1);
 assert.equal(state.hidden.filter(x=>x.name==='checkout').length,0);
@@ -60,7 +60,7 @@ state=await simulate('/cart',false);
 assert.equal(state.hidden.length,0);
 state=await simulate('/cart',true,false);
 assert.equal(state.hidden.length,0,'unavailable sandbox must not hide native controls');
-state=await simulate('/products/shoes');
+state=await simulate('/products/shoes',true,true,true);
 assert.equal(state.hidden.filter(x=>x.name==='wallet').length,1);
 assert.equal(state.hidden.filter(x=>x.name==='checkout').length,0);
 console.log('PASS: cart wallets and financing banner hidden, native Checkout kept and product express wallets suppressed');

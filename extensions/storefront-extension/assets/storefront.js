@@ -25,7 +25,7 @@
   if (!el) return false;
   if (el.name === 'checkout' || el.getAttribute?.('name') === 'checkout') return true;
   if (el instanceof HTMLAnchorElement && /^\/checkout(?:[?#]|$)/.test(el.getAttribute('href') || '')) return true;
-  return /^(checkout|check out)$/i.test((el.textContent || el.value || '').replace(/\s+/g,' ').trim());
+  return /^check\s?out(?: now)?$/i.test((el.textContent || el.value || '').replace(/\s+/g,' ').trim());
   };
   const CART_CONTAINERS = [
   'form[action*="/cart"]',
@@ -156,7 +156,7 @@
   if (previewInstalled) return;
   previewInstalled = true;
   document.addEventListener('click', event => {
-    const button=event.target?.closest?.('button, input[type="submit"], a');
+    const button=event.target?.closest?.('button, input[type="submit"], a, [role="button"]');
     if (!button || !checkoutButton(button) || !inCart(button)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -181,7 +181,6 @@
       version: VERSION,
       shop: element.dataset.shop || '',
       debug: element.dataset.debug === 'true',
-      checkoutPreviewRequested: element.dataset.checkoutPreview === 'true' || !!merchantTicket,
       enabled: true,
       initialized: true,
       connection: 'checking'
@@ -230,9 +229,8 @@
         merchantPreviewReady: merchantReady,
         bindingEnabled: result.whop_binding_enabled === true,
         paymentEnabled: false,
-        checkoutPreviewReady: result.checkout_environment==='production'
-          ? (merchantReady || result.production_checkout_navigation_ready===true)
-          : (config.checkoutPreviewRequested === true && result.checkout_environment==='sandbox' && result.sandbox_checkout_ready===true)
+        checkoutPreviewReady: result.checkout_environment==='production' &&
+          (merchantReady || result.production_checkout_navigation_ready===true)
       });
     } catch (error) {
       config.connection = 'failed';

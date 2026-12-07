@@ -68,15 +68,15 @@ try{
  // Actual administrator endpoint: fake GitHub responses and isolated component
  // binding only. No public Worker fetch, provider requests or actual dispatch.
  {
- const repo='propensityvchristie6027-ux/shopify-whop-manager';
+ const repo='n327915941-gif/shopify-whop-manager';
  const token='fixture-github-token';
- const origin='https://whop-payment-element-preview.fixture.workers.dev';
+ const origin='https://pay.583358.xyz';
  const target='https://worker.test/admin/payment-component-deploy';
  const headers={Authorization:'Bearer '+admin};
  const githubCalls=[],assetCalls=[];
  let assetMode='ok',readiness='true',dispatchStatus=204,active=false;
  const config={...env,GITHUB_REPOSITORY:repo,GITHUB_DEPLOY_TOKEN:token,
- WORKER_BASE_URL:'https://whop-to-shopify.fixture.workers.dev',
+ WORKER_BASE_URL:'https://583358.xyz',
  WHOP_PAYMENT_COMPONENT_ORIGIN:origin,
  WHOP_COMPONENT_HEALTH:{async fetch(request){
    const u=new URL(request.url);assert.equal(u.origin,origin);
@@ -90,10 +90,10 @@ try{
  globalThis.fetch=async request=>{
    const u=new URL(request.url);assert.equal(u.origin,'https://api.github.com');assert.equal(request.headers.get('Authorization'),'Bearer '+token);
    githubCalls.push({method:request.method,path:u.pathname});
-   if(u.pathname.endsWith('/runs'))return Response.json({workflow_runs:[{id:123,head_branch:'main',event:'workflow_dispatch',status:active?'in_progress':'completed',conclusion:active?null:'success'}]});
+   if(u.pathname.endsWith('/runs'))return Response.json({workflow_runs:[{id:123,head_branch:'deploy/legacy-manager-backup',event:'workflow_dispatch',status:active?'in_progress':'completed',conclusion:active?null:'success'}]});
    if(u.pathname.endsWith('/jobs'))return Response.json({jobs:[{name:'preview',conclusion:'success'}]});
    if(u.pathname.endsWith('/variables/PORTABLE_DEPLOY_READY'))return Response.json({value:readiness});
-   if(u.pathname.endsWith('/dispatches')){const d=await request.json();assert.equal(d.ref,'main');assert.ok(d.inputs.request_id);return new Response(null,{status:dispatchStatus});}
+   if(u.pathname.endsWith('/dispatches')){const d=await request.json();assert.equal(d.ref,'deploy/legacy-manager-backup');assert.ok(d.inputs.request_id);return new Response(null,{status:dispatchStatus});}
    throw Error('unexpected upstream path');
  };
  const call=async(method='GET',e=config)=>(await worker.fetch(new Request(target,{method,headers}),e));

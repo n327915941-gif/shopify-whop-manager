@@ -237,7 +237,8 @@ export async function updateCredential(env,body,requestFetch=fetch) {
     const target=other[patch.whop_profile];
     if(!target)return {ok:false,status:400,
       result:{error:'Selected Whop profile does not exist'}};
-    const boundPlan=String(target.embed_test_plan_id||'');
+    if(target.sandbox===true)return {ok:false,status:409,result:{error:'只能关联正式 Whop 账户'}};
+    const boundPlan=String(target.template_plan_id||target.embed_test_plan_id||'');
     if(boundPlan && !/^plan_[A-Za-z0-9]+$/.test(boundPlan))
       return {ok:false,status:400,
         result:{error:'Selected Whop profile has an invalid Sandbox Plan ID'}};
@@ -388,8 +389,12 @@ async function releaseSettingsRequest(env,method,requestFetch,body){
   }
   return {ok:true,data,http,content};
 }
+export function releaseSettingsReady(env){
+  return env.CLOUDFLARE_ACCOUNT_ID==='4fb098ca6faefc298da361917385a1be' &&
+    typeof env.CLOUDFLARE_MANAGEMENT_TOKEN==='string' && env.CLOUDFLARE_MANAGEMENT_TOKEN.length>30;
+}
 export async function inspectProductionReleaseSettings(env,requestFetch=fetch){
-  if(!credentialWriteReady(env))return {status:503,result:{ok:false,read_only:true,error:'Secure configuration editing unavailable',reason:'CLOUDFLARE_CONFIGURATION_MISSING',cloudflare_http_status:null,payment_attempted:false,order_created:false}};
+  if(!releaseSettingsReady(env))return {status:503,result:{ok:false,read_only:true,error:'Secure configuration editing unavailable',reason:'CLOUDFLARE_CONFIGURATION_MISSING',cloudflare_http_status:null,payment_attempted:false,order_created:false}};
   const result=await releaseSettingsRequest(env,'GET',requestFetch);
   if(!result.ok)return {status:result.status,result:{...result.result,read_only:true}};
   const bindings=result.data.result?.bindings;
@@ -413,7 +418,7 @@ export async function inspectProductionReleaseSettings(env,requestFetch=fetch){
 // Updating settings inherits every unrelated binding. Never write a payment/order.
 export async function configureProductionRelease(env,{store,profile,body},requestFetch=fetch){
   const deny=(status,error)=>({status,result:{ok:false,error,payment_attempted:false,order_created:false}});
-  if(!credentialWriteReady(env))return deny(503,'Secure configuration editing unavailable');
+  if(!releaseSettingsReady(env))return deny(503,'旧版 Cloudflare 账户或管理令牌未配置');
   if(!body||typeof body.enabled!=='boolean'||body.confirm!==store?.domain||
      Object.keys(body).some(k=>!['store_id','enabled','confirm','approval_reference','merchant_attestation'].includes(k)))
     return deny(400,'Explicit store confirmation required');

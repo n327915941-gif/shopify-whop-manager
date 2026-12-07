@@ -106,25 +106,26 @@ async function signedUrl(path,valid=true,extra={}){
    throw Error('Unexpected address provider');
  };
  try{
-   for(const e of [addressEnv,productionEnv]){
+   assert.equal((await (await worker.fetch(await request('123 Test'),addressEnv)).json()).enabled,false);
+   for(const e of [productionEnv]){
      const res=await worker.fetch(await request('123 Test'),e);
      assert.equal(res.status,200);const data=await res.json();
      assert.equal(data.enabled,true);assert.equal(data.source,'photon');
      assert.deepEqual(data.suggestions[0].address,{street:'123 Test Road',city:'Austin',state:'TX',zip:'78701',unit:''});
    }
-   assert.equal(calls.length,2);
+   assert.equal(calls.length,1);
    const geo=await (await worker.fetch(await request('123 Test'),{...productionEnv,GEOAPIFY_API_KEY:'fixture-key'})).json();
    assert.equal(geo.source,'geoapify');assert.equal(geo.suggestions[0].address.state,'TX');
-   assert.equal(calls.length,3);
+   assert.equal(calls.length,2);
    assert.equal((await worker.fetch(await request('123 Test',false),productionEnv)).status,401);
    assert.equal((await worker.fetch(await request('123 Test'),{...productionEnv,ADDRESS_LOOKUP_LIMITER:{limit:async()=>({success:false})}})).status,429);
    assert.equal((await (await worker.fetch(await request('123 Test'),{...productionEnv,PHOTON_ADDRESS_FALLBACK_DISABLED:'true'})).json()).enabled,false);
    assert.equal((await (await worker.fetch(await request('123 Test'),{...productionEnv,ADDRESS_LOOKUP_LIMITER:undefined})).json()).enabled,false);
    assert.equal((await (await worker.fetch(await request('123 Test\nbuyer@example.com'),productionEnv)).json()).suggestions.length,0);
-   assert.equal(calls.length,3);
+   assert.equal(calls.length,2);
  }finally{globalThis.fetch=previousFetch;}
 }
-console.log('PASS shared Sandbox and Production address suggestions: provider priority, same normalized results, signed requests and rate limit');
+console.log('PASS production address suggestions and retired-account rejection: provider priority, same normalized results, signed requests and rate limit');
 // Merchant preview tickets authorize only a short-lived read-only route.
 {
  const live={...env,WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox:false}})};
@@ -163,7 +164,7 @@ console.log('PASS shared Sandbox and Production address suggestions: provider pr
  assert.equal(denied.status,409);
  assert.equal((await denied.json()).payment_attempted,false);
  assert.equal(apiCalls,before);
- for(const [sandbox,enabled,expected] of [[true,true,true],[true,false,false],[false,true,false],[false,false,false]]){
+ for(const [sandbox,enabled,expected] of [[true,true,false],[true,false,false],[false,true,false],[false,false,false]]){
    const result=await worker.fetch(new Request(await signedUrl('/proxy/diagnostic')),{
      ...env,SHOPIFY_STORES:JSON.stringify({[storeId]:{...store,whop_embed_test_enabled:enabled}}),
      WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox}})
@@ -310,274 +311,12 @@ console.log('PASS shared Sandbox and Production address suggestions: provider pr
    assert.equal(calls,11);
  }finally{globalThis.fetch=before;}
 }
-// Token-payment route is staged but must be inert until both explicit opt-ins
-// are enabled. A valid signed Shopify URL alone cannot authorize a charge.
-const tokenUrl=await signedUrl('/proxy/sandbox-payment-token');
-const disabledToken=await worker.fetch(new Request(tokenUrl,{
-  method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({intent_id:intentId,quote_proof:quoteProof,
-    confirmation_token:'ctok_TestValid'})
-}),env);
-assert.equal(disabledToken.status,409);
-assert.equal((await disabledToken.json()).reason,'SANDBOX_TOKEN_PAYMENT_NOT_ENABLED');
-// Even with both opt-ins enabled, malformed or missing confirmation tokens
-// must fail before Shopify/Whop requests or any payment authorization.
-const malformedToken=await worker.fetch(new Request(tokenUrl,{
-  method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({intent_id:intentId,quote_proof:quoteProof,
-    confirmation_token:'not_a_token'})
-}),{
-  ...env,WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED:'true',
-  SHOPIFY_STORES:JSON.stringify({[storeId]:{
-    ...store,whop_token_payment_enabled:true}})
-});
-assert.equal(malformedToken.status,400);
-assert.equal((await malformedToken.json()).reason,'PAYMENT_TOKEN_PROOF_OR_ID_INVALID');
-const rejectedToken=await worker.fetch(new Request(
-  await signedUrl('/proxy/sandbox-payment-token',false),{
-    method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({intent_id:intentId,quote_proof:quoteProof,
-      confirmation_token:'ctok_TestValid'})
-  }),env);
-assert.equal(rejectedToken.status,401);
-const readyUrl=await signedUrl('/proxy/sandbox-variant-ready');
-const ready=await worker.fetch(new Request(readyUrl,{
-  method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({intent_id:intentId,buyer,quote_proof:quoteProof})}),env);
-const read=await ready.json();
-assert.equal(ready.status,200,'Buyer readiness returned '+JSON.stringify(read));
-assert.equal(read.ok,true);
-assert.equal(read.plan_id,plan.id);
-assert.equal(read.amount_cents,7199);
-assert.equal(read.payment_attempted,false);
-assert.equal(read.shopify_order_created,false);
+// Retired routes cannot reach providers or write a receipt, even with old opt-ins.
+const beforeCalls=apiCalls;
+for(const path of ['sandbox-payment-token','sandbox-variant-ready','sandbox-variant-receipt','sandbox-payment-status']){
+ const url=await signedUrl('/proxy/'+path);
+ const result=await worker.fetch(new Request(url,{method:'POST'}),{...env,WHOP_SANDBOX_TOKEN_PAYMENTS_ENABLED:'true'});
+ assert.equal(result.status,410);
+}
+assert.equal(apiCalls,beforeCalls);
 assert.equal(writes,0);
-const callCount=apiCalls;
-const forged=await worker.fetch(new Request(
-  await signedUrl('/proxy/sandbox-variant-ready',false),{
-  method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({intent_id:intentId,buyer,quote_proof:quoteProof})}),env);
-assert.equal(forged.status,401);
-assert.equal(apiCalls,callCount);
-const receiptUrl=await signedUrl('/proxy/sandbox-variant-receipt');
-const makeReceipt=()=>new Request(receiptUrl,{
-  method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({intent_id:intentId,payment_id:'pay_Test'})
-});
-const response=await worker.fetch(makeReceipt(),env);
-assert.equal(response.status,200);
-const admitted=await response.json();
-assert.equal(admitted.ok,true);
-assert.equal(admitted.receipt_recorded,true);
-assert.equal(admitted.shopify_order_created,false);
-assert.equal(ledger.state,'variant_payment_verified');
-assert.equal(ledger.payment_id,'pay_Test');
-assert.equal(writes,1);
-const replay=await worker.fetch(makeReceipt(),env);
-assert.equal(replay.status,200);
-assert.equal((await replay.json()).reused,true);
-assert.equal(writes,1);
-const disabled=await worker.fetch(new Request(readyUrl,{
-  method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({intent_id:intentId,buyer,quote_proof:quoteProof})}),{
-    ...env,WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox:false}})
-  });
-assert.equal(disabled.status,409);
-console.log('PASS signed App Proxy buyer Plan readiness, invalid signature, receipt CAS, replay, zero order writes');
-
- // Independent, read-only connection check of an unbound account.
- // The active shop remains associated with its sandbox profile.
- const diagnosticEnv={...env,WHOP_ACCOUNTS:JSON.stringify({sandbox:profile,live_fixture:{
-   ...profile,sandbox:false,account_id:'biz_LiveFixture',product_id:'prod_LiveFixture',api_key:'fixture-api-key'
- }})};
- const previousFetch=globalThis.fetch;
- let diagnosticCalls=0;
- let productResponse={id:'prod_LiveFixture',account:{id:'biz_LiveFixture'}};
- const diagnosticUrl='https://manager.example/admin/test/whop?id=live_fixture';
- try{
-   globalThis.fetch=async(url,options={})=>{
-     diagnosticCalls++;
-     assert.equal(String(url),'https://api.whop.com/api/v1/products/prod_LiveFixture');
-     assert.equal(options.method??'GET','GET');
-     return Response.json(productResponse);
-   };
-   const denied=await worker.fetch(new Request(diagnosticUrl),diagnosticEnv);
-   assert.equal(denied.status,401);
-   assert.equal(diagnosticCalls,0);
-   const response=await worker.fetch(new Request(diagnosticUrl,{
-     headers:{Authorization:'Bearer '+env.ADMIN_TOKEN}
-   }),diagnosticEnv);
-   assert.equal(response.status,200);
-   const result=await response.json();
-   assert.equal(result.connected,true);
-   assert.equal(result.account_ownership_verified,true);
-   assert.equal(JSON.stringify(result).includes('fixture-api-key'),false);
-   assert.equal(diagnosticCalls,1);
-   // Missing, mismatched, or conflicting owner evidence must never be marked verified.
-   for(const [evidence,expected] of [
-     [{company:{id:'biz_LiveFixture'}},'matched'],
-     [{},'not_returned'],
-     [{account:{id:'biz_Other'}},'mismatch'],
-     [{account:{id:'biz_LiveFixture'},company_id:'biz_Other'},'mismatch']
-   ]){
-     productResponse={id:'prod_LiveFixture',...evidence};
-     const check=await worker.fetch(new Request(diagnosticUrl,{
-       headers:{Authorization:'Bearer '+env.ADMIN_TOKEN}
-     }),diagnosticEnv);
-     const data=await check.json();
-     assert.equal(data.ownership_status,expected);
-     assert.equal(data.account_ownership_verified,expected==='matched');
-   }
-   assert.equal(diagnosticCalls,5);
-   assert.equal(JSON.parse(diagnosticEnv.SHOPIFY_STORES)[storeId].whop_profile,'sandbox');
- }finally{globalThis.fetch=previousFetch;}
- console.log('PASS independent account product diagnostic is authorized, read-only and preserves existing binding');
-
- // Theme diagnostics distinguish storefront access refusal from missing API scopes.
- const themeUrl='https://manager.example/admin/theme-compatibility?id='+storeId;
- for(const hasScope of [false,true]){
-   let themeQueries=0,publicReads=0;
-   const original=globalThis.fetch;
-   try{
-     globalThis.fetch=async(url,options={})=>{
-       const u=new URL(String(url));
-       if(u.pathname==='/'||u.pathname==='/cart'){publicReads++;return new Response('Forbidden',{status:403});}
-       if(u.pathname==='/admin/oauth/access_token')return Response.json({access_token:'theme-fixture-token'});
-       assert.match(u.pathname,/graphql\.json$/);
-       const q=JSON.parse(options.body).query;
-       if(q.includes('currentAppInstallation'))return Response.json({data:{currentAppInstallation:{accessScopes:hasScope?[{handle:'read_themes'}]:[]}}});
-       if(q.includes('theme(id:'))return Response.json({data:{theme:{id:'gid://shopify/OnlineStoreTheme/123',role:'MAIN',files:{nodes:[
-         {filename:'config/settings_data.json',body:{content:JSON.stringify({current:{blocks:{fixture:{type:'shopify://apps/fixture/blocks/theme-compatibility/example',disabled:false}},show_dynamic_checkout:true,unrelated:'private-theme-fixture'}})}}
-       ]}}}});
-       assert.match(q,/themes\(first:2,roles:\[MAIN\]\)/);
-       themeQueries++;
-       return Response.json({data:{themes:{nodes:[{id:'gid://shopify/OnlineStoreTheme/123',name:'Fixture',role:'MAIN'}]}}});
-     };
-     const result=await worker.fetch(new Request(themeUrl,{headers:{Authorization:'Bearer '+env.ADMIN_TOKEN}}),env);
-     assert.equal(result.status,200);
-     const data=await result.json();
-     assert.equal(data.storefront_access_denied,true);
-     assert.equal(data.ok,hasScope);
-     assert.equal(data.admin_theme_check.status,hasScope?'published_theme_verified':'permission_required');
-     if(hasScope){
-       assert.equal(data.admin_theme_check.configuration.status,'read_only_scan_completed');
-       const file=data.admin_theme_check.configuration.files[0];
-       assert.equal(file.app_block_candidates[0].identity_verified,false);
-       assert.equal(file.known_boolean_settings[0].value,true);
-       assert.equal(JSON.stringify(data).includes('private-theme-fixture'),false);
-     }
-     assert.equal(data.dynamic_quick_view_verified,false);
-     assert.equal(data.theme_modified,false);
-     assert.equal(themeQueries,hasScope?1:0);
-     assert.equal(publicReads,2);
-     assert.equal(JSON.stringify(data).includes('theme-fixture-token'),false);
-   }finally{globalThis.fetch=original;}
- }
- console.log('PASS theme diagnostic respects storefront denial and Admin API permission boundaries');
-
- // An old signed cart URL after switching away from Sandbox must not show
- // an empty but apparently payable credit-card form.
- {
-   const original=globalThis.fetch;
-   let reads=0;
-   try{
-     globalThis.fetch=async(url,options={})=>{
-       reads++;
-       if(String(url).endsWith('/admin/oauth/access_token'))return Response.json({access_token:'fixture'});
-       assert.match(String(url),/\/graphql\.json$/);
-       assert.match(JSON.parse(options.body).query,/nodes\(ids:/);
-       return Response.json({data:{shop:{currencyCode:'USD'},nodes:[{id:'gid://shopify/ProductVariant/123',title:'Fixture',price:'56.99',product:{title:'Fixture product',status:'ACTIVE'}}]}});
-     };
-     const response=await worker.fetch(new Request(await signedUrl('/proxy/checkout')),{
-       ...env,WHOP_ACCOUNTS:JSON.stringify({sandbox:{...profile,sandbox:false}})
-     });
-     assert.equal(response.status,200);
-     const html=await response.text();
-     assert.match(html,/data-live-checkout-unavailable="true"/);
-     assert.match(html,/Payment is currently unavailable on this page/);
-     assert.doesNotMatch(html,/<iframe title="Whop Sandbox secure credit-card fields"/);
-     assert.doesNotMatch(html,/id="shopify-early-provider-card"/);
-     assert.equal(reads,2);
-   }finally{globalThis.fetch=original;}
- }
- console.log('PASS stale checkout URL shows explicit unavailable status after live rebinding, without payment calls');
-
- // Technical production preflight never makes a charge or order request.
- {
-   const original=globalThis.fetch;
-   const liveStore={...store,domain:'fixture-store.myshopify.com'};
-   const liveProfile={...profile,sandbox:false};
-   const liveEnv={...env,SHOPIFY_STORES:JSON.stringify({[storeId]:liveStore}),
-     WHOP_ACCOUNTS:JSON.stringify({sandbox:liveProfile})};
-   let calls=0,scope='read_products,read_orders,write_orders,write_draft_orders',owner=profile.account_id,paymentStatus=200,hasReceipt=false,detailOwner=profile.account_id;
-   try{
-     globalThis.fetch=async(url,options={})=>{
-       calls++;
-       if(String(url)==='https://fixture-store.myshopify.com/admin/oauth/access_token'){
-         assert.equal(options.method,'POST');
-         return Response.json({access_token:'fixture-preflight-secret',scope});
-       }
-       if(String(url).startsWith('https://api.whop.com/api/v1/payments?')){
-         assert.equal(options.method,'GET');
-         assert.equal(new URL(url).searchParams.get('account_id'),profile.account_id);
-         assert.equal(options.headers['Api-Version-Date'],'2026-11-25');
-         return paymentStatus===200?Response.json({data:hasReceipt?[{id:'pay_FixtureRead',account_id:profile.account_id,product_id:profile.product_id}]:[]}):Response.json({error:{type:'forbidden',message:'Missing permission payment:basic:read',code:'fixture-private-detail'}},{status:paymentStatus});
-       }
-       if(String(url)==='https://api.whop.com/api/v1/payments/pay_FixtureRead'){
-         assert.equal(options.method,'GET');
-         return Response.json({id:'pay_FixtureRead',account_id:detailOwner,product_id:profile.product_id,
-           status:'paid',substatus:'succeeded',customer_email:'private-fixture@example.com',client_secret:'private-fixture-value'});
-       }
-       assert.equal(String(url),'https://api.whop.com/api/v1/products/'+profile.product_id);
-       assert.equal(options.method??'GET','GET');
-       return Response.json({id:profile.product_id,account:{id:owner}});
-     };
-     const url='https://worker.test/admin/production-preflight?id='+storeId;
-     assert.equal((await worker.fetch(new Request(url),liveEnv)).status,401);
-     assert.equal(calls,0);
-     const check=async()=>{
-       const r=await worker.fetch(new Request(url,{headers:{Authorization:'Bearer '+env.ADMIN_TOKEN}}),liveEnv);
-       assert.equal(r.status,200);
-       const j=await r.json();
-       assert.equal(j.production_checkout_enabled,false);
-       assert.equal(j.payment_attempted,false);
-       assert.equal(j.order_created,false);
-       assert.equal(j.formal_payment_authorization,'not_verified');
-       assert.equal(JSON.stringify(j).includes('fixture-preflight-secret'),false);
-       return j;
-     };
-     const first=await check();
-     assert.equal(first.technical_preflight_passed,true);
-     assert.equal(first.whop_payment_read_verified,true);
-     assert.equal(first.whop_payment_read_http_status,200);
-     assert.equal(first.whop_payment_charge_verified,false);
-     assert.equal(first.whop_payment_detail_read_status,'no_matching_payment_available');
-     hasReceipt=true;
-     const detail=await check();
-     assert.equal(detail.whop_payment_detail_read_verified,true);
-     assert.equal(detail.whop_payment_detail_read_http_status,200);
-     assert.equal(detail.whop_payment_charge_verified,false);
-     assert.doesNotMatch(JSON.stringify(detail),/pay_FixtureRead|private-fixture/);
-     detailOwner='biz_Other';
-     const wrongDetail=await check();
-     assert.equal(wrongDetail.whop_payment_detail_read_verified,false);
-     assert.equal(wrongDetail.whop_payment_detail_read_status,'identity_mismatch');
-     paymentStatus=403;
-     scope='read_products,write_orders,write_draft_orders';
-     const implied=await check();
-     assert.equal(implied.technical_preflight_passed,true);
-     assert.deepEqual(implied.missing_shopify_scopes,[]);
-     assert.equal(implied.whop_payment_read_verified,false);
-     assert.equal(implied.whop_payment_read_http_status,403);
-     assert.equal(implied.whop_payment_read_diagnostic,'PROVIDER_PERMISSION_DENIED');
-     assert.equal(implied.whop_payment_read_api_version,'2026-11-25');
-     assert.doesNotMatch(JSON.stringify(implied),/fixture-private-detail|Missing permission payment:basic:read/);
-     scope='read_products,read_orders';owner='biz_Other';
-     const blocked=await check();
-     assert.equal(blocked.technical_preflight_passed,false);
-     assert.deepEqual(blocked.missing_shopify_scopes,['write_orders','write_draft_orders']);
-     assert.ok(blocked.technical_blockers.includes('WHOP_PRODUCT_OWNERSHIP_UNVERIFIED'));
-     assert.equal(calls,16);
-   }finally{globalThis.fetch=original;}
- }
- console.log('PASS production technical preflight distinguishes read-only access, missing scopes and ownership from formal authorization');

@@ -30,14 +30,14 @@ async function simulate({id='123',quantity='2',ready=true,environment='productio
  assert.equal(click().prevented,true);click();await flush();await flush();
  return {navigations,notices};
 }
-for(const environment of ['sandbox','production']){
+for(const environment of ['production']){
  const x=await simulate({environment});assert.equal(x.navigations.length,1);
  const u=new URL(x.navigations[0],'https://example.myshopify.com');
  assert.equal(u.pathname,'/a/checkouts/proxy/checkout');assert.equal(u.searchParams.get('buy_now'),'1');
  assert.deepEqual(JSON.parse(Buffer.from(u.searchParams.get('data'),'base64')),{currency:'USD',items:[{variant_id:'123',quantity:2}]});
 }
 assert.equal((await simulate({composed:true})).navigations.length,1);
-for(const options of [{ready:false},{quantity:'0'},{id:'bad'},{available:false},{currency:'EUR'},{property:true},{merchant:true}]){
+for(const options of [{environment:'sandbox'},{ready:false},{quantity:'0'},{id:'bad'},{available:false},{currency:'EUR'},{property:true},{merchant:true}]){
  const x=await simulate(options);assert.equal(x.navigations.length,0);assert.ok(x.notices.length>0);
 }
 console.log('PASS product Buy it now uses selected variant and quantity only, no cart mutation, explicit readiness, no native fallback');

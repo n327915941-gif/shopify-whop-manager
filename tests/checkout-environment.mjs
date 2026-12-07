@@ -13,7 +13,7 @@ assert.equal(whopApiBase(sandbox,'sandbox'),'https://sandbox-api.whop.com/api/v1
 assert.equal(whopApiBase(production,'production'),'https://api.whop.com/api/v1');
 assert.throws(()=>whopApiBase(production,'sandbox'),/ENVIRONMENT_MISMATCH/);
 assert.throws(()=>whopApiBase(sandbox,'production'),/ENVIRONMENT_MISMATCH/);
-assert.equal(checkoutReleaseState(sandbox,store).sandbox_ready,true);
+assert.equal(checkoutReleaseState(sandbox,store).sandbox_ready,false);
 assert.equal(checkoutReleaseState(production,store).sandbox_ready,false);
 assert.equal(checkoutReleaseState(sandbox,{...store,enabled:false}).sandbox_ready,false);
 assert.equal(checkoutReleaseState({...sandbox,enabled:false},store).sandbox_ready,false);

@@ -9,7 +9,7 @@ import {issueMerchantPreviewTicket,verifyMerchantPreviewTicket} from './merchant
 import {processWhopPaymentEvent,routeWhopPaymentEvent} from './whop-order-webhook-gate.js';
 import {verifyWhopWebhookSignature} from './whop-webhook-signature.js';
 import {checkoutEnvironment,checkoutReleaseState,whopApiBase} from './checkout-environment.js';
-import {credentialWriteReady,saveThemeConfirmation,updateCredential,deleteCredentialProfile,credentialRecordRevision,configureProductionRelease,inspectProductionReleaseSettings} from './v27-secrets.js';
+import {releaseSettingsReady,credentialWriteReady,saveThemeConfirmation,updateCredential,deleteCredentialProfile,credentialRecordRevision,configureProductionRelease,inspectProductionReleaseSettings} from './v27-secrets.js';
 import {v26ShopifyQuote,v26WalletRegionalQuote} from './v26-shopify-quote.js';
 import {v103DraftQuote} from './shopify-admin-draft-quote.js';
 import {sealCheckoutCustomer} from './checkout-customer.js';
@@ -3609,6 +3609,7 @@ export default {
         if (status.proxy_verified !== true) return reply({error:'Proxy not verified'},401);
         const c = config(env), s = c.stores[status.store];
         if (!s?.enabled) return reply({error:'Store unavailable'},404);
+        if(c.whops[s.whop_profile]?.sandbox===true)return reply({error:'Production checkout account required'},409);
         const cart = v26ParseCart(u.searchParams.get('data'));
         const nativeBody=u.searchParams.get('checkout_frame')==='1';
         const nativeTheme=u.searchParams.get('native_theme')==='1';
@@ -3957,7 +3958,7 @@ export default {
     if(u.pathname==='/admin/payment-component-deploy'&&['GET','POST'].includes(req.method)){
       if(!await authorized(req,env))return reply({error:'Unauthorized'},401);
       const repo=String(env.GITHUB_REPOSITORY||'').trim().toLowerCase();
-      if(repo!=='propensityvchristie6027-ux/shopify-whop-manager'||!env.GITHUB_DEPLOY_TOKEN)return reply({ok:false,reason:'DEPLOYMENT_CONFIGURATION_INVALID'},503);
+      if(repo!=='n327915941-gif/shopify-whop-manager'||!env.GITHUB_DEPLOY_TOKEN)return reply({ok:false,reason:'DEPLOYMENT_CONFIGURATION_INVALID'},503);
       const base='https://api.github.com/repos/'+repo, wf='/actions/workflows/validate-payment-element.yml';
       let stage='run_lookup', phase='configuration';
       const failure=(reason,http)=>{console.warn('payment_component_deploy',JSON.stringify({stage,phase,reason,http_status:http||null}));return reply({ok:false,reason,stage,phase,http_status:http||null},502);};
@@ -3984,7 +3985,7 @@ export default {
         const classify=http=>http>=300&&http<400?'GITHUB_UNEXPECTED_REDIRECT':http===401?'GITHUB_AUTH_FAILED':http===403?'GITHUB_PERMISSION_OR_RATE_LIMIT':http===404?'GITHUB_RESOURCE_NOT_FOUND':http===429?'GITHUB_RATE_LIMIT':http>=500?'GITHUB_UPSTREAM_ERROR':'GITHUB_REQUEST_REJECTED';
         if(!list.ok)return failure(classify(list.http),list.http);
         if(!Array.isArray(list.data?.workflow_runs))return failure('GITHUB_INVALID_RESPONSE',list.http);
-        const runs=(list.data?.workflow_runs||[]).filter(x=>x.head_branch==='main'&&x.event!=='pull_request');
+        const runs=(list.data?.workflow_runs||[]).filter(x=>x.head_branch==='deploy/legacy-manager-backup'&&x.event==='workflow_dispatch');
         const active=runs.find(x=>x.status!=='completed');
         if(req.method==='POST'){
           if(active)return reply({ok:true,state:'running',run_id:active.id});
@@ -3992,7 +3993,7 @@ export default {
           if(!ready.ok)return failure(ready.http===403||ready.http===404?'GITHUB_READINESS_VARIABLE_UNAVAILABLE':classify(ready.http),ready.http);
           if(ready.data?.value!=='true')return reply({ok:false,reason:'DEPLOY_READY_NOT_VERIFIED',stage:'readiness',http_status:ready.http},409);
           const requestId=crypto.randomUUID();
-          const dispatched=await call(wf+'/dispatches','POST',{ref:'main',inputs:{request_id:requestId}});
+          const dispatched=await call(wf+'/dispatches','POST',{ref:'deploy/legacy-manager-backup',inputs:{request_id:requestId}});
           if(!dispatched.ok)return failure(dispatched.http===403||dispatched.http===404?'GITHUB_DISPATCH_PERMISSION_OR_WORKFLOW_UNAVAILABLE':classify(dispatched.http),dispatched.http);
           return reply({ok:true,state:'pending',request_id:requestId,http_status:dispatched.http});
         }
@@ -4011,7 +4012,7 @@ export default {
           let phase='origin_config',timer;
           try{
             const origin=new URL(String(env.WHOP_PAYMENT_COMPONENT_ORIGIN||'').trim());
-            if(origin.protocol!=='https:'||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash||origin.port||!/^whop-payment-element-preview\.[a-z0-9-]+\.workers\.dev$/.test(origin.hostname)||origin.hostname!==new URL(env.WORKER_BASE_URL).hostname.replace(/^whop-to-shopify\./,'whop-payment-element-preview.'))throw Error('invalid origin');
+            if(origin.href!=='https://pay.583358.xyz/'||new URL(env.WORKER_BASE_URL).origin!=='https://583358.xyz')throw Error('invalid origin');
             phase='service_binding';
             const service=env.WHOP_COMPONENT_HEALTH;
             if(typeof service?.fetch!=='function')throw Error('service binding missing');
@@ -4398,7 +4399,7 @@ export default {
           production_release_configured:checkoutReleaseState(account,s,env).production_release_configured===true,
           production_release_requested:checkoutReleaseState(account,s,env).production_release_requested===true,
           production_release_blockers:checkoutReleaseState(account,s,env).production_release_blockers,
-          production_release_editable:credentialWriteReady(env),
+          production_release_editable:releaseSettingsReady(env),
           production_express_enabled:s.production_express_enabled!==false,
           production_express_global_enabled:env.WHOP_PRODUCTION_EXPRESS_ENABLED==='true',
           production_express_editable:env.MANAGER_STORAGE_MODE==='d1'&&credentialWriteReady(env),

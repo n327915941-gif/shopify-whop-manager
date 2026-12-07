@@ -20,7 +20,9 @@ jobs:
           with open("wrangler.toml","rb") as f:
               c=tomllib.load(f)
           assert c["keep_vars"] is True
-          assert c["d1_databases"] == [{"binding":"MANAGER_DB","database_name":"whop-to-shopify-manager-db","database_id":"7c80c66f-6bfb-4484-b2a1-9b9ab8a4ab30"}]
+          assert c["d1_databases"] == [{"binding":"MANAGER_DB","database_name":"whop-to-shopify-backup-db","database_id":"2bb4f757-1d41-4696-ae03-71be92b0a6bf"}]
+          assert c["routes"] == [{"pattern":"583358.xyz","custom_domain":True}]
+          assert c["queues"]["producers"][0]["queue"] == c["queues"]["consumers"][0]["queue"] == "whop-to-shopify-backup-orders"
           limits={x["name"]:x for x in c["ratelimits"]}
           assert len(limits)==len(c["ratelimits"])==2
           assert limits["ADMIN_LOGIN_LIMITER"]["namespace_id"]=="135028"

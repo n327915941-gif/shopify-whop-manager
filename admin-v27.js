@@ -676,10 +676,10 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
      const deployBtn=document.createElement('button');deployBtn.type='button';deployBtn.textContent='部署 / 更新 Whop 付款组件';
      const statusBtn=document.createElement('button');statusBtn.type='button';statusBtn.textContent='检查部署状态';
      const deployStatus=document.createElement('p');deployStatus.setAttribute('role','status');
-     const workflowLink=document.createElement('a');workflowLink.href='https://github.com/propensityvchristie6027-ux/shopify-whop-manager/actions/workflows/validate-payment-element.yml';workflowLink.textContent='查看 GitHub 工作流';workflowLink.target='_blank';workflowLink.rel='noopener noreferrer';
+     const workflowLink=document.createElement('a');workflowLink.href='https://github.com/n327915941-gif/shopify-whop-manager/actions/workflows/validate-payment-element.yml';workflowLink.textContent='查看 GitHub 工作流';workflowLink.target='_blank';workflowLink.rel='noopener noreferrer';
      let busy=false,requestId='',pollTimer=null,pollCount=0;
      const deployRequest=async(method)=>{const token=getToken();if(!token||$('accounts').hidden||busy)return;clearTimeout(pollTimer);busy=true;deployBtn.disabled=statusBtn.disabled=true;let pending=false;deployStatus.style.color='#a16207';deployStatus.textContent='正在请求…';try{if(method==='POST'){requestId='';pollCount=0;}const response=await fetch('/admin/payment-component-deploy'+(method==='GET'&&requestId?'?request_id='+encodeURIComponent(requestId):''),{method,cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+token}});const d=await response.json().catch(()=>({ok:false,error:'部署接口返回非 JSON 响应',http_status:response.status}));if(getToken()!==token||$('accounts').hidden)return;if(d.request_id)requestId=d.request_id;const errors={GITHUB_UNEXPECTED_REDIRECT:'GitHub API 意外重定向',GITHUB_AUTH_FAILED:'GitHub 令牌认证失败',GITHUB_PERMISSION_OR_RATE_LIMIT:'GitHub 权限不足或请求受限',GITHUB_RESOURCE_NOT_FOUND:'GitHub 资源不存在或无访问权限',GITHUB_RATE_LIMIT:'GitHub 请求频率受限',GITHUB_UPSTREAM_ERROR:'GitHub 服务异常',GITHUB_REQUEST_REJECTED:'GitHub 拒绝请求',GITHUB_INVALID_RESPONSE:'GitHub 返回格式异常',GITHUB_TIMEOUT:'GitHub 请求超时',GITHUB_FETCH_ERROR:'Worker 网络请求或参数异常',DEPLOYMENT_REQUEST_FAILED:'部署接口内部异常',DEPLOYMENT_CONFIGURATION_INVALID:'独立仓库或令牌配置无效',DEPLOY_READY_NOT_VERIFIED:'部署准备变量未启用',GITHUB_READINESS_VARIABLE_UNAVAILABLE:'无法读取部署准备变量，请核对 Variables 读取权限',GITHUB_DISPATCH_PERMISSION_OR_WORKFLOW_UNAVAILABLE:'无法启动工作流，请核对 Actions 写入权限及工作流状态'};const labels={pending:'已启动，等待工作流',running:'正在部署',deployed:'部署任务成功（线上组件仍需验证）',not_deployed:'未成功部署或部署被跳过',not_started:'尚未运行'};deployStatus.textContent=(labels[d.state]||errors[d.reason]||(d.error==='Unauthorized'?'管理员登录已失效':d.error==='部署接口返回非 JSON 响应'?d.error:'部署请求失败'))+(d.stage?' / '+({run_lookup:'查询工作流',readiness:'检查部署配置',dispatch:'启动工作流',jobs:'查询任务'}[d.stage]||'请求'):'')+(d.http_status?' / HTTP '+d.http_status:'')+(d.run_id?' / Run '+d.run_id:'');if(d.state==='deployed')deployStatus.textContent=d.health==='html_available'?'部署成功，内部组件 HTML / JavaScript 检查通过（付款功能未测试）':'部署任务成功，但线上组件健康检查未通过 / '+({origin_config:'组件域名配置异常',service_binding:'内部组件服务绑定未配置',root_missing:'缺少组件根节点',asset_empty:'组件 JavaScript 内容为空',request_build:'请求构造异常',network_fetch:'网络请求异常',response_parse:'响应解析异常',timeout:'请求超时',unexpected_redirect:'组件地址发生重定向',http_error:'组件 HTTP 异常',not_html:'响应不是 HTML',placeholder_html:'组件仍为默认页面',script_missing:'未找到组件脚本',asset_unavailable:'组件 JavaScript 资源不可用'}[d.health_reason]||'原因待确认')+(d.health_http_status?' / HTTP '+d.health_http_status:'');deployStatus.style.color=d.state==='deployed'&&d.health==='html_available'?'#167343':(!d.ok||['not_deployed','deployed'].includes(d.state))?'#b91c1c':'#a16207';pending=d.ok&&['pending','running'].includes(d.state);if(pending&&++pollCount<90)pollTimer=setTimeout(()=>{if(getToken()===token&&!$('accounts').hidden)deployRequest('GET');},10000);else if(pending){deployStatus.textContent+='；自动查询超时，请手动检查状态';}}catch{deployStatus.textContent='浏览器请求部署接口失败，请检查状态';deployStatus.style.color='#b91c1c';}finally{busy=false;deployBtn.disabled=pending;statusBtn.disabled=false;}};
-     deployBtn.addEventListener('click',()=>{if(confirm('确认部署当前新版 Whop 付款组件？'))deployRequest('POST');});
+     deployBtn.addEventListener('click',()=>{if(confirm('确认部署583358 的 Whop 付款组件？'))deployRequest('POST');});
      statusBtn.addEventListener('click',()=>{pollCount=0;deployRequest('GET');});
      deployCard.append(deployTitle,deployBtn,statusBtn,deployStatus,workflowLink);blocks.append(deployCard);
      legacy.append(blocks);
@@ -2097,13 +2097,13 @@ const EXTRA_JS=String.raw`<script id="v27-admin">
        select.id='v110WhopChoice-'+store.id;select.setAttribute('aria-label','为 '+store.id+' 选择 Whop 账户');
        const none=document.createElement('option');none.value='';none.textContent='暂不绑定 / 解除关联';select.append(none);
        for(const whop of whops){
+         if(whop.fields?.sandbox?.value===true)continue;
          const option=document.createElement('option');
          option.value=whop.id;
-         const sandbox=whop.fields?.sandbox?.value===true;
-         option.textContent=(whop.name||whop.id)+' ('+whop.id+') · '+(sandbox?'Sandbox':'正式');
+         option.textContent=(whop.name||whop.id)+' ('+whop.id+')';
          select.append(option);
        }
-       if(whops.some(w=>w.id===current))select.value=current;
+       if(whops.some(w=>w.id===current&&w.fields?.sandbox?.value!==true))select.value=current;
        const notice=document.createElement('span');notice.className='v110muted';
        notice.classList.add('v110binding-feedback');notice.setAttribute('role','status');
        const saveHint='建立或更换关联时自动启用店铺及目标 Whop，保存时同步 Plan ID；不删除旧账户，不自动开启订单同步。动态 Plan 按实际购物车验证。';

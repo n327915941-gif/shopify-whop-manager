@@ -3,13 +3,13 @@ import {configureProductionRelease,inspectProductionReleaseSettings} from '../v2
 import {checkoutReleaseState} from '../checkout-environment.js';
 const store={domain:'fixture.myshopify.com',enabled:true,whop_profile:'fixture'};
 const profile={enabled:true,sandbox:false,account_id:'biz_Fixture',product_id:'prod_Fixture',webhook_secret:'fixture'};
-const env={CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32),CLOUDFLARE_MANAGEMENT_TOKEN:'t'.repeat(40),WHOP_ORDER_QUEUE:{send(){throw Error('no queue writes');}}};
+const env={CLOUDFLARE_ACCOUNT_ID:'4fb098ca6faefc298da361917385a1be',CLOUDFLARE_MANAGEMENT_TOKEN:'t'.repeat(40),WHOP_ORDER_QUEUE:{send(){throw Error('no queue writes');}}};
 const base={store_id:'store_01',enabled:true,confirm:store.domain,merchant_attestation:true,approval_reference:'fixture-only'};
 let calls=[],patched;
 const fake=async(url,options)=>{
  calls.push(options.method);
  assert.match(url,/\/workers\/scripts\/whop-to-shopify\/settings$/);
- if(options.method==='GET')return Response.json({success:true,result:{bindings:[{name:'ADMIN_TOKEN',type:'secret_text'},{name:'WHOP_ORDER_QUEUE',type:'queue'}]}});
+ if(options.method==='GET')return Response.json({success:true,result:{bindings:[{name:'ADMIN_TOKEN',type:'secret_text'},{name:'WHOP_ORDER_QUEUE',type:'queue'},...(patched||[]).filter(b=>b.type==='plain_text')]}});
  assert.equal(options.method,'PATCH');
  patched=JSON.parse(await options.body.get('settings').text()).bindings;
  return Response.json({success:true});
@@ -21,12 +21,14 @@ assert.equal(calls.length,0);
 const result=await configureProductionRelease(env,{store,profile,body:base},fake);
 assert.equal(result.status,200);assert.equal(result.result.formal_payment_authorization,'not_verified');
 assert.equal(result.result.payment_attempted,false);
-assert.deepEqual(calls,['GET','PATCH']);
+assert.deepEqual(calls,['GET','PATCH','GET']);
+assert.equal(result.result.configuration_persistence_verified,true);
 assert.deepEqual(patched.filter(b=>b.type==='inherit'),[{name:'ADMIN_TOKEN',type:'inherit'},{name:'WHOP_ORDER_QUEUE',type:'inherit'}]);
 const release=Object.fromEntries(patched.filter(b=>b.type==='plain_text').map(b=>[b.name,b.text]));
 assert.equal(checkoutReleaseState(profile,store,release).production_checkout_enabled,true);
 assert.equal(checkoutReleaseState(profile,store,release).production_authorization_verified,false);
 assert.equal(checkoutReleaseState(profile,{...store,domain:'other.myshopify.com'},release).production_checkout_enabled,false);
+patched=undefined; // Simulate an out-of-date runtime snapshot.
 const stale=await configureProductionRelease({...env,...release},{store,profile,body:{store_id:'store_01',enabled:false,confirm:store.domain}},fake);
 assert.equal(stale.status,409);
 console.log('PASS merchant release switch: explicit attestation, exact store binding, atomic settings update, no payment/order or platform-verification claim');
@@ -55,6 +57,11 @@ for(const [upstream,http,reason] of cases){
  assert.equal(release.result.reason,reason);
  assert.deepEqual(methods,['GET','GET']);
 }
+const unpersisted=await configureProductionRelease(env,{store,profile,body:base},async(url,opts)=>
+ opts.method==='GET'?Response.json({success:true,result:{bindings:[{name:'ADMIN_TOKEN',type:'secret_text'}]}}):Response.json({success:true}));
+assert.equal(unpersisted.status,503);
+assert.equal(unpersisted.result.update_outcome_unconfirmed,true);
+assert.equal((await inspectProductionReleaseSettings({...env,CLOUDFLARE_ACCOUNT_ID:'b'.repeat(32)},()=>assert.fail('cross-account request'))).status,503);
 const diagnostic=await inspectProductionReleaseSettings(env,async(url,options)=>{
  assert.equal(options.method,'GET');
  return Response.json({success:true,result:{bindings:[{name:'ADMIN_TOKEN',type:'secret_text',text:leak}]}});

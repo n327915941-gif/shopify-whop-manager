@@ -160,14 +160,10 @@ const sandboxEnv={...env,
   WHOP_ACCOUNTS:JSON.stringify({whop_01:sandboxProfile})};
 const beforeSandbox=upstreamCalls;
 const earlyCheckout=await worker.fetch(new Request(await proxyUrl('',1)),sandboxEnv);
-assert.equal(earlyCheckout.status,200);
-const earlyHtml=await earlyCheckout.text();
-assert.doesNotMatch(earlyHtml,/<div id="shopify-early-provider-card"/);
-assert.doesNotMatch(earlyHtml,/title="Whop Sandbox secure credit-card fields"/);
-assert.doesNotMatch(earlyHtml,/data-whop-checkout-plan-id="plan_Test123"/);
-assert.doesNotMatch(earlyHtml,/data-sandbox-token-pay-enabled="true"/);
+assert.equal(earlyCheckout.status,409);
+assert.equal(upstreamCalls,beforeSandbox);
 const customOrigin='https://payment.example.com';
-const customEnv={...sandboxEnv,WHOP_PAYMENT_COMPONENT_ORIGIN:customOrigin};
+const customEnv={...env,WHOP_PAYMENT_COMPONENT_ORIGIN:customOrigin};
 const custom=await worker.fetch(new Request(await proxyUrl('',1)),customEnv);
 assert.equal(custom.status,200);
 const customHtml=await custom.text();
@@ -175,7 +171,7 @@ assert.doesNotMatch(customHtml,/<div id="shopify-early-provider-card"/);
 const dashboard=await worker.fetch(new Request('https://worker.test/dashboard'),customEnv);
 assert.match(dashboard.headers.get('Content-Security-Policy'),/frame-src 'none';/);
 for(const invalid of ['http://payment.example.com','https://payment.example.com/path','https://payment.example.com/?x=1','https://user@payment.example.com']){
- const rejected=await worker.fetch(new Request(await proxyUrl('',1)),{...sandboxEnv,WHOP_PAYMENT_COMPONENT_ORIGIN:invalid});
+ const rejected=await worker.fetch(new Request(await proxyUrl('',1)),{...env,WHOP_PAYMENT_COMPONENT_ORIGIN:invalid});
  assert.notEqual(rejected.status,200);
 }
 console.log('PASS configurable component origin, matching iframe and CSP, invalid origins rejected');
@@ -192,7 +188,7 @@ assert.match(blockedLive,/data-checkout-mode="production-quote-only"/);
 // A mismatched fixed plan must not mount or trigger an upstream plan lookup.
 planAccount='biz_OtherAccount';
 const beforeMismatch=upstreamCalls;
-const wrongOwner=await worker.fetch(new Request(await proxyUrl('',1)),sandboxEnv);
+const wrongOwner=await worker.fetch(new Request(await proxyUrl('',1)),liveProfileEnv);
 assert.equal(wrongOwner.status,200);
 const wrongOwnerHtml=await wrongOwner.text();
 assert.doesNotMatch(wrongOwnerHtml,/data-whop-checkout-plan-id="plan_Test123"/);
