@@ -196,7 +196,7 @@ const wrongOwner=await worker.fetch(new Request(await proxyUrl('',1)),sandboxEnv
 assert.equal(wrongOwner.status,200);
 const wrongOwnerHtml=await wrongOwner.text();
 assert.doesNotMatch(wrongOwnerHtml,/data-whop-checkout-plan-id="plan_Test123"/);
-assert.match(wrongOwnerHtml,/<div id="shopify-early-provider-card"/);
+assert.doesNotMatch(wrongOwnerHtml,/<div id="shopify-early-provider-card"/);
 assert.equal(upstreamCalls-beforeMismatch,2);
 planAccount='biz_Test123';
 console.log('PASS: /health, /checkout-preview, rejected invalid proxy signature, signed Shopify cart, authoritative variant prices, disabled payments');
