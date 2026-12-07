@@ -41,6 +41,8 @@ export function checkoutReleaseState(profile,store,env={}){
     typeof release.approval_reference==='string'&&release.approval_reference.trim().length>=8&&
     writeEnabled;
   return {environment,sandbox_ready:sandboxReady,production_checkout_enabled:productionReady,
+    production_release_requested:release?.enabled===true&&release.shop===store?.domain,
+    production_release_blockers:[...(environment!=='production'?['PRODUCTION_PROFILE_REQUIRED']:[]),...(profile?.enabled!==true?['WHOP_DISABLED']:[]),...(store?.enabled!==true?['STORE_DISABLED']:[]),...(release?.enabled!==true?['RELEASE_NOT_ENABLED']:[]),...(release?.shop!==store?.domain||release?.account_id!==profile?.account_id||release?.product_id!==profile?.product_id||release?.profile!==store?.whop_profile?['RELEASE_MAPPING_MISMATCH']:[]),...(typeof release?.approval_reference!=='string'||release.approval_reference.trim().length<8?['RELEASE_REFERENCE_REQUIRED']:[]),...(!writeEnabled?['ORDER_WRITE_GATE_DISABLED']:[])],
     production_authorization_verified:false,production_release_configured:productionReady,
     reason:environment==='unclassified'?'EXPLICIT_ENVIRONMENT_REQUIRED':
       environment==='production'?(productionReady?'PRODUCTION_RELEASE_CONFIGURED':'AUTHORIZED_PRODUCTION_RELEASE_REQUIRED'):
