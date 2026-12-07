@@ -4135,6 +4135,8 @@ export default {
             env.WHOP_SANDBOX_ORDER_WRITE_ENABLED==='true'&&s.whop_sandbox_order_write_enabled===true,
           production_checkout_enabled:productionPaymentReleaseReady(s,account,env),
           production_release_configured:checkoutReleaseState(account,s,env).production_release_configured===true,
+          production_release_requested:checkoutReleaseState(account,s,env).production_release_requested,
+          production_release_blockers:checkoutReleaseState(account,s,env).production_release_blockers,
           production_release_editable:credentialWriteReady(env),
           production_checkout_blockers:[
             ...(account?.sandbox!==false?['PRODUCTION_PROFILE_REQUIRED']:[]),
