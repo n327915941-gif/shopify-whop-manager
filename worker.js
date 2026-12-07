@@ -4081,7 +4081,7 @@ export default {
       const token=typeof env.GITHUB_DEPLOY_TOKEN==='string'?env.GITHUB_DEPLOY_TOKEN.trim():'';
       if(!token)return reply({ok:false,reason:'GITHUB_DEPLOY_TOKEN_MISSING',read_only:true},503);
       const repository=String(env.GITHUB_REPOSITORY||'').trim();
-      if(!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/.test(repository)||repository.toLowerCase()==='n327915941-gif/shopify-whop-manager')return reply({ok:false,reason:'INDEPENDENT_GITHUB_REPOSITORY_INVALID',read_only:true,write_permissions_verified:false,publication_available:false},503);
+      if(!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/.test(repository)||repository.toLowerCase()!=='n327915941-gif/shopify-whop-manager')return reply({ok:false,reason:'INDEPENDENT_GITHUB_REPOSITORY_INVALID',read_only:true,write_permissions_verified:false,publication_available:false},503);
       const base='https://api.github.com/repos/'+repository;
       const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','User-Agent':'Shopify-Whop-Manager','X-GitHub-Api-Version':'2022-11-28'};
       const check=async path=>{
@@ -4104,7 +4104,7 @@ export default {
       };
       const [actions,secrets,workflow]=await Promise.all([check('/actions/workflows?per_page=1'),check('/actions/secrets/public-key'),check('/actions/workflows/shopify-isolated-verify.yml')]);
       if(u.pathname==='/admin/github-token-diagnostic'){
-        const [contents,metadata]=await Promise.all([check('/contents?ref=main'),check('')]);
+        const [contents,metadata]=await Promise.all([check('/contents?ref=deploy%2Flegacy-manager-backup'),check('')]);
         return reply({ok:actions.ok&&secrets.ok&&contents.ok&&metadata.ok,read_only:true,actions_read:actions,secrets_public_key_read:secrets,contents_read:contents,metadata_read:metadata,verification_workflow:workflow,write_permissions_verified:false,publication_available:false});
       }
       return reply({ok:actions.ok&&secrets.ok,read_only:true,store_id:id,actions_read:actions,secrets_public_key_read:secrets,verification_workflow:workflow,write_permissions_verified:false,publication_available:false});
