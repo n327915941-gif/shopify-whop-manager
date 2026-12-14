@@ -85,6 +85,9 @@ body[data-v27-mode="simple"] #accounts > #stores,
 body[data-v27-mode="simple"] #accounts > #whops{display:none!important}
 /* Explicit exception to legacy simple-mode section hiding. */
 body[data-v27-mode="simple"] #accounts>section#productionReleasePanel{display:block!important}
+.production-release-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.production-release-grid>article{min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){.production-release-grid{grid-template-columns:minmax(0,1fr)}}
 #productionReleasePanel input[type="checkbox"]{width:auto!important;min-width:18px;flex:0 0 auto;accent-color:#1e4774}
 #productionReleasePanel input[type="text"]{box-sizing:border-box;width:100%;max-width:560px}
 
@@ -509,7 +512,6 @@ body[data-v27-mode="professional"] #v110columns[data-manager-ui-column="whop"] #
 #v108AddAccountPanel #v108Inputs [hidden]{display:none!important}
 #v108AddAccountPanel #v108Inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 #v108AddAccountPanel #v108Inputs label{min-width:0!important}
-#v108AddAccountPanel .v27row,#v108AddAccountPanel #v108Inputs{grid-template-columns:minmax(0,1fr)}
 #v108AddAccountPanel>details{background:#f7faff;border-color:#d7e5f4}
 #v108AddAccountPanel>details>summary{color:#175ba7}
 @media(max-width:700px){#v108AddAccountPanel .v27row,#v108AddAccountPanel #v108Inputs{grid-template-columns:minmax(0,1fr)}} 
